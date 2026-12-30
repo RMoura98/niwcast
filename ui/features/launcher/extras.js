@@ -17,8 +17,9 @@ const failed = (e) => status(String(e), true);
 
 // ---- A dialog over the panel. It stays inside the panel, which closes when another window takes the keyboard.
 let dialog = null;
-function ask({ title, text, content, focus, yes, danger, run }) {
+function ask({ title, text, content, focus, yes, danger, symbol, run, closed }) {
   closeMenu();
+  close();
   const box = el('div'), heading = el('h1', '', title), problem = el('p', 'x-problem'), buttons = el('div', 'x-buttons');
   box.id = 'x-dialog';
   box.setAttribute('role', danger ? 'alertdialog' : 'dialog');
@@ -41,19 +42,22 @@ function ask({ title, text, content, focus, yes, danger, run }) {
   };
   const ok = button(yes, danger ? 'danger' : 'main', accept);
   const card = el('div', content ? 'x-card wide' : 'x-card');
+  if (symbol && SHAPES[symbol]) card.append(drawing(symbol));
   card.append(heading, el('p', '', text), ...(content ? [content] : []), problem, buttons);
   box.append(card);
   box.onmousedown = (e) => { e.stopPropagation(); if (e.target === box) e.preventDefault(); };
   $('panel').append(box);
   // Cancel has the focus before something is lost, so a held Enter deletes nothing.
-  dialog = { box, accept, last: focus ?? (danger ? cancel : ok) };
+  dialog = { box, closed, accept, last: focus ?? (danger ? cancel : ok) };
   dialog.last.focus({ focusVisible: true });
 }
 function close() {
   if (!dialog) return;
-  dialog.box.remove();
+  const { box, closed } = dialog;
+  box.remove();
   dialog = null;
   focusField();
+  closed?.();
 }
 // First in line, so no key reaches the list behind the dialog.
 addEventListener('keydown', (e) => {
@@ -172,6 +176,10 @@ niwcast.extras = {
       node.querySelector('.icon')?.classList.add('running');
       node.setAttribute('aria-description', 'Running');
     }
+  },
+  /** For `ctx.confirm`. */
+  confirm({ title, text = '', yes = 'OK', danger = false, symbol }, answer) {
+    ask({ title, text, yes, danger, symbol, closed: () => answer(false), run: async () => { answer(true); close(); } });
   },
   selected(row) {
     if (!looking) return;

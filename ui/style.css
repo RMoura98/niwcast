@@ -63,6 +63,7 @@ h2 button:hover { color: var(--text); }
 h2 button svg { width: 12px; height: 12px; margin: 2px; }
 .row { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px; border-radius: 10px; }
 .row:hover { background: var(--hover); transition: background .12s ease-out; }
+body:not(.pointing) #body .row:not([aria-selected=true]):hover { background: none; }
 .row[aria-selected=true] { background: var(--select); }
 .icon { flex: none; width: 26px; height: 26px; display: grid; place-items: center; font-size: 19px; line-height: 24px; }
 .icon img { max-width: 24px; max-height: 24px; }
@@ -72,7 +73,8 @@ h2 button svg { width: 12px; height: 12px; margin: 2px; }
 /* Colours and tiles from Tinycast (AGPL-3.0): Tinycast/DesignSystem/IconTileFace.generated.swift */
 .tile { --top: #a9a9af; --low: #77777d; }
 .blue { --top: #4aa3ff; --low: #0b6bf5; } .indigo { --top: #8583ff; --low: #5451e0; } .orange { --top: #ffad42; --low: #ff8600; }
-.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; } .green { --top: #4cd471; --low: #1fa84a; }
+.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; } .green { --top: #5fdd70; --low: #2dbb49; }
+.cyan { --top: #5cc8f7; --low: #1b9be0; } .pink { --top: #ff6b87; --low: #f52e57; }
 .icon.tile svg { color: color-mix(in srgb, var(--top) 60%, var(--low)); stroke-width: 1.9; background: linear-gradient(#202020, #0e0e0e); box-shadow: 0 0 0 .5px rgb(255 255 255 / .18); }
 [data-theme=light] .graphite { --top: #55555b; --low: #1f1f22; }
 [data-theme=light] .icon.tile svg { color: #fbfbfe; background: linear-gradient(var(--top), var(--low)); box-shadow: none; }
@@ -96,11 +98,23 @@ h2 button svg { width: 12px; height: 12px; margin: 2px; }
 .card .small { font-size: 16px; } .card .tiny { font-size: 12px; }
 .card div { padding: 0 16px; font-size: 22px; line-height: 30px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* A meeting about to start. Tinycast/Features/Calendar/UI/MeetingCardView.swift */
+.meeting { display: flex; align-items: center; gap: 16px; height: 72px; margin-bottom: 4px; padding: 0 16px; border-radius: 10px; background: var(--hover); }
+.meeting[aria-selected=true] { background: var(--select); }
+.meeting > svg { flex: none; width: 24px; height: 24px; color: var(--dim); }
+.meeting > div { flex: 1; min-width: 0; }
+.meeting .title { display: block; font-size: 18px; line-height: 24px; font-weight: 600; }
+.meeting small { display: flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 400; color: var(--dim); }
+.meeting small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { flex: none; width: 3px; height: 16px; border-radius: 2px; }
+.meeting .bar { width: 8px; height: 8px; border-radius: 50%; }
+.meeting .pill { flex: none; padding: 2px 8px; border-radius: 6px; background: rgb(var(--ink) / .09); }
+
 /* minmax(0) keeps a wide glyph from stretching its column past the window. */
 .grid { display: grid; grid-template-columns: repeat(var(--columns, 8), minmax(0, 1fr)); gap: 8px; padding: 0 8px; }
 .grid + h2 { padding-top: 14px; }
 .cell { position: relative; overflow: hidden; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font: calc(320px / var(--columns, 8))/1 "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", sans-serif; white-space: nowrap; border-radius: 12px; background: rgb(var(--ink) / .045); border: 2px solid transparent; }
-.cell:hover { border-color: rgb(var(--ink) / .42); }
+body.pointing .cell:hover { border-color: rgb(var(--ink) / .42); }
 .cell[aria-selected=true] { border-color: rgb(var(--ink) / .92); background: var(--select); }
 /* A blurred copy of the emoji lights its own tile. */
 .cell[aria-selected=true]::before { content: attr(data-glyph); position: absolute; font-size: 130px; filter: blur(24px) saturate(2); opacity: .22; }
@@ -131,8 +145,10 @@ body.split #list { flex: 0 0 291px; border-right: 1px solid var(--line); }
 .card.color { justify-items: center; }
 .swatch.large { width: 120px; height: 52px; border-radius: 10px; }
 .digit { display: none; }
-body.digits .digit { display: block; }
+body.digits .digit { display: flex; gap: 3px; }
 body.digits .digit { margin-left: auto; }
+#ask-ai { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin-left: auto; padding: 0 8px; border-radius: 8px; font-size: 12px; color: var(--dim); }
+#ask-ai:hover { background: var(--select); color: var(--text); }
 body.digits .accessory:has(+ .digit) { display: none; }
 .empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: var(--dim); font-weight: 400; }
 /* The same magnifier for a feature's page that has only the words. */
@@ -152,6 +168,9 @@ body.digits .accessory:has(+ .digit) { display: none; }
 #actions-button { color: var(--dim); }
 #status { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 12px; line-height: 28px; border-radius: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-weight: 400; }
 #status.error { color: #fca5a5; }
+/* A problem may need two lines, and is worth nothing cut off. */
+#status.error { height: auto; min-height: 28px; padding: 5px 14px; font-size: 12px; line-height: 16px; white-space: normal; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+[data-theme=light] #status.error { color: #b91c1c; }
 kbd { font: 500 11px/16px Inter, "Segoe UI", sans-serif; min-width: 18px; height: 18px; padding: 0 4px; text-align: center; color: var(--dim); border: 1px solid rgb(var(--ink) / .2); border-radius: 4px; }
 
 #menu { position: absolute; z-index: 3; bottom: 50px; width: 320px; background: var(--raised); border: 1px solid rgb(var(--ink) / .14); border-radius: 16px; overflow: hidden; transform-origin: bottom right; }
@@ -184,8 +203,16 @@ kbd { font: 500 11px/16px Inter, "Segoe UI", sans-serif; min-width: 18px; height
 #list.custom::-webkit-scrollbar-track { margin: 0; }
 #list.custom > div { height: 100%; }
 body.toast { background: transparent; display: grid; place-items: center; }
-#toast { max-width: 440px; padding: 9px 16px; border-radius: 10px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#toast:empty { display: none; }
+#toast { --tone: 10 132 255; display: flex; align-items: center; gap: 8px; max-width: 420px; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid rgb(var(--ink) / .16);
+  background: radial-gradient(circle 150px at 24px 50%, rgb(var(--tone) / .16), rgb(var(--tone) / .03) 60%, transparent), var(--raised); }
+#toast.success { --tone: 48 209 88; } #toast.danger { --tone: 255 69 58; }
+[data-theme=light] #toast { --tone: 0 122 255; } [data-theme=light] #toast.success { --tone: 36 138 61; } [data-theme=light] #toast.danger { --tone: 215 0 21; }
+#toast svg { flex: none; width: 16px; height: 16px; stroke-width: 2.2; color: rgb(var(--tone)); }
+#toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#toast.leave { opacity: 0; }
+:root:not([data-still]) #toast { animation: toast-in .16s ease-out; }
+:root:not([data-still]) #toast.leave { transition: opacity .18s ease-in; }
+@keyframes toast-in { from { opacity: 0; } }
 .card.error { grid-template-columns: auto 1px 1fr; }
 .card.error div:last-child { font-size: 13px; font-weight: 400; white-space: normal; line-height: 18px; color: var(--dim); }
 /* The slim bar: only the header, with a few shortcuts beside the search field. */
@@ -194,6 +221,16 @@ body.slim #body, body.slim footer { visibility: hidden; }
 body.slim #slots { display: flex; }
 #slots button { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); }
 body.slim #slots button:hover, body.slim #slots button:focus { background: var(--select); color: var(--text); }
+
+/* A page's own list fades at an end that hides more, like the launcher's. app.js sets how far. */
+#list.soft, #list .soft { scroll-padding: 24px 0; mask-image: linear-gradient(rgb(0 0 0 / var(--top-ink, 1)), #000 24px, #000 calc(100% - 24px), rgb(0 0 0 / var(--low-ink, 1))); }
+
+/* Windows' contrast themes drop backgrounds, so what is selected or focused gets a line instead. */
+@media (forced-colors: active) {
+  [aria-selected=true], #inputs :is(input, button):focus, #slots button:focus, #menu .row[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  #menu-button, #group, #menu, #filter, .card, .alias, #toast { border: 1px solid CanvasText; }
+  .swatch, .icon img, .icon.tile svg { forced-color-adjust: none; }
+}
 
 /* The title bar of a window. bridge.js draws it, and features.rs knows its height and the width of a button.
    A page with `data-under-bar` on its html element fills the whole window and keeps clear of the buttons itself. */
