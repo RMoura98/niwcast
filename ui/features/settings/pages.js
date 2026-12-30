@@ -150,8 +150,9 @@ const NIWCAST_PAGES = [
       ] },
       { title: 'Custom Sizes', rows: [['New Custom Size', '', 'button:Add…', 'resize dimensions pixels percent']] },
     ] },
-    { id: 'navigation', title: 'Navigation', icon: 'swap', tint: 'graphite', area: /navigation/, key: /switch|menu-?item/i, words: 'window switch focus', groups: [
-      { rows: [['Enable navigation', 'Switch windows from the launcher.', 'toggle', 'window switcher']] },
+    { id: 'navigation', title: 'Navigation', icon: 'swap', tint: 'graphite', area: /navigation/, words: 'window switch focus menu bar', groups: [
+      { rows: [['Enable navigation', 'Switch windows and search menu bar items.', 'toggle', 'window switcher']] },
+      { title: 'Search Menu Bar Items', rows: [['Excluded Applications', 'Niwcast never reads the menus of these apps.', 'list:app', 'menu privacy ignore']] },
       { title: 'Commands', custom: 'commands' },
     ] },
     { id: 'notes', title: 'Notes', icon: 'note', tint: 'yellow', area: /note/, key: /note|markdown|format/i, words: 'markdown scratchpad floating', groups: [
