@@ -15,4 +15,4 @@ pub mod text;
 pub mod usage;
 
 pub use engine::{EmojiSection, Engine, Fallback, Favorite, Hit, Item};
-pub use template::{Argument, Context, LocalTime};
+pub use template::{Argument, Context, DateStyle, DateWords, LocalTime};
