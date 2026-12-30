@@ -40,7 +40,12 @@ pub fn open_settings_page(id: &str) -> Result<(), String> {
 
 /// Every launchable app, sorted by name. Takes a moment, so call it off the UI thread.
 pub fn installed_apps() -> Vec<App> {
-    apps::finish(win::apps::scan())
+    installed_apps_and(&[])
+}
+
+/// The same, with the programs and shortcuts found in these folders.
+pub fn installed_apps_and(folders: &[String]) -> Vec<App> {
+    apps::finish(win::apps::scan(folders))
 }
 
 /// The app's icon as a PNG, about `size` pixels square.

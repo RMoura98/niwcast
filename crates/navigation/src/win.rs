@@ -50,14 +50,14 @@ fn handle(window: &Open) -> HWND {
     HWND(window.handle as *mut _)
 }
 
-fn process(window: HWND) -> u32 {
+pub(crate) fn process(window: HWND) -> u32 {
     let mut process = 0;
     // SAFETY: `process` outlives the call.
     unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
     process
 }
 
-fn text(window: HWND) -> String {
+pub(crate) fn text(window: HWND) -> String {
     let mut text = [0u16; 512];
     // SAFETY: the length comes from the slice. For another program this reads what Windows keeps, so a hung one can't block.
     let len = unsafe { GetWindowTextW(window, &mut text) }.max(0) as usize;
@@ -107,13 +107,13 @@ fn is_really_there(window: HWND, desktops: Option<&IVirtualDesktopManager>) -> b
     }
 }
 
-struct Process(HANDLE);
+pub(crate) struct Process(pub HANDLE);
 impl Process {
-    fn open(id: u32) -> Option<Self> {
+    pub fn open(id: u32) -> Option<Self> {
         // SAFETY: the handle is closed below.
         unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id) }.ok().map(Self)
     }
-    fn path(&self) -> Option<String> {
+    pub fn path(&self) -> Option<String> {
         let mut path = vec![0u16; 32768];
         let mut len = path.len() as u32;
         // SAFETY: `len` is the buffer's length.
@@ -227,6 +227,17 @@ impl Windows {
         names.entry(key.into()).or_insert_with(|| name(key)).clone()
     }
 
+    /// The key and name of the app a window belongs to.
+    pub(crate) fn identify(&self, window: HWND) -> Option<(String, String)> {
+        let window = window.0 as isize;
+        on_com_thread(|| {
+            let window = HWND(window as *mut _);
+            let key = key(window, process(window))?;
+            let name = self.name(&key);
+            Some((key, name))
+        })
+    }
+
     fn look(&self, skip: u32) -> Vec<Open> {
         // SAFETY: a plain COM call on a prepared thread.
         let desktops: Option<IVirtualDesktopManager> = unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL) }.ok();
@@ -299,10 +310,7 @@ impl Desk for Windows {
     }
 
     fn app_of(&self, window: isize) -> Option<String> {
-        on_com_thread(|| {
-            let window = HWND(window as *mut _);
-            Some(self.name(&key(window, process(window))?))
-        })
+        Some(self.identify(HWND(window as *mut _))?.1)
     }
 
     fn icon(&self, key: &str) -> Option<Vec<u8>> {

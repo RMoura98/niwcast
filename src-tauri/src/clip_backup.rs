@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-/// The import from Raycast looks for this name.
+/// The import from Raycast looks for this name, and gives its entries keys that start with `raycast-`.
 const TEXT: &str = "clipboard";
 const IMAGES: &str = "clipboard-images";
 /// They are all in memory at once while a backup is written.
@@ -69,15 +69,15 @@ pub fn import(history: &ClipboardHistory, collection: &str, key: &str, value: Op
         history.remove_where(|i| i.kind == kind && if kind == ClipKind::Text { text_key(&i.text) == key } else { i.id == key });
         return Ok(());
     };
-    // Raycast's own entries say only whether they are pinned, so they never unpin one that is here.
-    let ours = value.get("pinnedAt").is_some();
+    // What another program knows of an entry never unpins it here.
+    let ours = !key.starts_with("raycast-");
     let item = item(kind, key, value).ok_or("Some entries can't be read.")?;
     let png = value["png"].as_str().and_then(|p| STANDARD.decode(p).ok());
     history.restore(item, png, ours)
 }
 
 fn item(kind: ClipKind, key: &str, value: &Value) -> Option<ClipItem> {
-    let created_at = moment(&value["createdAt"])?;
+    let created_at = value["createdAt"].as_u64()?;
     let text = if kind == ClipKind::Text { value["text"].as_str()?.to_owned() } else { String::new() };
     Some(ClipItem {
         id: if kind == ClipKind::Image { key.into() } else { String::new() },
@@ -86,15 +86,9 @@ fn item(kind: ClipKind, key: &str, value: &Value) -> Option<ClipItem> {
         form: None,
         size: None,
         created_at,
-        pinned_at: value["pinnedAt"].as_u64().or((value["pinned"] == true).then_some(created_at)),
+        pinned_at: value["pinnedAt"].as_u64(),
         source_app: value["sourceApp"].as_str().map(Into::into),
     })
-}
-
-/// Milliseconds, or a date as Raycast writes it.
-fn moment(value: &Value) -> Option<u64> {
-    let written = || chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok()?.timestamp_millis().try_into().ok();
-    value.as_u64().or_else(written)
 }
 
 #[cfg(test)]
@@ -110,9 +104,8 @@ mod tests {
         let read = item(ClipKind::Text, &text_key("hello"), &describe(&made)).unwrap();
         assert_eq!((read.id.as_str(), read.text.as_str(), read.created_at, read.pinned_at), ("", "hello", 5, Some(6)));
         assert_eq!(read.source_app.as_deref(), Some("a.exe"));
-        let raycast = json!({ "text": "x", "createdAt": "2026-01-02T03:04:05.678Z", "pinned": true });
-        let read = item(ClipKind::Text, "raycast-1", &raycast).unwrap();
-        assert_eq!((read.created_at, read.pinned_at), (1_767_323_045_678, Some(1_767_323_045_678)));
+        let read = item(ClipKind::Text, "raycast-1", &json!({ "text": "x", "createdAt": 7, "pinnedAt": null })).unwrap();
+        assert_eq!((read.created_at, read.pinned_at), (7, None));
         assert!(item(ClipKind::Text, "x", &json!({ "text": "x" })).is_none());
         assert!(item(ClipKind::Text, "x", &json!({ "createdAt": 5 })).is_none());
     }
