@@ -1219,16 +1219,6 @@
 "Расчёты, единицы, эмодзи и другое.",
 "计算、单位、表情符号等。"
 ],
-"Switch windows from the launcher.": [
-"Wechsle Fenster über den Launcher.",
-"Cambia de ventana desde el lanzador.",
-"Changez de fenêtre depuis le lanceur.",
-"ランチャーからウィンドウを切り替えます。",
-"런처에서 창을 전환합니다.",
-"Alterne janelas pelo lançador.",
-"Переключайте окна из лаунчера.",
-"从启动器切换窗口。"
-],
 "Sync": [
 "Synchronisieren",
 "Sincronizar",
@@ -1709,6 +1699,7 @@
 "{0} занято другой программой, вероятно Raycast. Пока оно не освободится, Niwcast открывает {1}.",
 "{0} 已被其他程序（可能是 Raycast）占用。在其释放之前，可用 {1} 打开 Niwcast。"
 ],
+"Niwcast never reads the menus of these apps.": ["Niwcast liest die Menüs dieser Apps nie.", "Niwcast nunca lee los menús de estas apps.", "Niwcast ne lit jamais les menus de ces apps.", "Niwcastはこれらのアプリのメニューを読み取りません。", "Niwcast는 이러한 앱의 메뉴를 읽지 않습니다.", "O Niwcast nunca lê os menus destes apps.", "Niwcast никогда не читает меню этих приложений.", "Niwcast 绝不会读取这些 App 的菜单。"],
 "Sponsor Niwcast": ["Niwcast unterstützen", "Patrocinar Niwcast", "Soutenir Niwcast", "Niwcastを支援", "Niwcast 후원하기", "Patrocinar o Niwcast", "Поддержать Niwcast", "赞助 Niwcast"],
 "Niwcast is free. Sponsoring helps to keep it going.": ["Niwcast ist kostenlos. Deine Unterstützung hilft, es weiterzuführen.", "Niwcast es gratis. Tu patrocinio ayuda a mantenerlo.", "Niwcast est gratuit. Votre soutien aide à le faire vivre.", "Niwcastは無料です。支援が継続の助けになります。", "Niwcast는 무료입니다. 후원은 계속 개발하는 데 도움이 됩니다.", "O Niwcast é gratuito. O patrocínio ajuda a mantê-lo.", "Niwcast бесплатен. Поддержка помогает развивать его дальше.", "Niwcast 是免费的。您的赞助有助于它持续发展。"],
 "Sponsor on GitHub": ["Auf GitHub unterstützen", "Patrocinar en GitHub", "Soutenir sur GitHub", "GitHubで支援", "GitHub에서 후원", "Patrocinar no GitHub", "Поддержать на GitHub", "在 GitHub 上赞助"]
