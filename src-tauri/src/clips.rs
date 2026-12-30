@@ -56,10 +56,20 @@ fn css(item: &ClipItem) -> Option<String> {
     (item.form == Some(TextForm::Color)).then(|| Color::parse(&item.text))?.map(|c| ColorFormat::Rgba.text(&c))
 }
 
-pub fn row(item: ClipItem, today: NaiveDate) -> Row {
+/// `default` is what Enter does: `paste`, `copy` or `plain`. Paste then takes its shortcut, as in
+/// Tinycast (AGPL-3.0): Features/Clipboard/Model/ClipboardStore.swift
+pub fn row(item: ClipItem, today: NaiveDate, default: &str) -> Row {
     let mut actions = vec![act("paste"), act("copy")];
     if item.kind != ClipKind::Image {
         actions.push(act("plain"));
+    }
+    // A picture has no plain text, so it is pasted as it is.
+    if let Some(at) = actions.iter().position(|a| a.id == default) {
+        let keys = std::mem::replace(&mut actions[at].keys, vec!["Enter".into()]);
+        if at > 0 {
+            actions[0].keys = keys;
+            actions.swap(0, at);
+        }
     }
     actions.push(act(if item.pinned_at.is_some() { "unpin" } else { "pin" }));
     if ClipboardHistory::has_text_inside(&item) {
@@ -186,9 +196,9 @@ mod tests {
     #[test]
     fn colours_get_a_swatch_and_other_text_a_page() {
         let today = Local::now().date_naive();
-        let color = row(text("#9452FF", TextForm::Color), today);
+        let color = row(text("#9452FF", TextForm::Color), today, "paste");
         assert_eq!((color.symbol.as_str(), color.section.as_str()), ("color:rgba(148, 82, 255, 1)", "Pinned"));
-        let link = row(text("  https://a.example\n b ", TextForm::Link), today);
+        let link = row(text("  https://a.example\n b ", TextForm::Link), today, "copy");
         assert_eq!((link.symbol.as_str(), link.title.as_str()), ("document", "https://a.example b"));
     }
 

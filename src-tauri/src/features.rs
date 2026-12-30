@@ -37,6 +37,7 @@ struct Loaded {
 pub struct Features {
     loaded: OnceLock<Vec<Loaded>>,
     commands: RwLock<Vec<(String, Command)>>,
+    settings_window: OnceLock<niwcast_settings::Settings>,
 }
 
 impl Features {
@@ -52,11 +53,70 @@ impl Features {
             }
             Loaded { id, feature }
         });
-        let _ = self.loaded.set(loaded.collect());
+        let mut loaded: Vec<Loaded> = loaded.collect();
+        loaded.push(self.load_settings_window(app));
+        let _ = self.loaded.set(loaded);
         for (id, feature) in self.each() {
             feature.settings_changed(&self.settings(app, id));
         }
         self.read_commands();
+    }
+
+    /// It holds every hotkey and shows the other areas, so it needs more than a `Host`.
+    fn load_settings_window(&self, app: &AppHandle) -> Loaded {
+        const ID: &str = "settings";
+        let host = Arc::new(AppHost { app: app.clone(), area: ID });
+        let shell = Arc::new(crate::shell::AppShell(app.clone()));
+        let made = fs::create_dir_all(host.data_dir()).map_err(|e| e.to_string());
+        let feature = made.and_then(|_| niwcast_settings::create(host, shell)).map(|window| {
+            let _ = self.settings_window.set(window.clone());
+            Box::new(window) as Box<dyn Feature>
+        });
+        if let Err(e) = &feature {
+            app.state::<App>().log.write(format!("feature {ID} failed: {e}"));
+        }
+        Loaded { id: ID, feature }
+    }
+
+    pub fn settings_window(&self) -> Option<&niwcast_settings::Settings> {
+        self.settings_window.get()
+    }
+
+    /// Commands, apps or settings changed outside the settings window. On its own thread, because it asks
+    /// every feature for its settings and the caller may hold a lock that needs.
+    pub fn refresh_settings_window(&self, app: &AppHandle) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            if let Some(window) = app.state::<App>().features.settings_window() {
+                window.refresh();
+            }
+        });
+    }
+
+    /// Every area but the settings window, for that window.
+    pub fn areas(&self, app: &AppHandle) -> Vec<niwcast_settings::shell::Area> {
+        let all = self.commands();
+        let area = |(id, feature): (&'static str, &dyn Feature)| {
+            let prefix = format!("f:{id}/");
+            let mine = all.iter().filter(|(full, _)| full.starts_with(&prefix)).map(|(_, c)| c.clone());
+            niwcast_settings::shell::Area {
+                id: id.into(),
+                title: title(id),
+                commands: mine.collect(),
+                schema: feature.settings_schema(),
+                settings: self.settings(app, id),
+                collections: feature.collections(),
+            }
+        };
+        self.each().filter(|(id, _)| *id != "settings").map(area).collect()
+    }
+
+    pub fn export(&self, area: &str, collection: &str) -> Result<std::collections::BTreeMap<String, Value>> {
+        self.get(area)?.export(collection)
+    }
+
+    pub fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result {
+        self.get(area)?.import(collection, key, value)
     }
 
     fn each(&self) -> impl Iterator<Item = (&'static str, &dyn Feature)> {
@@ -139,18 +199,6 @@ impl Features {
         Ok(())
     }
 
-    /// For the settings page: every area with its fields, or why it did not start.
-    pub fn describe(&self, app: &AppHandle) -> Vec<Value> {
-        let describe = |l: &Loaded| {
-            let (schema, error) = match &l.feature {
-                Ok(f) => (f.settings_schema(), None),
-                Err(e) => (vec![], Some(e)),
-            };
-            json!({ "id": l.id, "schema": schema, "values": self.settings(app, l.id), "error": error })
-        };
-        self.loaded.get().into_iter().flatten().map(describe).collect()
-    }
-
     /// Which areas ship `view.js` and `style.css`.
     pub fn pages(&self, app: &AppHandle) -> Vec<Value> {
         let has = |id: &str, file: &str| app.asset_resolver().get(format!("features/{id}/{file}")).is_some();
@@ -162,6 +210,12 @@ impl Features {
     pub fn stop(&self) {
         self.each().for_each(|(_, f)| f.stop());
     }
+}
+
+/// `notes-snippets` as `Notes and Snippets`.
+fn title(id: &str) -> String {
+    let word = |w: &str| w[..1].to_uppercase() + &w[1..];
+    id.split('-').map(word).collect::<Vec<_>>().join(" and ")
 }
 
 fn own(area: &str, mut row: Row) -> Row {
@@ -210,7 +264,12 @@ impl Host for AppHost {
     }
 
     fn save_settings(&self, settings: Value) -> Result {
-        self.app.state::<App>().features.save_settings(&self.app, self.area, settings)
+        let features = &self.app.state::<App>().features;
+        features.save_settings(&self.app, self.area, settings)?;
+        if self.area != "settings" {
+            features.refresh_settings_window(&self.app);
+        }
+        Ok(())
     }
 
     fn secret(&self, name: &str) -> Option<String> {
@@ -235,6 +294,7 @@ impl Host for AppHost {
         std::thread::spawn(move || {
             let state = app.state::<App>();
             state.features.read_commands();
+            state.features.refresh_settings_window(&app);
             state.results.refresh_items(&state.features);
             state.log.write(format!("feature {area} changed its commands"));
             let _ = app.emit("results-changed", "root");
@@ -345,6 +405,11 @@ impl AppHost {
         }
         Ok(format!("f-{}-{name}", self.area))
     }
+}
+
+pub fn has_secret(app: &AppHandle, area: &str, name: &str) -> bool {
+    let _guard = SECRETS.lock();
+    read_secrets(&secrets_path(app, area)).contains_key(name)
 }
 
 pub fn set_secret(app: &AppHandle, area: &str, name: &str, value: Option<&str>) -> Result {

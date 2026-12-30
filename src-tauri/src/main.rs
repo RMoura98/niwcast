@@ -3,14 +3,14 @@
 
 mod clips;
 mod features;
-mod hotkeys;
+mod general;
 mod log;
 mod panel;
 mod paths;
 mod region;
 mod results;
 mod settings;
-mod startup;
+mod shell;
 
 use crate::{features::Features, log::Log, results::Results, settings::Settings};
 use niwcast_feature::{Outcome, Row};
@@ -18,9 +18,10 @@ use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Mutex},
+    time::Instant,
 };
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem},
+    menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, RunEvent, State, WindowEvent,
 };
@@ -32,7 +33,8 @@ pub struct App {
     pub visible: AtomicBool,
     pub results: Results,
     pub features: Features,
-    /// Shown in the panel, such as a hotkey another app holds.
+    pub opened_at: Mutex<Option<Instant>>,
+    pub closed_at: Mutex<Option<Instant>>,
     problems: Mutex<Vec<String>>,
 }
 
@@ -51,8 +53,20 @@ impl App {
         Ok(())
     }
 
-    fn set_problems(&self, problems: Vec<String>) {
-        *self.problems.lock().unwrap_or_else(|e| e.into_inner()) = problems;
+    fn add_problem(&self, problem: String) {
+        self.problems.lock().unwrap_or_else(|e| e.into_inner()).push(problem);
+    }
+
+    /// What the panel shows: problems from starting, and hotkeys that don't work now.
+    fn problems(&self) -> Vec<String> {
+        let mut all = self.problems.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        all.extend(self.features.settings_window().map(|w| w.problems()).unwrap_or_default());
+        all
+    }
+
+    /// The panel then opens on the main search, however soon that is.
+    pub fn forget_closing(&self) {
+        *self.closed_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -61,17 +75,30 @@ fn info(app: AppHandle, state: State<App>) -> Value {
     let settings = state.settings();
     json!({
         "appearance": settings.appearance,
-        "glass": settings.glass,
+        "glass": settings.glass && region::see_through(),
         "compact": settings.is_compact(),
         "version": env!("CARGO_PKG_VERSION"),
         "hotkey": settings.hotkey,
-        "problems": *state.problems.lock().unwrap_or_else(|e| e.into_inner()),
+        "clipboardHistory": settings.clipboard_history,
+        "emojiSearch": settings.emoji_search,
+        "emojiColumns": settings.emoji_columns,
+        "escapeCloses": settings.escape_key == "closeAndPopToRoot",
+        "problems": state.problems(),
         "features": state.features.pages(&app),
     })
 }
 
+/// A row with the name and the key caps the person gave it.
+#[derive(serde::Serialize)]
+struct Shown {
+    #[serde(flatten)]
+    row: Row,
+    alias: Option<String>,
+    hotkey: Option<Vec<String>>,
+}
+
 #[tauri::command(async)]
-fn search(state: State<App>, view: String, query: String, filter: Option<String>) -> Result<Vec<Row>, String> {
+fn search(state: State<App>, view: String, query: String, filter: Option<String>) -> Result<Vec<Shown>, String> {
     let start = std::time::Instant::now();
     let rows = state.results.search(&state.features, &view, &query, filter.as_deref().unwrap_or("all"))?;
     // Length only: what was typed stays out of the log.
@@ -81,7 +108,13 @@ fn search(state: State<App>, view: String, query: String, filter: Option<String>
         rows.len(),
         start.elapsed().as_secs_f64() * 1000.0
     ));
-    Ok(rows)
+    let window = state.features.settings_window().filter(|_| view == "root");
+    let shown = |row: Row| {
+        let key = results::command_key(&row.id);
+        let (alias, hotkey) = window.map_or((None, None), |w| (w.alias(&key), w.shortcut(&key)));
+        Shown { row, alias, hotkey }
+    };
+    Ok(rows.into_iter().map(shown).collect())
 }
 
 #[tauri::command(async)]
@@ -121,85 +154,39 @@ fn feature_call(state: State<App>, area: String, method: String, args: Value) ->
     state.features.call(&area, &method, args)
 }
 
-/// Everything the settings page shows. Secrets are never included.
-#[tauri::command(async)]
-fn settings_get(app: AppHandle, state: State<App>) -> Value {
+/// Puts the app's own settings to work, at start and after each change.
+pub fn follow_settings(app: &AppHandle) {
+    let state = app.state::<App>();
     let settings = state.settings();
-    let commands: Vec<Value> = results::commands(&state.features)
-        .into_iter()
-        .map(|(id, title, suggested)| json!({ "keys": settings.shortcuts.get(&id), "id": id, "title": title, "suggested": suggested }))
-        .collect();
-    json!({
-        "general": {
-            "hotkey": settings.hotkey,
-            "hideOnBlur": settings.hide_on_blur,
-            "clipboardHistory": settings.clipboard_history,
-            "appearance": settings.appearance,
-            "glass": settings.glass,
-            "windowMode": settings.window_mode,
-            "interfaceSize": settings.interface_size,
-            "followCursor": settings.follow_cursor,
-            "startWithWindows": startup::is_on(),
-        },
-        "commands": commands,
-        "features": state.features.describe(&app),
-    })
-}
-
-/// `area` is `general` or a feature. Returns problems to show, such as a hotkey in use.
-#[tauri::command(async)]
-fn settings_set(app: AppHandle, state: State<App>, area: String, values: Value) -> Result<Vec<String>, String> {
-    if area != "general" {
-        return state.features.save_settings(&app, &area, values).map(|_| vec![]);
+    if let Some(problem) = state.results.follow(&settings) {
+        state.add_problem(problem);
     }
-    let text = |key: &str| values.get(key).and_then(Value::as_str).map(str::to_string);
-    let flag = |key: &str| values.get(key).and_then(Value::as_bool);
-    if let Some(on) = flag("startWithWindows") {
-        startup::set(on)?;
+    state.results.refresh_items(&state.features);
+    if let Some(tray) = app.tray_by_id("tray") {
+        let _ = tray.set_visible(settings.tray_icon);
     }
-    state.change_settings(|s| {
-        s.hotkey = text("hotkey").unwrap_or_else(|| s.hotkey.clone());
-        s.hide_on_blur = flag("hideOnBlur").unwrap_or(s.hide_on_blur);
-        s.clipboard_history = flag("clipboardHistory").unwrap_or(s.clipboard_history);
-        s.appearance = text("appearance").unwrap_or_else(|| s.appearance.clone());
-        s.glass = flag("glass").unwrap_or(s.glass);
-        s.window_mode = text("windowMode").unwrap_or_else(|| s.window_mode.clone());
-        s.interface_size = values.get("interfaceSize").and_then(Value::as_f64).unwrap_or(s.interface_size);
-        s.follow_cursor = flag("followCursor").unwrap_or(s.follow_cursor);
-    })?;
-    panel::apply_look(&app);
-    Ok(apply_hotkeys(&app, vec![]))
+    panel::apply_look(app);
 }
 
-/// `keys: null` takes the hotkey away.
-#[tauri::command(async)]
-fn shortcut_set(app: AppHandle, state: State<App>, id: String, keys: Option<String>) -> Result<Vec<String>, String> {
-    state.change_settings(|s| {
-        match keys {
-            Some(keys) => s.shortcuts.insert(id, keys),
-            None => s.shortcuts.remove(&id),
-        };
-    })?;
-    Ok(apply_hotkeys(&app, vec![]))
+/// A `niwcast://` address among a launch's arguments. Everything else there is ignored.
+fn link_in(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter().skip(1).find(|a| a.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("niwcast:")))
 }
 
-#[tauri::command(async)]
-fn secret_set(app: AppHandle, area: String, name: String, value: Option<String>) -> Result<(), String> {
-    if area.is_empty() || !area.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err("Unknown area.".into());
-    }
-    features::set_secret(&app, &area, &name, value.as_deref())
-}
-
-fn apply_hotkeys(app: &AppHandle, mut problems: Vec<String>) -> Vec<String> {
-    problems.extend(hotkeys::apply(app));
-    app.state::<App>().set_problems(problems.clone());
-    problems
+fn launched_again(app: &AppHandle, args: Vec<String>) {
+    let app = app.clone();
+    std::thread::spawn(move || match (link_in(args), app.state::<App>().features.settings_window()) {
+        (Some(link), Some(window)) => window.open_link(&link),
+        _ => panel::show(&app, "second launch"),
+    });
 }
 
 #[tauri::command]
-fn hide(app: AppHandle) {
+fn hide(app: AppHandle, state: State<App>, start_over: bool) {
     panel::hide(&app, "Esc");
+    if start_over {
+        state.forget_closing();
+    }
 }
 
 /// The slim bar grew or shrank.
@@ -216,9 +203,8 @@ fn ui_ready(state: State<App>) {
 fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| panel::show(app, "second launch")))
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, run, hide, slim, ui_ready, feature_call, settings_get, settings_set, shortcut_set, secret_set])
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, run, hide, slim, ui_ready, feature_call])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));
@@ -228,19 +214,18 @@ fn main() {
             log.write(format!("start version={} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()));
 
             let open = MenuItem::with_id(app, "open", "Open Niwcast", true, None::<&str>)?;
+            let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let startup = CheckMenuItem::with_id(app, "startup", "Start with Windows", true, startup::is_on(), None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &startup, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &settings_item, &quit])?;
             let mut tray = TrayIconBuilder::with_id("tray")
                 .tooltip("Niwcast")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "startup" => {
-                        if let Err(e) = startup::set(!startup::is_on()) {
-                            app.state::<App>().log.write(format!("start with Windows failed: {e}"));
+                    "settings" => {
+                        if let Some(window) = app.state::<App>().features.settings_window().cloned() {
+                            std::thread::spawn(move || window.show("general"));
                         }
-                        let _ = startup.set_checked(startup::is_on());
                     }
                     "open" => panel::show(app, "tray"),
                     "quit" => app.exit(0),
@@ -261,7 +246,7 @@ fn main() {
             }
             tray.build(app)?;
 
-            let results = Results::start(app.handle(), &settings, &log, &mut problems);
+            let results = Results::start(app.handle(), &log, &mut problems);
             app.manage(App {
                 log,
                 settings: Mutex::new(settings),
@@ -269,29 +254,35 @@ fn main() {
                 visible: AtomicBool::new(false),
                 results,
                 features: Features::default(),
-                problems: Mutex::default(),
+                problems: Mutex::new(problems),
+                opened_at: Mutex::default(),
+                closed_at: Mutex::default(),
             });
             let state = app.state::<App>();
             state.results.lend_clipboard(&handle);
             state.features.load(&handle);
-            state.results.refresh_items(&state.features);
-            let problems = apply_hotkeys(&handle, problems);
+            follow_settings(&handle);
             state.results.scan(&handle);
-            panel::apply_look(&handle);
-            let show_now = !problems.is_empty() || std::env::args().any(|a| a == "--show");
-            if show_now {
-                panel::show(&handle, "startup");
-            }
+            std::thread::spawn(move || {
+                let state = handle.state::<App>();
+                let window = state.features.settings_window();
+                if let Some(window) = window {
+                    window.started();
+                }
+                match (link_in(std::env::args()), window) {
+                    (Some(link), Some(window)) => window.open_link(&link),
+                    _ if !state.problems().is_empty() || std::env::args().any(|a| a == "--show") => {
+                        panel::show(&handle, "startup");
+                    }
+                    _ => {}
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| match event {
             // A feature's own window closes and loses focus like any other.
             _ if window.label() != "panel" => {}
-            WindowEvent::Focused(false) => {
-                if window.state::<App>().settings().hide_on_blur {
-                    panel::hide(window.app_handle(), "focus loss");
-                }
-            }
+            WindowEvent::Focused(false) => panel::lost_focus(window.app_handle()),
             // Alt+F4 closes the panel, not the launcher.
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();

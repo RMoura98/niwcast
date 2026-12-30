@@ -26,8 +26,8 @@ This builds Niwcast, starts it, and saves the output in `logs\build.log`. Press 
 
 ## Settings
 
-`%APPDATA%\app.niwcast.launcher\settings.json`. Restart Niwcast after a change. Set `hotkey` to `Alt+Space` once no
-other app uses it.
+Press Ctrl+, in the launcher, or choose Settings in the tray menu. Every command can have its own hotkey and alias
+there. They are stored in `%APPDATA%\app.niwcast.launcher\settings.json`; close Niwcast before editing it by hand.
 
 The app log is `%LOCALAPPDATA%\app.niwcast.launcher\logs\niwcast.log`. It never records what you type or copy.
 
@@ -36,6 +36,7 @@ The app log is `%LOCALAPPDATA%\app.niwcast.launcher\logs\niwcast.log`. It never 
 - `src-tauri`: the app (window, hotkey, tray, joining the parts)
 - `ui`: the panel, plain HTML, CSS and JavaScript
 - `crates/core`: search, calculator, emoji and quicklinks
+- `crates/settings`: the settings window, hotkeys, aliases, backup and `niwcast://` links
 - `crates/windows`: installed apps and clipboard history
 
 ## Licence

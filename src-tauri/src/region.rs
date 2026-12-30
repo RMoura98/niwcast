@@ -25,6 +25,18 @@ pub fn read() -> Region {
     Region { clock: clock(None, None, None), format: format(None, None), currency: None }
 }
 
+/// Whether transparency effects are on in Windows. Without them there is no blur, only a flat grey.
+#[cfg(windows)]
+pub fn see_through() -> bool {
+    let key = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    key.and_then(|k| k.get_u32("EnableTransparency")).map_or(true, |on| on != 0)
+}
+
+#[cfg(not(windows))]
+pub fn see_through() -> bool {
+    true
+}
+
 /// Windows counts weekdays from Monday as 0, and names three rules for week 1:
 /// the one with January 1, the first full one, and the first with four days.
 fn clock(hour24: Option<u8>, first_day: Option<u8>, first_week: Option<u8>) -> Clock {

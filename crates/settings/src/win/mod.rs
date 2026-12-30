@@ -1,0 +1,72 @@
+//! The Windows side: shortcuts, start with Windows, `niwcast://`, pickers.
+mod keys;
+mod shell;
+#[cfg(test)]
+mod tests;
+
+use crate::system::{OnShortcut, Pick, Plan, System};
+use niwcast_feature::Result;
+use std::{path::{Path, PathBuf}, sync::Mutex};
+
+pub struct Native {
+    keys: Mutex<Option<keys::Keys>>,
+}
+
+impl Native {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self { keys: Mutex::new(None) }
+    }
+    fn with<T>(&self, run: impl FnOnce(&keys::Keys) -> T) -> Option<T> {
+        self.keys.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(run)
+    }
+}
+
+impl System for Native {
+    fn start(&self, on_shortcut: OnShortcut) -> Result {
+        let keys = keys::Keys::start(on_shortcut)?;
+        *self.keys.lock().unwrap_or_else(|e| e.into_inner()) = Some(keys);
+        Ok(())
+    }
+    fn apply(&self, plan: Plan) -> Vec<String> {
+        self.with(|k| k.apply(plan)).unwrap_or_default()
+    }
+    fn pause(&self, paused: bool) {
+        self.with(|k| k.pause(paused));
+    }
+    fn launch_at_login(&self) -> bool {
+        shell::launch_at_login()
+    }
+    fn set_launch_at_login(&self, on: bool) -> Result {
+        shell::set_launch_at_login(on)
+    }
+    fn register_links(&self) -> Result {
+        shell::register_links()
+    }
+    fn pick(&self, pick: Pick) -> Result<Option<PathBuf>> {
+        shell::pick(pick)
+    }
+    fn reveal(&self, path: &Path) -> Result {
+        shell::reveal(path)
+    }
+    fn open_privacy(&self, page: &str) -> Result {
+        shell::open_privacy(page)
+    }
+    fn device_name(&self) -> String {
+        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into())
+    }
+    fn cloud_folder(&self) -> Option<PathBuf> {
+        ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
+            .iter()
+            .filter_map(|name| std::env::var_os(name).map(PathBuf::from))
+            .find(|path| path.is_dir())
+    }
+    fn raycast_is_running(&self) -> bool {
+        shell::is_running("raycast.exe")
+    }
+    fn stop(&self) {
+        // Dropping it lets go of every key and joins the thread.
+        let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(keys);
+    }
+}

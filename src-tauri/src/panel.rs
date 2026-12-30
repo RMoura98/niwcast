@@ -1,7 +1,11 @@
 //! Showing, placing and hiding the panel.
 //! Placement ported from Tinycast (AGPL-3.0): Tinycast/Palette/PalettePlacement.swift
 use crate::App;
-use std::sync::atomic::Ordering;
+use serde_json::json;
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 use tauri::{
     utils::config::WindowEffectsConfig,
     window::{Color, Effect},
@@ -28,13 +32,28 @@ pub fn show(app: &AppHandle, reason: &str) {
 }
 
 pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
+    place(app, view, "", reason);
+}
+
+/// The main search with this text typed.
+pub fn show_with(app: &AppHandle, query: &str, reason: &str) {
+    place(app, "root", query, reason);
+}
+
+fn place(app: &AppHandle, view: &str, query: &str, reason: &str) {
     let state = app.state::<App>();
     let Some(win) = window(app) else { return };
     if !state.visible.load(Ordering::SeqCst) {
         state.results.opening(app);
     }
     let settings = state.settings();
-    let slim = settings.is_compact() && view == "root";
+    // Soon after closing, it can open where it was left.
+    let closed = state.closed_at.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let keep = view == "root"
+        && query.is_empty()
+        && (state.visible.load(Ordering::SeqCst)
+            || closed.is_some_and(|at| at.elapsed() < Duration::from_secs(settings.pop_to_root)));
+    let slim = settings.is_compact() && view == "root" && query.is_empty();
     let monitor = settings
         .follow_cursor
         .then(|| app.cursor_position().ok())
@@ -53,9 +72,13 @@ pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
             (scaled(width), scaled(height)),
         );
         let _ = win.set_position(PhysicalPosition::new(x, y));
-        resize(app, slim);
+        // Left as it was, the page knows which size it needs.
+        if !keep {
+            resize(app, slim);
+        }
     }
-    let _ = app.emit("panel-reset", view);
+    let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep }));
+    *state.opened_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let shown = win.show().and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);
     match shown {
@@ -76,7 +99,7 @@ pub fn resize(app: &AppHandle, slim: bool) {
 pub fn apply_look(app: &AppHandle) {
     let settings = app.state::<App>().settings();
     let Some(win) = window(app) else { return };
-    let effects = settings.glass.then(|| WindowEffectsConfig {
+    let effects = (settings.glass && crate::region::see_through()).then(|| WindowEffectsConfig {
         effects: vec![Effect::Acrylic],
         state: None,
         radius: None,
@@ -95,11 +118,45 @@ pub fn hide(app: &AppHandle, reason: &str) {
     if !state.visible.swap(false, Ordering::SeqCst) {
         return;
     }
+    *state.closed_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     if let Some(win) = window(app) {
         let _ = win.hide();
     }
     let _ = app.emit("panel-hidden", ());
     state.log.write(format!("panel hidden by {reason}"));
+}
+
+/// Windows may report the loss from the last closing only after the panel is open again, so a loss
+/// right after opening counts only if another window really has the keyboard a moment later.
+pub fn lost_focus(app: &AppHandle) {
+    const SETTLE: Duration = Duration::from_millis(150);
+    let state = app.state::<App>();
+    if !state.settings().hide_on_blur {
+        return;
+    }
+    let opened = *state.opened_at.lock().unwrap_or_else(|e| e.into_inner());
+    if opened.is_none_or(|at| at.elapsed() >= SETTLE) {
+        return hide(app, "focus loss");
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SETTLE);
+        let same = *app.state::<App>().opened_at.lock().unwrap_or_else(|e| e.into_inner()) == opened;
+        if same && !has_focus(&app) {
+            hide(&app, "focus loss");
+        }
+    });
+}
+
+#[cfg(windows)]
+fn has_focus(app: &AppHandle) -> bool {
+    let panel = window(app).and_then(|w| w.hwnd().ok());
+    panel.is_some_and(|h| h.0 as isize == niwcast_windows::focused_window())
+}
+
+#[cfg(not(windows))]
+fn has_focus(app: &AppHandle) -> bool {
+    window(app).is_some_and(|w| w.is_focused().unwrap_or(false))
 }
 
 pub fn toggle(app: &AppHandle, reason: &str) {
