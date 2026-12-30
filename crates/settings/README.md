@@ -7,7 +7,7 @@ ported file names its source.
 ## Joining it to the app
 
 1. Copy this folder to `crates/settings` (the path to `niwcast-feature` in `Cargo.toml` is `../feature`) and `ui/` to
-   `ui/feature/settings/`. The pages also load `style.css`, `icons.js`, `bridge.js` and `logo.svg` from the app's `ui/`.
+   `ui/features/settings/`. The pages also load `style.css`, `icons.js`, `bridge.js` and `logo.svg` from the app's `ui/`.
 2. Implement `shell::Shell` (`src/shell.rs`, 12 methods, `reset_ranking` optional). `areas()` lists every feature, plus two of the app's own:
    `general` (its settings, no commands) and `niwcast` (its commands). It is called often: answer from memory, and don't
    call back into this crate from it. Leave this crate out of the list; it adds itself.
@@ -100,8 +100,20 @@ Each `Collection` a feature lists becomes a line in Backup and Sync. `sensitive:
 | `sync` | Syncs now |
 | `welcome` | Shows the welcome guide |
 
-Windows: `settings.html` 900×700, `welcome.html` 750×500, `link.html` 440×250 (on top, asks before a link runs a command).
+Windows: `settings.html` 900×700 and `welcome.html` 750×500, both with the app's own bar (`decorations: true`). Settings has
+`data-under-bar`: its page title shares the bar's line and keeps the right 140px free. `link.html` asks before a link runs a
+command. It is a see-through window with no bar around a rounded dialog 290 wide: it opens with height 0 and calls
+`ctx.fit(element)`. Cancel has the focus. Esc, a click outside the dialog and going to another window all mean no.
+Every question in Settings uses the same dialog (`ask` and `dialogParts` in `common.js`), sized like Tinycast's.
 No views in the panel.
+
+### When another program holds the panel's shortcut
+
+The panel's shortcut is Alt+Space (`general.hotkey`). If another program such as Raycast holds it, Alt+Shift+Space opens the
+panel instead, unless a command uses those keys. A toast says so once, and Settings and the welcome guide say so while it
+lasts, naming Raycast if it is running. Every 5 seconds this crate looks whether the keys are free, then takes them back,
+drops Alt+Shift+Space and says so in a toast. `settings.shortcut("niwcast:panel")` gives the keys that work right now, and
+`settings.problems()` the sentence. Raycast is never closed or changed.
 
 ## 2. Settings and stored data
 
@@ -136,7 +148,9 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
    Restart: no guide.
 2. ⌨ Panel hotkey opens and closes the panel from Notepad, and the panel has the keyboard straight away.
 3. ⌨ Settings > Notes > Create Note: record Ctrl+Alt+N, press it in Notepad. The note window opens.
-4. ⌨ Record Alt+Space while Raycast holds it. Expect "held by another program", and the old shortcut still works.
+4. ⌨ Start with Raycast holding Alt+Space: a toast says Alt+Shift+Space opens Niwcast for now, it does, and General shows why.
+   When Alt+Space is let go (another test program can hold it instead of Raycast), it opens Niwcast within 5 seconds and
+   Alt+Shift+Space no longer does. With the panel on other keys, recording Alt+Space while it is held is refused.
 5. ⌨ Record a double press of Left Ctrl for the panel. It opens the panel **with the keyboard in it** (this is the doubtful
    part: Windows may refuse to bring it to the front). Ctrl+C twice, quickly, must not open it.
 6. ⌨ Hyper Key = Caps Lock, Quick Press = Escape. Record Caps+K for a command; it shows as Hyper K. In Notepad: Caps+K runs
@@ -147,7 +161,8 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
    setting is back.
 10. Sync with an empty test folder **outside OneDrive**. The folder fills; turning it off leaves both copies; Delete…
     empties only `Niwcast Sync`.
-11. `start niwcast://command/<area>/<id>` from a terminal: the question shows with Cancel focused. Run Once runs it. Always
+11. `start niwcast://command/<area>/<id>` from a terminal: the question shows with Cancel focused: no Windows bar, rounded corners, a shadow, and nothing
+    black around it. Clicking beside it closes it. Run Once runs it. Always
     Allow stops it asking, and it is listed under Deeplinks. `niwcast://command/niwcast/quit` does nothing.
 12. Alias and "Show in search": type the alias, the command is first. Untick it, the command is gone from search and its
     hotkey still works.
@@ -165,7 +180,7 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
 ## 5. What is tested
 
 - **Tested on Linux:** 32 unit tests (shortcuts, taps, Hyper, links, backup, sync, Raycast decryption with an export the
-  test builds itself) and 15 tests through the same calls the pages make, against a made-up app. Updates were tried
+  test builds itself) and 17 tests through the same calls the pages make, against a made-up app. Updates were tried
   against a local server with a throwaway key: a good file, a changed file, a cancelled download.
 - **Tested under Wine, not Windows:** real `RegisterHotKey`, the keyboard hook with simulated keys, Launch at login in the
   registry, spotting running programs.

@@ -30,7 +30,7 @@ impl Demo {
                 field("hideOnBlur", "Close when another window is clicked", "", Control::Toggle),
                 field("clipboardHistory", "Enable Clipboard History", "", Control::Toggle),
                 field("popToRoot", "Pop to Root Search", "", choice(&[("0", "Immediately"), ("90", "After 90 seconds")])),
-            ], json!({ "hotkey": "Alt+Shift+Space", "hideOnBlur": true, "clipboardHistory": true, "popToRoot": "0" })),
+            ], json!({ "hotkey": "Alt+Space", "hideOnBlur": true, "clipboardHistory": true, "popToRoot": "0" })),
             area("niwcast", "Niwcast", vec![
                 Command::new("clipboard", "Clipboard History", "clipboard"), Command::new("emoji", "Search Emoji", "emoji"),
                 Command::new("quit", "Quit Niwcast", "quit"),
