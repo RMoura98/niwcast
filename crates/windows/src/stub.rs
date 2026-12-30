@@ -10,6 +10,9 @@ pub mod apps {
     pub fn icon_png(_: &App, _: u32) -> Option<Vec<u8>> {
         None
     }
+    pub fn file_png(_: &str, _: u32) -> Option<Vec<u8>> {
+        None
+    }
     pub fn launch(_: &App, _: bool) -> Result<(), String> {
         Err(super::NO.into())
     }
@@ -57,6 +60,12 @@ pub mod programs {
     }
     pub fn description(_: &str) -> Option<String> {
         None
+    }
+    pub fn bring_forward(_: &OpenWindow) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+    pub fn minimize(_: &OpenWindow) -> Result<(), String> {
+        Err(super::NO.into())
     }
     pub fn close(_: &[OpenWindow]) -> Result<(), String> {
         Err(super::NO.into())

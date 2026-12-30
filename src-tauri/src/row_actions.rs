@@ -144,8 +144,8 @@ impl Results {
                 let running = self.windows_of(&row.id, &open);
                 if !running.is_empty() {
                     let explorer = running.iter().any(OpenWindow::is_explorer);
-                    let all = ["restart-app", "quit-app", "force-quit-app"];
-                    row.actions.extend(all.iter().filter(|a| !explorer || **a == "quit-app").map(|a| act(a)));
+                    let all = ["new-window", "restart-app", "quit-app", "force-quit-app"];
+                    row.actions.extend(all.iter().filter(|a| !explorer || ["new-window", "quit-app"].contains(a)).map(|a| act(a)));
                 }
                 if self.removable(&row.id) {
                     row.actions.push(act("uninstall"));
@@ -175,6 +175,27 @@ impl Results {
         let mine: Vec<OpenWindow> = open.iter().filter(|w| w.belongs_to(app)).cloned().collect();
         let shared = mine.first().is_some_and(|w| apps.values().filter(|a| w.belongs_to(a)).count() > 1);
         if shared { vec![] } else { mine }
+    }
+
+    fn windows_now(&self, row: &str) -> Vec<OpenWindow> {
+        lock(&self.0.open).take();
+        self.windows_of(row, &self.open_windows())
+    }
+
+    /// Opening an app that is already open shows the window it used last. False when it has none, or Windows refuses.
+    pub fn bring_forward(&self, row: &str) -> bool {
+        // Windows lists them from front to back.
+        self.windows_now(row).first().is_some_and(|w| windows::bring_forward(w).is_ok())
+    }
+
+    /// An app's own shortcut, pressed while the app is in front, puts it away again.
+    /// Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Service/AppLauncher.swift
+    pub fn put_away(&self, row: &str) -> bool {
+        if !row.starts_with("app:") {
+            return false;
+        }
+        let front = windows::focused_window();
+        self.windows_now(row).iter().find(|w| w.window == front).is_some_and(|w| windows::minimize(w).is_ok())
     }
 
     /// Runs one of the actions from `complete`. None for any other.
@@ -234,8 +255,7 @@ impl Results {
 
     fn quit(&self, app: &AppHandle, row: &str, action: &str) -> Result<Outcome, String> {
         // Not the list the menu was drawn from: windows may have come and gone since.
-        lock(&self.0.open).take();
-        let mine = self.windows_of(row, &self.open_windows());
+        let mine = self.windows_now(row);
         lock(&self.0.open).take();
         if mine.is_empty() {
             return Err("That app has no open window.".into());
@@ -295,11 +315,15 @@ impl Results {
     }
 
     /// What the page does with an entry beyond running an action: `save` after editing, `clear` after a yes,
-    /// `look`, `close-look` and `drag`.
+    /// `preview` of a file, `look`, `close-look` and `drag`, which also takes an app.
     pub fn clip_tool(&self, app: &AppHandle, id: &str, tool: &str, value: Value) -> Result<Value, String> {
         let features = &app.state::<App>().features;
         if tool == "close-look" {
             return features.call("files-system", "closeQuickLook", json!({}));
+        }
+        if let ("drag", true) = (tool, id.starts_with("app:")) {
+            let known = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+            return drag(app, Dragged::App(known.ok_or("That app is no longer installed.")?.shell_target));
         }
         let history = self.0.history().ok_or("Clipboard history is off.")?;
         if tool == "clear" {
@@ -312,6 +336,11 @@ impl Results {
                 history.edit(id, value.as_str().ok_or("There is no text to save.")?)?;
                 history.copy(id)?;
                 Ok(Value::Null)
+            }
+            "preview" if item.kind == ClipKind::File => {
+                let mut shown = features.call("files-system", "previewCopied", json!({ "path": item.text }))?;
+                shown["path"] = json!(item.text);
+                Ok(shown)
             }
             "look" => {
                 let toggle = value == json!(true);
@@ -326,24 +355,27 @@ impl Results {
                 features.call("files-system", "quickLookCopied", args)
             }
             "drag" => {
-                let what = match item.kind {
+                drag(app, match item.kind {
                     ClipKind::Image => Dragged::File(history.image_file(id)?.to_string_lossy().into_owned()),
                     ClipKind::File if !Path::new(&item.text).exists() => return Err("That file has moved or been deleted.".into()),
                     ClipKind::File => Dragged::File(item.text),
                     ClipKind::Text if item.form == Some(TextForm::Link) && item.text.contains("://") => Dragged::Link(item.text),
                     ClipKind::Text => Dragged::Text(item.text),
-                };
-                let app = app.clone();
-                let dragging = app.clone().run_on_main_thread(move || match windows::drag_out(&what) {
-                    Ok(true) => panel::hide(&app, "drop"),
-                    Ok(false) => {}
-                    Err(e) => toast(&app, &e),
-                });
-                dragging.map(|_| Value::Null).map_err(|e| e.to_string())
+                })
             }
             _ => Err("Unknown tool.".into()),
         }
     }
+}
+
+fn drag(app: &AppHandle, what: Dragged) -> Result<Value, String> {
+    let dragging = app.clone();
+    let started = app.run_on_main_thread(move || match windows::drag_out(&what) {
+        Ok(true) => panel::hide(&dragging, "drop"),
+        Ok(false) => {}
+        Err(e) => toast(&dragging, &e),
+    });
+    started.map(|_| Value::Null).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -296,6 +296,9 @@ impl Host for AppHost {
         if event == "home" {
             let _ = self.app.emit("results-changed", "root");
         }
+        if event == "app-uninstalled" {
+            self.app.state::<App>().results.after_uninstall(&self.app);
+        }
         if let ("command-gone", Some(id)) = (event, payload.as_str()) {
             if let Some(window) = self.app.state::<App>().features.settings_window() {
                 window.forget(&format!("{}:{id}", self.area));

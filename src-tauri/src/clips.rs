@@ -100,7 +100,7 @@ pub fn row(item: ClipItem, today: NaiveDate, default: &str) -> Row {
         id: format!("clip:{}", item.id),
         title,
         section: section(&item, today).into(),
-        has_icon: symbol == "image",
+        has_icon: item.kind != ClipKind::Text,
         symbol,
         actions,
         ..Row::default()

@@ -308,12 +308,9 @@ impl Desk for Windows {
     fn icon(&self, key: &str) -> Option<Vec<u8>> {
         let app = App {
             id: key.into(),
-            name: String::new(),
             kind: if key.starts_with(STORE) { AppKind::Store } else { AppKind::Desktop },
-            path: None,
-            subtitle: None,
-            keywords: vec![],
             shell_target: key.into(),
+            ..App::default()
         };
         icon_png(&app, 64)
     }
