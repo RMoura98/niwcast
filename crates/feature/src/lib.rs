@@ -123,6 +123,15 @@ pub trait Host: Send + Sync {
     fn copy_text(&self, text: &str) -> Result;
     /// http and https only.
     fn open_url(&self, url: &str) -> Result;
+
+    /// An address this app's pages can play or show a local file from, without loading it whole.
+    fn file_url(&self, _path: &str) -> Result<String> {
+        Err("Files can't be played here.".into())
+    }
+    /// For Windows calls that only work on the thread that owns the windows, such as dragging. Returns at once.
+    fn on_main_thread(&self, work: Box<dyn FnOnce() + Send>) {
+        work();
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -135,6 +144,10 @@ pub struct Command {
     pub keywords: Vec<String>,
     /// A name from the icon list in `ui/icons.js`, or an emoji.
     pub symbol: String,
+    /// The grey word on the right of its row, such as `System Action`. Empty means `Command`.
+    pub kind: String,
+    /// The first runs on Enter and must have the id `open`. Empty means a plain `Open`.
+    pub actions: Vec<Action>,
     /// A suggestion shown in settings. It is never set without asking.
     pub suggested_hotkey: Option<String>,
 }
