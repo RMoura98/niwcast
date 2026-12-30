@@ -51,11 +51,10 @@ MET Norway asks apps to send a contact address or website. We send only `Niwcast
 - **Creates events directly.** The links are read-only, so a filled-in web page opens instead.
 - **Calendars from the system's own calendar app.** See the top.
 - **Text beside the icon by the clock.** Windows has no place for it: "Meeting Title" draws the minutes left on the icon and puts the title in its tooltip.
-- **Notes, AI Usage, AI Chat and extension cards.** The other areas offer no call for them yet. With `host.ask` they can be added once notes has a
-  "recent notes" call and AI has usage and chats.
+- **Extension cards.** Notes, AI Usage and AI Chat Sessions are built (`others.rs`, `others.js`); they ask the notes and AI areas through `host.ask`.
 - **Free flight data without a key.** Tinycast uses its own server, which isn't ours to use. The person needs their own AeroDataBox key.
 - **Apple Maps.** The map is Natural Earth's outlines with the route drawn over them.
-- **Undo in Manage Widgets, and "Hide titles".** Not built.
+- **Undo in Manage Widgets.** Not built.
 
 ## 4. Proof list
 
@@ -69,6 +68,8 @@ Quiet:
 5. My Schedule lists sample meetings by day. Details opens, Esc goes back.
 6. Flight Details shows a map from Lisbon to New York with a plane on the route.
 7. Set Weather City: "lisb" finds Lisbon. **With sample data off**, the card shows a real forecast. This is the first live request to MET Norway.
+   Then Notes, AI Chat Sessions and AI Usage, with "Use sample data" on: two columns when wide, rings for the limits, one in yellow. "Hide note and chat titles"
+   leaves only a count. With sample data off, a new note and a pretend chat show up on the next opening.
 8. Settings: this area's page shows every field, and Flight Data Key is masked.
 9. Hide the panel: the CPU use of Niwcast falls to about zero (the strip stops on `unmount`).
 

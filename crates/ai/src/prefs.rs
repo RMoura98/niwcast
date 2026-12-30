@@ -17,6 +17,7 @@ pub struct Prefs {
     pub expand_thinking: bool,
     /// Choices are text in the page's select, so numbers are kept as text too.
     pub tool_rounds: String,
+    pub usage_tray: bool,
     pub usage_alerts: bool,
     pub opens_to: String,
     pub new_chat_after: String,
@@ -41,6 +42,7 @@ impl Default for Prefs {
             choices: true,
             expand_thinking: false,
             tool_rounds: "25".into(),
+            usage_tray: false,
             usage_alerts: true,
             opens_to: "recent".into(),
             new_chat_after: "5".into(),
@@ -60,6 +62,9 @@ impl Prefs {
     /// Quick actions have a switch of their own, and work with the chat turned off.
     pub fn any_on(&self) -> bool {
         self.enabled || self.quick_enabled
+    }
+    pub fn watches_plans(&self) -> bool {
+        self.usage_alerts || self.usage_tray
     }
     /// A value of the wrong kind falls back to its default, and leaves the others alone.
     pub fn read(v: &Value) -> Self {
@@ -130,6 +135,12 @@ pub fn schema(models: Vec<(String, String)>) -> Vec<Field> {
             "Tool call rounds",
             "How often one reply may call tools before it stops.",
             choice(&[("10", "10"), ("25", "25"), ("50", "50"), ("100", "100"), ("unlimited", "Unlimited")]),
+        ),
+        field(
+            "usageTray",
+            "Show usage in system tray",
+            "An icon next to the clock that fills up with your Claude or ChatGPT plan. Its menu has every limit.",
+            Control::Toggle,
         ),
         field(
             "usageAlerts",

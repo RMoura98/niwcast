@@ -92,7 +92,7 @@ const NIWCAST_PAGES = [
     { id: 'fallbacks', title: 'Fallbacks', icon: 'fallback', tint: 'gray', area: /fallback/, key: /fallback/i, words: 'no results empty search web order', groups: [
       { title: 'Fallbacks', custom: 'list', list: 'fallbacks', footer: 'Shown below every search as “Use … with”. Includes quicklinks that take text.', find: [['Fallback order', 'move up down off']] },
     ] },
-    { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock|flight|temperature|sample/i, words: 'weather clocks agenda memory network cpu now playing flight', groups: [
+    { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock|flight|temperature|sample/i, words: 'weather clocks agenda memory network cpu now playing flight notes ai usage chat sessions', groups: [
       { title: 'Launcher', footer: 'With search empty, press ↑ for widgets or ↓ for results.', rows: [
         ['Show Widgets', 'Choose up to four widgets.', 'toggle', ''],
         ['Hide note and chat titles', '', 'toggle', 'privacy'],
@@ -221,7 +221,7 @@ const NIWCAST_PAGES = [
         ['Expand thinking', 'Thinking blocks start expanded instead of collapsed.', 'toggle', 'reasoning collapse'],
         ['Tool call rounds', '', '10', 'mcp tools limit'],
       ] },
-      { title: 'Usage', rows: [['Usage alerts', 'A notice when a limit reaches 80 or 95 percent, and when a nearly spent one resets.', 'toggle', 'claude codex plan limits']] },
+      { title: 'Usage', rows: [['Show usage in system tray', 'An icon next to the clock that fills up with your plan.', 'toggle', 'claude codex chatgpt plan limits menu bar icon'], ['Usage alerts', 'A notice when a limit reaches 80 or 95 percent, and when a nearly spent one resets.', 'toggle', 'claude codex plan limits']] },
       { title: 'Conversations', footer: 'Conversations stay on this PC, outside settings backups.', rows: [
         ['Opens to', 'What Quick AI and the AI Chat window show when you open them.', 'New chat', 'last resume'],
         ['Start a new conversation after', '', '10 minutes', 'idle timeout'],

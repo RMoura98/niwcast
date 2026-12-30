@@ -2,8 +2,8 @@
 //! Ported from Tinycast (AGPL-3.0): Tinycast/Features/Widgets/Model/WidgetLayout.swift
 use serde::{Deserialize, Serialize};
 
-/// Notes, AI usage and AI chats belong to other features and are left out until those can be read.
-pub const KINDS: &[&str] = &["weather", "flightTracker", "agenda", "worldClocks", "nowPlaying", "network", "memory", "cpu"];
+pub const KINDS: &[&str] =
+    &["weather", "flightTracker", "agenda", "worldClocks", "notes", "aiUsage", "chatSessions", "nowPlaying", "network", "memory", "cpu"];
 pub const LIMIT: usize = 4;
 pub const CLOCK_LIMIT: usize = 12;
 

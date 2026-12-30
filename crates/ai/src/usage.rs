@@ -33,7 +33,7 @@ impl Window {
         Some(((duration - (self.resets_at? - now) as f64) / duration).clamp(0.0, 1.0))
     }
     /// When it runs out at this pace, if that is before it resets. Too early in a window says nothing.
-    fn runs_out(&self, now: i64) -> Option<i64> {
+    pub fn runs_out(&self, now: i64) -> Option<i64> {
         let elapsed = self.elapsed(now).filter(|e| *e >= 0.1)?;
         if self.used <= 0.0 || self.used >= 100.0 {
             return None;
@@ -167,6 +167,18 @@ pub fn use_reset(launch: &Launch, credit: &str, cancel: &Cancel) -> Result<&'sta
     }
 }
 
+/// `3d 1h`, `2h 14m`, and never less than a minute.
+pub fn duration(ms: i64) -> String {
+    let minutes = (ms / MINUTE).max(1);
+    match (minutes / 1440, minutes / 60 % 24, minutes % 60) {
+        (0, 0, m) => format!("{m}m"),
+        (0, h, 0) => format!("{h}h"),
+        (0, h, m) => format!("{h}h {m}m"),
+        (d, 0, _) => format!("{d}d"),
+        (d, h, _) => format!("{d}d {h}h"),
+    }
+}
+
 /// What to say when a limit crosses 80 or 95%, or starts over. The first reading has nothing to compare with.
 pub fn alert(provider: &str, old: Option<&Plan>, new: &Plan) -> Option<String> {
     let old = old?;
@@ -209,6 +221,12 @@ mod tests {
         assert_eq!(parse_time("2024-02-29T12:00:00.123456+01:00"), Some(1_709_204_400_000));
         assert_eq!(parse_time("2026-12-30T20:00:00-05:00"), Some(1_798_678_800_000));
         assert_eq!(parse_time("soon"), None);
+    }
+
+    #[test]
+    fn durations() {
+        let said = [0, 59, 60, 134, 1440, 4380].map(|m| duration(m * MINUTE));
+        assert_eq!(said, ["1m", "59m", "1h", "2h 14m", "1d", "3d 1h"]);
     }
 
     #[test]
