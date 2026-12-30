@@ -111,6 +111,8 @@ fn model(body: &Value, s: &mut TcpStream) {
         "Finding things out"
     } else if system.contains("spelling") || system.contains("clearly") {
         "He and I went to the shop yesterday."
+    } else if system.contains("summarize") {
+        ANSWER
     } else if system.contains("Translate") {
         "Lui et moi sommes allés au magasin hier."
     } else {
@@ -128,7 +130,7 @@ fn model(body: &Value, s: &mut TcpStream) {
 
 fn main() {
     let app = PathBuf::from(std::env::args().nth(1).expect("the folder with the app's style.css and icons.js"));
-    let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let ui = app.join("features/ai");
     let dir = std::env::temp_dir().join(format!("niwcast-ai-preview-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let host = Arc::new(Browser { dir, secrets: Default::default(), pages: Default::default(), ai: OnceLock::new() });

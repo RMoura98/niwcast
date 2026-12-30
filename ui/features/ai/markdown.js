@@ -1,5 +1,6 @@
 // Draws a model's Markdown as elements. The text is untrusted: it only ever becomes text nodes, and only web links work.
 import { el } from './dom.js';
+import { highlight } from './highlight.js';
 import { math } from './math.js';
 
 // Prices are not formulas: a `$` opens one only next to its text, and closes one only before something that isn't a digit.
@@ -63,9 +64,10 @@ export function render(text, { open, copy }, depth = 0) {
       for (i++; i < lines.length && !end.test(lines[i]); i++) body.push(lines[i].startsWith(fence[1]) ? lines[i].slice(fence[1].length) : lines[i]);
       i++;
       const code = body.join('\n');
+      const language = fence[3].trim().split(/\s/)[0];
       out.push(el('div', { className: 'code' },
-        el('div', { className: 'code-top' }, el('span', {}, fence[3].trim().split(/\s/)[0] || 'text'), el('button', { type: 'button', onclick: () => copy(code) }, 'Copy')),
-        el('pre', { tabIndex: 0 }, el('code', {}, code))));
+        el('div', { className: 'code-top' }, el('span', {}, language || 'text'), el('button', { type: 'button', onclick: () => copy(code) }, 'Copy')),
+        el('pre', { tabIndex: 0 }, el('code', {}, highlight(code, language).map(([kind, t]) => (kind ? el('span', { className: `c-${kind}` }, t) : t))))));
       continue;
     }
     const formula = /^\s*(\$\$|\\\[)(.*)$/.exec(line);

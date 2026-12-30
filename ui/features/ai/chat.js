@@ -273,8 +273,8 @@ export class Chat {
   }
   pickPreset() {
     const now = this.now?.preset?.id ?? '';
-    const items = [{ id: '', title: 'No Preset', checked: !now }, ...this.setup.presets.map((p) => ({ id: p.id, title: p.name, checked: p.id === now }))];
-    pick(this.top, { title: 'Chat preset', items, onPick: (p) => this.change('setPreset', { preset: p.id || null }) });
+    const items = [{ id: '', title: 'No Preset', checked: !now }, ...this.setup.presets.map((p) => ({ id: p.id, title: p.name, icon: p.symbol || 'chat', checked: p.id === now }))];
+    pick(this.top, { title: 'Chat preset', items, icon: this.ctx.icon, onPick: (p) => this.change('setPreset', { preset: p.id || null }) });
   }
   pickTools() {
     const on = () => this.now.scope;

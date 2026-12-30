@@ -9,12 +9,13 @@ replaces selected text through that crate's `TextBridge`. `niwcast_ai::create(ho
 ## Commands and views
 | Command | Shows | |
 |---|---|---|
-| `ai:settings` | AI Settings (view `settings`) | The only command while AI is off. Providers, installed apps, MCP servers, chat presets, quick actions |
+| `ai:settings` | AI Settings (view `settings`) | There even while AI is off. Providers, installed apps, MCP servers, chat presets, quick actions |
 | `ai:quick-ai` | Quick AI (view `quick`) | The search field is the message |
 | `ai:ai-chat` | AI Chat (window `chat`, `chat.html`) | Saved chats on the left, one chat on the right |
 | `ai:history` | Chat History (view `history`) | A plain list the app draws |
 | `ai:usage` | Plan Usage (view `usage`) | Limits of a Claude or ChatGPT plan |
-| `ai:act.fixGrammar`, `act.rewrite`, `act.translate`, `act.summarize`, `act.custom-<id>` | Window `result` (`result.html`), or nothing | Only with Quick Actions on. Run them by hotkey on selected text |
+| `ai:goto.providers`, `goto.presets.new`, `goto.servers`, `goto.actions.new` | AI Settings, at that place | The buttons in the Settings window run these |
+| `ai:act.fixGrammar`, `act.rewrite`, `act.translate`, `act.summarize`, `act.custom-<id>` | Window `result` (`result.html`), or `progress` (`progress.html`) while it replaces | Only with Quick Actions on; chat can stay off. One at a time. Run them by hotkey on selected text |
 
 Live search adds one row, `ask` (Ask AI "..."). **Tab in the launcher** (Tinycast's way into Quick AI with the typed text) is the app's to add:
 `run("ask", "open", typed)`, or `run("quick-ai", "open", "")` when nothing is typed. "Use ... with" can use the same.
@@ -45,10 +46,12 @@ Only after a person sends a message, runs a quick action or presses Get Models o
 | Apple Intelligence, Apple's translator | macOS only. Translate uses the chosen model |
 | MCP with Claude, Codex and OpenCode | Tinycast gives each app the servers and their secrets. Here the app gets one local address with a password for that turn, and Niwcast makes the calls. Secrets and the permission question stay in Niwcast |
 | Usage in the menu bar | Left out: Windows' tray has no text. Plan Usage shows it |
-| Highlighting inside code blocks | Left out. Copy is there |
 | Formulas | Common LaTeX, drawn by the browser. One it can't read shows as written |
 | Chat sync between Macs | Through the app's backup collections |
 | Recording a shortcut per quick action | In the app's hotkey settings |
+| Editing an action, Replace or Preview | In AI Settings, reached from the action's Customize… or Add… in Settings, not inside the Settings page |
+| Custom quick actions | Also part of a backup file. Tinycast only syncs them |
+| "Enable Quick Actions?" question | Left out: Windows has no permission to ask for |
 
 ## Proof list for the PC
 **Nothing here may use Ascend's money.** Steps 1 to 6 use the pretend model in this crate. Steps marked (account) use the person's own plan or key,
@@ -65,6 +68,9 @@ its `/v1` is a pretend provider that costs nothing.
 5. Enable Quick Actions, give Fix Grammar a hotkey. In Notepad select a sentence and press it. Expect the sentence to be replaced, and the
    clipboard to be as before. With nothing selected, expect "Select some text first."
 6. Rewrite on a selection: the result window shows the changes in red and green. Enter replaces, Esc leaves the text alone.
+   Expect it beside the pointer and whole on the screen, with the keyboard, growing with a long answer (Summarize on a page of text). A click elsewhere closes it.
+   With Translate, opening the language list must not close it. While Fix Grammar works, a small message at the bottom shows Cancel; Notepad must keep the keyboard
+   and its selection, and Cancel must leave the text alone.
 7. MCP: add a command server such as `npx -y @modelcontextprotocol/server-everything` (it downloads from npm, so ask first), press Test. Expect a number of tools and no window.
    Quit Niwcast and check in Task Manager that its `node` is gone.
 8. (account) Enable Claude or Codex in AI Settings. Expect the account, plan and models. Plan Usage shows the limits. Neither calls a model.
@@ -73,10 +79,11 @@ its `/v1` is a pretend provider that costs nothing.
 ## Tested, and only compiled
 Tested on Linux with `cargo test` (fake provider, fake apps, fake MCP servers over HTTP with sign-in and over standard input): sending, streaming, stopping,
 regenerating, naming, history and search, backup, key handling, tools and their question, all five apps, plan limits, the reset confirmation, quick actions
-with a pretend selection. The pages were used in Chrome with `examples/preview.rs`, in dark and light.
+with a pretend selection. The pages were used in Chrome with `examples/ai-preview.rs`, in dark and light. Rewrite, Fix Grammar and
+Summarize were run in the whole app on Linux with that pretend model and a pretend selection: the panel, its keys, a click elsewhere, the small message, its Cancel and a provider's error.
 
 **Only compiled for Windows, never run there:** starting and ending programs without a console window (Job Objects), finding apps installed as `.cmd`,
-the language of the PC, and quick actions on real selected text. **Never tried anywhere:** a real provider, a real Claude, Codex, Grok, OpenCode or Cursor, a real
+the language of the PC, where the result panel and the small message appear, and quick actions on real selected text. **Never tried anywhere:** a real provider, a real Claude, Codex, Grok, OpenCode or Cursor, a real
 MCP sign-in, dictation from the message field. Formats of the apps' output follow Tinycast's code, so a newer version of an app may differ.
 
 ## New dependencies

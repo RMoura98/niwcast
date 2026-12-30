@@ -14,6 +14,7 @@ pub fn travels(field: &Field) -> bool {
     const STAYS: &[&str] = &[
         "auto join meetings", "camera preview", "join meetings from niwcast", "search text in images and pdfs",
         "microphone", "model", "engine", "language", "insert while recording", "command path",
+        "default model", "reasoning effort", "quick action model", "quick action reasoning effort", "send a system prompt", "system prompt",
         "include file results in the launcher", "run bundles from the developer folder", "web search",
     ];
     let label = field.label.to_lowercase();
@@ -160,5 +161,20 @@ impl Store for Inner {
             }),
             _ => Err(bad()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_never_changes_what_ai_does() {
+        let field = |label: &str, control| Field { key: "k".into(), label: label.into(), help: String::new(), control };
+        for label in ["Default model", "System prompt", "Quick Action model"] {
+            assert!(!travels(&field(label, Control::Text)), "{label}");
+        }
+        assert!(!travels(&field("Enable Quick Actions", Control::Toggle)));
+        assert!(travels(&field("Suggested replies", Control::Toggle)));
     }
 }

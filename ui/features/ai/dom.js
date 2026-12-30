@@ -25,9 +25,9 @@ export function sure(label, again, run, props = {}) {
 
 /**
  * A list to pick from, above everything in `root`. Type to filter; Up, Down, Enter and Esc work.
- * Items are { id, title, note, section, checked }. `stay` keeps it open, for ticking several.
+ * Items are { id, title, note, section, checked, icon }; `icon(name)` draws the last. `stay` keeps it open, for ticking several.
  */
-export function pick(root, { title, items, onPick, onClose, stay = false }) {
+export function pick(root, { title, items, onPick, onClose, stay = false, icon }) {
   const back = document.activeElement;
   const filter = el('input', { placeholder: title, spellcheck: false, aria: { label: title } });
   const list = el('div', { className: 'pick-list', aria: { role: 'listbox' } });
@@ -54,7 +54,7 @@ export function pick(root, { title, items, onPick, onClose, stay = false }) {
     let section;
     list.replaceChildren(...shown.flatMap((item) => {
       const row = el('div', { className: 'pick-row', aria: { role: 'option' }, onclick: () => choose(item) },
-        el('span', { className: 'tick' }, item.checked ? '✓' : ''), el('span', { className: 'name' }, item.title), el('span', { className: 'note' }, item.note ?? ''));
+        el('span', { className: 'tick' }, item.checked ? '✓' : ''), icon && item.icon && icon(item.icon), el('span', { className: 'name' }, item.title), el('span', { className: 'note' }, item.note ?? ''));
       const head = item.section && item.section !== section ? el('h3', {}, item.section) : null;
       section = item.section;
       return head ? [head, row] : [row];
