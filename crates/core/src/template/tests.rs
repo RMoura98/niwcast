@@ -1,5 +1,5 @@
 //! Tinycast's Tests/TinycastTests/Features/Snippets/SnippetsTests+Templates.swift, without snippet
-//! references, cursor positions and the French date.
+//! references, cursor positions.
 
 use super::*;
 
@@ -8,6 +8,7 @@ fn context(clipboard: &[&str], selection: &str) -> Context {
         clipboard: clipboard.iter().map(|c| (*c).to_owned()).collect(),
         selection: selection.to_owned(),
         now: LocalTime { year: 2026, month: 7, day: 24, hour: 13, minute: 5, second: 0 },
+        words: None,
     }
 }
 
@@ -43,6 +44,37 @@ fn dates_use_the_requested_style_and_offset() {
         r#"{"generated":"{date}"}|struct { value: {time} }"#,
         "{\"generated\":\"Jul 24, 2026\"}|struct { value: 1:05\u{202F}PM }",
     );
+}
+
+#[derive(Debug)]
+struct Portuguese;
+impl DateWords for Portuguese {
+    fn style(&self, at: LocalTime, style: DateStyle, locale: Option<&str>) -> String {
+        format!("{style:?} {}/{} {}", at.day, at.month, locale.unwrap_or("own"))
+    }
+    fn month(&self, month: u32, short: bool) -> String {
+        format!("mês{month}{}", if short { "." } else { "" })
+    }
+    fn weekday(&self, day: u32, short: bool) -> String {
+        format!("dia{day}{}", if short { "." } else { "" })
+    }
+    fn half(&self, afternoon: bool) -> String {
+        if afternoon { "tarde" } else { "manhã" }.into()
+    }
+}
+
+#[test]
+fn dates_follow_the_region() {
+    let context = Context { words: Some(Arc::new(Portuguese)), ..standard() };
+    for (template, expected) in [
+        ("{date}", "Date 24/7 own"),
+        (r#"{time locale="fr-FR"}"#, "Time 24/7 fr-FR"),
+        (r#"{datetime offset="+8d" locale=fr-FR}"#, "DateTime 1/8 fr-FR"),
+        ("{day}", "Weekday 24/7 own"),
+        ("{date format=EEE EEEE d MMM MMMM MM h a}", "dia5. dia5 24 mês7. mês7 07 1 tarde"),
+    ] {
+        assert_eq!(expand(template, &context, &HashMap::new(), false).text, expected, "{template}");
+    }
 }
 
 #[test]
