@@ -1,0 +1,47 @@
+[package]
+name = "niwcast-extensions"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Finds, installs and runs Raycast-format extensions in Niwcast"
+publish = false
+
+[dependencies]
+niwcast-feature = { path = "../feature" }
+niwcast-windows = { path = "../windows" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# The JavaScript engine (QuickJS-ng, MIT).
+rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
+# For extensions that read the database of another app, such as a browser or VS Code.
+rusqlite = { version = "0.37", features = ["bundled", "limits", "hooks"] }
+ureq = { version = "3", features = ["platform-verifier"] }
+tungstenite = "0.30"
+# The TLS ureq already brings, named here so web sockets use the same one.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+flate2 = "1"
+base64 = "0.23"
+getrandom = "0.4"
+jiff = "0.2"
+md-5 = "0.11"
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+pbkdf2 = "0.13"
+aes = "0.9"
+aes-gcm = "0.11"
+
+# Same version Tauri 2.13 uses, so the app builds it once.
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62.2"
+features = [
+  "Win32_Foundation",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]

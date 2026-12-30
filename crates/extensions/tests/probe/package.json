@@ -1,0 +1,14 @@
+{
+  "name": "probe", "title": "Probe", "description": "Checks Niwcast's extension host", "author": "niwcast", "license": "AGPL-3.0-only",
+  "icon": "icon.svg", "platforms": ["Windows"],
+  "preferences": [{ "name": "token", "type": "password", "required": true, "title": "Token" }],
+  "commands": [
+    { "name": "list", "title": "Probe List", "mode": "view" },
+    { "name": "greet", "title": "Greet", "mode": "no-view", "interval": "1h", "arguments": [{ "name": "who", "type": "text", "placeholder": "Who", "required": true }] },
+    { "name": "reach", "title": "Reach", "mode": "no-view" },
+    { "name": "loop", "title": "Loop", "mode": "no-view" },
+    { "name": "hog", "title": "Hog", "mode": "no-view" },
+    { "name": "sums", "title": "Sums", "mode": "no-view" },
+    { "name": "bar", "title": "Bar", "mode": "menu-bar" }
+  ]
+}

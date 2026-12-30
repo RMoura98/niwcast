@@ -26,3 +26,14 @@ The notes editor uses CodeMirror 6, under the MIT licence. See `ui/features/note
 ## Cities, maps and weather
 
 City names and time zones come from GeoNames, under CC BY 4.0, and land outlines from Natural Earth. Forecasts come from MET Norway, under CC BY 4.0. See `crates/calendar-widgets/data/NOTICE.txt`.
+
+## Extensions
+
+`crates/extensions` ports Tinycast's JavaScript extension runtime from the last commit that had it, the parent of `c5328552`. It also contains:
+
+- **React**, **react-reconciler** and **scheduler**, MIT, Copyright (c) Meta Platforms, Inc. and affiliates.
+- Drawings from **Lucide**, ISC, Copyright (c) 2026 Lucide Icons and Contributors; some derive from Feather, MIT, Copyright (c) 2013-present Cole Bemis.
+- Names and descriptions from https://github.com/raycast/extensions, MIT, each by its own author.
+- **QuickJS-ng**, MIT. **SQLite** is in the public domain.
+
+See [crates/extensions/NOTICE.md](crates/extensions/NOTICE.md). Niwcast is not made by or connected to Raycast or Tinycast.

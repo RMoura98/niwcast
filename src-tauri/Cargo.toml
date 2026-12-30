@@ -19,6 +19,7 @@ sys-locale = "0.3"
 ureq = "3"
 niwcast-calendar-widgets = { path = "../crates/calendar-widgets" }
 niwcast-ai = { path = "../crates/ai" }
+niwcast-extensions = { path = "../crates/extensions" }
 niwcast-core = { path = "../crates/core" }
 niwcast-feature = { path = "../crates/feature" }
 niwcast-files-system = { path = "../crates/files-system" }
