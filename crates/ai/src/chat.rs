@@ -257,8 +257,12 @@ impl Session {
     fn sendable(&self) -> Vec<&Entry> {
         self.entries.iter().filter(|e| e.user || e.state == State::Complete).collect()
     }
-    pub fn history_bytes(&self) -> usize {
-        self.sendable().iter().map(|e| e.text.len()).sum()
+    /// How much of the chat the next message takes along.
+    pub fn context(&self) -> Value {
+        let all = self.sendable();
+        let bytes: usize = all.iter().map(|e| e.text.len()).sum();
+        let sent = if all.is_empty() { 0 } else { self.request_messages(TEXT_BUDGET).len() };
+        json!({ "bytes": bytes, "budget": TEXT_BUDGET, "sent": sent, "total": all.len() })
     }
 
     /// Older turns come back as text within `budget`, so a request stops growing with the chat.
@@ -447,16 +451,17 @@ pub fn extension(name: &str) -> String {
     name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase())
 }
 
+pub const TEXT_FILES: &str = " txt md markdown csv tsv json jsonl yaml yml toml ini xml html css js jsx ts tsx swift m mm h c cc cpp hpp \
+    cs rs go rb py php java kt sh zsh bash ps1 bat cmd sql log conf plist patch diff ";
+
 /// By extension, not by what Windows says a file is, since that differs per PC.
 pub fn file_kind(name: &str) -> Option<FileKind> {
-    const TEXT: &str = " txt md markdown csv tsv json jsonl yaml yml toml ini xml html css js jsx ts tsx swift m mm h c cc cpp hpp \
-        cs rs go rb py php java kt sh zsh bash ps1 bat cmd sql log conf plist patch diff ";
     match extension(name).as_str() {
         "" => None,
         // What a WebView can decode. The page turns each into a PNG first.
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Some(FileKind::Image),
         "pdf" => Some(FileKind::Pdf),
-        e if TEXT.contains(&format!(" {e} ")) => Some(FileKind::Text),
+        e if TEXT_FILES.contains(&format!(" {e} ")) => Some(FileKind::Text),
         _ => None,
     }
 }

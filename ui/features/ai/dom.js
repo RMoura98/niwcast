@@ -23,9 +23,35 @@ export function sure(label, again, run, props = {}) {
   return b;
 }
 
+/** Asks in a box of its own. The answer that changes nothing has the keyboard. */
+export function confirm(root, text, label, run) {
+  const back = document.activeElement;
+  const shade = el('div', { className: 'shade' });
+  const close = () => { shade.remove(); back?.focus?.(); };
+  const no = el('button', { type: 'button', onclick: close }, 'Cancel');
+  shade.append(el('div', { className: 'pick notice', aria: { role: 'alertdialog', label: text } }, el('p', {}, text),
+    el('div', { className: 'buttons' }, no, el('button', { type: 'button', className: 'danger', onclick: () => { close(); run(); } }, label))));
+  shade.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  root.append(shade);
+  no.focus();
+}
+
+export const timeOf = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** The heading a day's chats stand under. */
+export function day(at) {
+  const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const then = new Date(at), now = new Date();
+  const days = Math.round((start(now) - start(then)) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  // A week starts on Monday here, as Windows' own calendar does in most countries.
+  if (days <= (now.getDay() + 6) % 7) return 'This Week';
+  return then.getMonth() === now.getMonth() && then.getFullYear() === now.getFullYear() ? 'This Month' : 'Earlier';
+}
+
 /**
  * A list to pick from, above everything in `root`. Type to filter; Up, Down, Enter and Esc work.
- * Items are { id, title, note, section, checked, icon }; `icon(name)` draws the last. `stay` keeps it open, for ticking several.
+ * Items are { id, title, note, section, checked, icon }; `icon(name)` draws the last. `stay` keeps it open, for ticking several; it may be a function of the item.
  */
 export function pick(root, { title, items, onPick, onClose, stay = false, icon }) {
   const back = document.activeElement;
@@ -37,9 +63,10 @@ export function pick(root, { title, items, onPick, onClose, stay = false, icon }
   const close = () => { shade.remove(); onClose?.(); back?.focus?.(); };
   const choose = (item) => {
     if (!item) return;
-    if (!stay) close();
+    const keep = typeof stay === 'function' ? stay(item) : stay;
+    if (!keep) close();
     onPick(item);
-    if (stay) { item.checked = !item.checked; draw(); }
+    if (keep) { item.checked = !item.checked; draw(); }
   };
   const mark = () => {
     [...list.querySelectorAll('.pick-row')].forEach((r, i) => {

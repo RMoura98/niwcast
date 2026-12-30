@@ -207,6 +207,11 @@ impl Feature for Ai {
                 e.host.hide_panel();
                 Ok(Value::Null)
             }
+            // Quick AI shows this chat when it opens.
+            "nextQuick" => {
+                e.next("quick", id()?, "");
+                Ok(Value::Null)
+            }
             "chats" => e.list(args["query"].as_str().unwrap_or("")),
             "rename" => e.change_saved(|h| h.rename(id()?, types::clip(text(&args, "name")?, 200))),
             "pin" => e.change_saved(|h| h.set_pinned(id()?, args["pinned"] == true)),
@@ -223,6 +228,8 @@ impl Feature for Ai {
             }
             "openLink" => e.host.open_url(text(&args, "url")?).map(|_| Value::Null),
             "openSettings" => {
+                // Such as `presets/new`.
+                *lock(&self.goto) = args["at"].as_str().map(String::from);
                 e.host.show_view("settings");
                 Ok(Value::Null)
             }

@@ -518,7 +518,8 @@ fn installed_apps() {
     assert_eq!(text(&codex), "Codex says Well, from codex");
     assert!(text(&ask("grok", "").1).starts_with("Grok read"));
     assert_eq!(text(&ask("openCode", "").1), "Open answer");
-    assert_eq!(text(&ask("cursor", "").1), "Cursor here\n\nOut of requests");
+    let cursor = ask("cursor", "").1;
+    assert_eq!((text(&cursor).as_str(), &cursor["segments"][1]), ("Cursor here", &json!({ "type": "error", "text": "Out of requests" })));
 
     // An effort goes along where the model has it.
     rig.set(json!({ "mcpEnabled": false }));
