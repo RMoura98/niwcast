@@ -1,7 +1,8 @@
 // The AI Chat window: saved chats on the left, one chat on the right.
 // Layout follows Tinycast (AGPL-3.0): Features/AI/Chat/UI/{AIChatSplitViewController,AIChatSidebarView,AIChatDetailView}.swift
 import { Chat } from './chat.js';
-import { el, matches, message, pick } from './dom.js';
+import { Gauge } from './gauge.js';
+import { confirm, day, el, matches, message, pick } from './dom.js';
 
 const ctx = window.niwcast.feature('ai');
 const root = document.body;
@@ -20,8 +21,11 @@ const saved = el('div', { className: 'saved' });
 const title = el('h1');
 const model = el('button', { type: 'button', className: 'model', title: 'Choose a model (Ctrl+P)', onclick: () => chat.pickModel() });
 const effort = el('button', { type: 'button', className: 'model', title: 'Reasoning effort (Ctrl+E)', onclick: () => chat.pickEffort() });
-const preset = el('button', { type: 'button', className: 'model', title: 'Chat preset', onclick: () => chat.pickPreset() });
-const tools = el('button', { type: 'button', className: 'model', title: 'Tools', onclick: () => chat.pickTools() }, 'Tools');
+const preset = el('button', { type: 'button', className: 'model', onclick: () => chat.pickPreset() });
+const searching = el('button', { type: 'button', className: 'pill-on', title: 'Web search is on. Press to turn it off.', onclick: () => webSearch(false) }, ctx.icon('globe'), 'Search');
+const server = el('span', { className: 'file server' });
+const choices = el('div', { className: 'choices' });
+const gauge = new Gauge();
 const line = el('textarea', { rows: 1, placeholder: 'Message', aria: { label: 'Message' } });
 const mic = button('mic', 'Dictate', () => dictate());
 const go = el('button', { type: 'button', className: 'go', onclick: () => send() });
@@ -34,17 +38,56 @@ const findBar = el('div', { className: 'find', hidden: true }, find, findCount, 
 const side = el('aside', {}, el('div', { className: 'side-top' }, filter, button('plus', 'New chat (Ctrl+N)', () => fresh())), saved);
 const pane = el('main', {},
   el('div', { className: 'top' }, button('window', 'Show or hide the list (Ctrl+B)', () => fold()), title, button('menu', 'Actions (Ctrl+K)', () => actions())),
-  findBar, chat.log, chat.ask, chat.staged,
-  el('div', { className: 'composer' }, line, el('div', { className: 'under-line' }, button('plus', 'Attach files', () => files.click()), files, model, effort, preset, tools, status, mic, go)));
+  findBar, el('div', { className: 'middle' }, chat.box, gauge.card), chat.ask, choices,
+  el('div', { className: 'composer' }, el('div', { className: 'waiting' }, server, chat.staged), line,
+    el('div', { className: 'under-line' }, button('plus', 'Attach files, search the web, choose tools', () => add()), files, searching, model, effort, preset, status, mic, gauge.ring, go)));
 root.append(side, pane);
 
 function fit() { line.style.height = 'auto'; line.style.height = `${Math.min(160, line.scrollHeight)}px`; }
-line.oninput = fit;
+let saving;
+/** The line waits with its chat, so closing the window loses nothing. */
+function keepLine(now) {
+  clearTimeout(saving);
+  const { id } = chat.now ?? {}, text = line.value;
+  const save = () => id && ctx.call('keepUnsent', { id, text }).catch(() => {});
+  if (now) save(); else saving = setTimeout(save, 300);
+}
+function typed() {
+  const name = /^ *@(\S+)/.exec(line.value)?.[1].toLowerCase();
+  const known = chat.setup?.servers.find((s) => s.server.enabled && s.server.slug === name);
+  server.hidden = !known || !chat.setup.prefs.mcpEnabled;
+  server.replaceChildren(ctx.icon('puzzle'), known ? `@${known.server.slug}` : '');
+  const offered = line.value || chat.files.length ? [] : chat.choices;
+  choices.replaceChildren(...offered.map((c) => el('button', { type: 'button', onclick: () => { chat.send(c); line.focus(); } }, c)));
+}
+line.oninput = () => { fit(); typed(); keepLine(); };
+function put(text) { line.value = text; fit(); typed(); }
+
+/** Files, web search and tools are set now and then, so one button holds them all. */
+function add() {
+  const can = chat.now?.model?.can ?? {}, { servers = [], prefs } = chat.setup ?? {};
+  const on = servers.filter((s) => s.server.enabled), scope = chat.now?.scope;
+  const within = on.filter((s) => !scope?.excluded.includes(s.server.slug)).length;
+  const kinds = can.images && can.documents ? 'Images, PDFs or text' : can.images ? 'Images or text' : can.documents ? 'PDFs or text' : 'Text files';
+  pick(root, {
+    title: 'Add to this chat…', icon: ctx.icon, onPick: (i) => i.run(), items: [
+      { title: 'Attach Files…', icon: 'file', note: kinds, run: () => files.click() },
+      can.webSearch && { title: 'Web Search', icon: 'globe', checked: prefs?.webSearch, run: () => webSearch(!prefs.webSearch) },
+      { title: 'Tools', icon: 'puzzle', note: !can.tools ? 'Not with this model' : !prefs?.mcpEnabled || !on.length || !scope?.enabled ? 'Off' : `${within} of ${on.length}`, run: () => chat.pickTools() },
+    ].filter(Boolean),
+  });
+}
+async function webSearch(on) {
+  await chat.run(() => ctx.call('setPref', { key: 'webSearch', value: on }));
+  if (chat.setup) chat.setup.prefs.webSearch = on;
+  draw();
+  line.focus();
+}
 
 async function send() {
   if (chat.now?.streaming) { chat.stop(); return; }
   const text = line.value;
-  if (await chat.send(text) && line.value === text) { line.value = ''; fit(); }
+  if (await chat.send(text) && line.value === text) { clearTimeout(saving); put(''); }
   line.focus();
 }
 /** The dictation feature records and types it out. Here it only fills the message field. */
@@ -60,14 +103,21 @@ async function dictate() {
   mic.title = 'Dictate';
   if (text) line.setRangeText(line.selectionStart > 0 && !/\s$/.test(line.value.slice(0, line.selectionStart)) ? ` ${text}` : text, line.selectionStart, line.selectionEnd, 'end');
   fit();
+  typed();
+  keepLine();
   line.focus();
 }
-async function fresh() { await chat.load({ new: true }); line.focus(); }
-async function show(id) {
-  const c = await chat.load({ id });
-  if (c?.draft) { line.value = c.draft; fit(); }
+/** What was typed goes along to the next chat, unless a line waits there already. */
+async function goTo(args) {
+  const text = line.value;
+  if (text) { line.value = ''; keepLine(true); line.value = text; }
+  const c = await chat.load(args);
+  if (c) put(c.draft ?? text);
+  keepLine(true);
   line.focus();
 }
+const fresh = () => goTo({ new: true });
+const show = (id) => (id === chat.now?.id ? line.focus() : goTo({ id }));
 function fold() {
   root.classList.toggle('folded');
   line.focus();
@@ -79,13 +129,16 @@ function draw() {
   document.title = title.textContent;
   const m = c?.model;
   model.textContent = m ? `${m.name} · ${m.route}` : 'No model';
-  effort.hidden = !m?.efforts.length;
-  effort.textContent = m?.efforts.find((e) => e.id === m.effort)?.title ?? 'Default';
-  preset.hidden = !chat.setup?.presets.length && !c?.preset;
-  preset.disabled = Boolean(c?.entries.length);
-  preset.textContent = c?.preset?.name ?? 'No Preset';
-  tools.hidden = !chat.setup?.prefs.mcpEnabled || !chat.setup.servers.length || !m?.can.tools;
-  tools.classList.toggle('off', !c?.scope.enabled);
+  effort.disabled = !m?.efforts.length;
+  effort.title = m?.efforts.length ? 'Reasoning effort (Ctrl+E)' : 'This model has no reasoning setting';
+  effort.textContent = m?.efforts.length ? m.efforts.find((e) => e.id === m.effort)?.title ?? 'Default' : 'Reasoning';
+  preset.hidden = Boolean(c?.entries.length) && !c.preset;
+  preset.disabled = !c || Boolean(c.entries.length);
+  preset.title = c?.entries.length ? "This chat's preset" : 'Start this chat from a preset';
+  preset.textContent = c?.preset?.name ?? 'Preset';
+  searching.hidden = !chat.setup?.prefs.webSearch || !m?.can.webSearch;
+  gauge.show(chat);
+  typed();
   go.textContent = c?.streaming ? 'Stop' : 'Send';
   go.disabled = !c;
   mark();
@@ -93,51 +146,62 @@ function draw() {
 
 // The list
 
-let items = [];
+let items = [], renaming = null;
 async function list() {
-  try { items = await ctx.call('chats', { query: filter.value }); } catch { items = []; }
+  if (renaming) return;
+  let problem = '';
+  try { items = await ctx.call('chats', { query: filter.value }); } catch (e) { items = []; problem = message(e); }
   let section;
   saved.replaceChildren(...items.flatMap((i) => {
-    const b = el('button', { type: 'button', className: 'saved-row', onclick: () => show(i.id), oncontextmenu: (e) => { e.preventDefault(); actions(i); } },
+    const b = el('button', { type: 'button', className: 'saved-row', onclick: () => show(i.id), oncontextmenu: (e) => { e.preventDefault(); actions(i); }, ondblclick: () => rename(i) },
       el('span', { className: 'name' }, i.title), el('span', { className: 'note' }, i.streaming ? 'Answering…' : i.preview));
     b.dataset.id = i.id;
-    const head = i.pinned ? 'Pinned' : 'Chats';
+    b.onkeydown = (e) => {
+      if (e.key === 'F2') { e.preventDefault(); rename(i); }
+      if (e.key === 'Delete') { e.preventDefault(); remove(i); }
+    };
+    const head = i.pinned ? 'Pinned' : day(i.updated);
     const h = head !== section && el('h2', {}, head);
     section = head;
     return h ? [h, b] : [b];
   }));
-  if (!items.length) saved.append(el('p', { className: 'dim' }, filter.value ? 'Nothing matches.' : 'No saved chats yet.'));
+  if (!items.length) {
+    const [head, more] = problem ? ['History Unavailable', "Chats can't be saved on this PC right now."] : filter.value ? ['No Results', `Nothing matches “${filter.value}”.`] : ['No Chats Yet', 'Conversations stay on this PC.'];
+    saved.append(el('div', { className: 'blank', title: problem }, el('b', {}, head), el('p', {}, more)));
+  }
   mark();
 }
+/** In place, in the list. An empty name goes back to the one it had by itself. */
+function rename(i) {
+  if (root.classList.contains('folded')) fold();
+  const row = [...saved.querySelectorAll('.saved-row')].find((b) => b.dataset.id === i.id);
+  if (!row) return;
+  const field = el('input', { className: 'renames', value: i.title, spellcheck: false, aria: { label: 'Name of the chat' } });
+  const end = async (keep) => {
+    if (renaming !== field) return;
+    renaming = null;
+    if (keep && field.value.trim() !== i.title) await chat.run(() => ctx.call('rename', { id: i.id, name: field.value.trim() }));
+    await list();
+    line.focus();
+  };
+  renaming = field;
+  field.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); end(true); }
+    if (e.key === 'Escape') { e.preventDefault(); end(false); }
+  };
+  field.onblur = () => end(true);
+  row.replaceWith(field);
+  field.select();
+  field.focus();
+}
+const remove = (i) => confirm(root, `Delete “${i.title}”? It can't be undone.`, 'Delete', () => chat.run(() => ctx.call('delete', { id: i.id })));
 const mark = () => saved.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', b.dataset.id === chat.now?.id));
 let typing;
 filter.oninput = () => { clearTimeout(typing); typing = setTimeout(list, 150); };
 
 // Actions
-
-function dialog(label, value, done) {
-  const field = el('input', { value, spellcheck: false, aria: { label } });
-  const shade = el('div', { className: 'shade' }, el('div', { className: 'pick' }, field));
-  const close = () => { shade.remove(); line.focus(); };
-  shade.onmousedown = (e) => { if (e.target === shade) close(); };
-  shade.onkeydown = (e) => {
-    e.stopPropagation();
-    if (e.isComposing) return;
-    if (e.key === 'Enter') { e.preventDefault(); close(); done(field.value); }
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-  };
-  root.append(shade);
-  field.select();
-}
-function confirm(text, label, run) {
-  const shade = el('div', { className: 'shade' });
-  const close = () => { shade.remove(); line.focus(); };
-  const no = el('button', { type: 'button', onclick: close }, 'Cancel');
-  shade.append(el('div', { className: 'pick notice' }, el('p', {}, text), el('div', { className: 'buttons' }, no, el('button', { type: 'button', className: 'danger', onclick: () => { close(); run(); } }, label))));
-  shade.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } };
-  root.append(shade);
-  no.focus();
-}
 
 const commands = () => {
   const c = chat.now;
@@ -152,7 +216,7 @@ const commands = () => {
     act('Choose Model', 'Ctrl+P', () => chat.pickModel()),
     c?.model?.efforts.length && act('Reasoning Effort', 'Ctrl+E', () => chat.pickEffort()),
     act('Attach Files…', 'Ctrl+O', () => files.click()),
-    chat.files.length > 0 && act('Remove Attachments', '', () => { chat.files = []; chat.drawFiles(); }),
+    chat.files.length > 0 && act('Remove Attachments', '', () => chat.setFiles([])),
     act('Show or Hide the List', 'Ctrl+B', fold),
     act('AI Settings', 'Ctrl+Alt+,', () => ctx.call('openSettings')),
   ].filter(Boolean);
@@ -162,13 +226,13 @@ function actions(item) {
   const c = item ?? (chat.now?.saved || chat.now?.entries.length ? chat.now : null);
   const run = (method, args, done) => chat.run(async () => { const out = await ctx.call(method, { id: c.id, ...args }); if (done) say(typeof done === 'function' ? done(out) : done); });
   const own = c ? [
-    { title: 'Rename…', run: () => dialog('Name of the chat', c.title, (name) => run('rename', { name })) },
+    { title: 'Rename', run: () => rename(c) },
     { title: c.pinned ? 'Unpin' : 'Pin', run: () => run('pin', { pinned: !c.pinned }) },
     { title: 'Copy Chat', run: () => run('copy', {}, 'Chat copied') },
-    { title: 'Export to Downloads', run: () => run('export', {}, (name) => `Saved as ${name}`) },
-    { title: 'Delete…', run: () => confirm(`Delete “${c.title}”? It can't be undone.`, 'Delete', () => run('delete')) },
+    { title: 'Export as Markdown…', run: () => run('export', {}, (name) => (name ? `Saved as ${name}` : '')) },
+    { title: 'Delete…', run: () => remove(c) },
   ] : [];
-  const all = { title: 'Delete All Chats…', run: () => confirm("Delete every chat that isn't pinned? It can't be undone.", 'Delete All', () => chat.run(async () => say(`${await ctx.call('deleteAll')} chats deleted`))) };
+  const all = { title: 'Delete All Chats…', run: () => confirm(root, "Delete every chat that isn't pinned? It can't be undone.", 'Delete All', () => chat.run(async () => say(`${await ctx.call('deleteAll')} chats deleted`))) };
   pick(root, { title: item ? item.title : 'Search actions…', items: item ? own : [...commands(), ...own, all], onPick: (a) => a.run() });
 }
 
@@ -216,6 +280,9 @@ document.addEventListener('keydown', (e) => {
   const hit = commands().find((c) => c.keys.length && matches(e, c.keys));
   if (hit) { e.preventDefault(); hit.run(); return; }
   if (matches(e, ['ctrl', 'k'])) { e.preventDefault(); actions(); return; }
+  if (matches(e, ['ctrl', 'g']) || matches(e, ['ctrl', 'shift', 'g'])) { e.preventDefault(); if (findBar.hidden) openFind(); else search(e.shiftKey ? -1 : 1); return; }
+  // Menus and Find keep their own Escape.
+  if (e.key === 'Escape') { e.preventDefault(); if (filter.value) { filter.value = ''; list(); line.focus(); } else ctx.close(); return; }
   if (e.ctrlKey && e.key === 'Tab' && items.length) {
     e.preventDefault();
     const now = items.findIndex((i) => i.id === chat.now?.id);
@@ -233,8 +300,14 @@ root.ondragover = (e) => e.preventDefault();
 root.ondrop = (e) => e.preventDefault();
 
 ctx.on('chats', list);
-ctx.on('continue', async () => { const c = await chat.load(); if (c?.draft) { line.value = c.draft; fit(); } line.focus(); });
-window.addEventListener('pagehide', () => { if (listening) ctx.call('dictateEnd', { drop: true }); ctx.call('leave', { surface: 'window' }); });
-chat.load().then((c) => { if (c?.draft) { line.value = c.draft; fit(); } line.focus(); }).catch((e) => say(message(e), true));
+ctx.on('continue', () => goTo({}));
+window.addEventListener('pagehide', () => { if (listening) ctx.call('dictateEnd', { drop: true }); keepLine(true); ctx.call('leave', { surface: 'window' }); });
+chat.load().then((c) => { put(c?.draft ?? ''); line.focus(); }).catch((e) => say(message(e), true));
 list();
 ctx.call('canDictate').then((yes) => { mic.hidden = !yes; });
+// So that a second press of its hotkey can close the window.
+const front = () => ctx.call('front', { on: document.hasFocus() }).catch(() => {});
+addEventListener('focus', front);
+addEventListener('blur', front);
+ctx.on('dismiss', async () => { if (!document.hasFocus()) return; await ctx.call('closing'); ctx.close(); });
+front();

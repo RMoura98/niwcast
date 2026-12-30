@@ -276,6 +276,56 @@ fn a_chat_from_key_to_history() {
 }
 
 #[test]
+fn unsent_work_and_the_chosen_model() {
+    let rig = Rig::new(FakeText::default());
+    rig.connect(&provider().0);
+    let id = rig.new_chat();
+    let file = json!([{ "name": "a.txt", "mime": "text/plain", "data": "aGk=" }]);
+    rig.call("keepUnsent", json!({ "id": id, "text": "half a line" }));
+    rig.call("keepUnsent", json!({ "id": id, "files": file }));
+    rig.call("leave", json!({ "surface": "window" }));
+    let again = rig.call("open", json!({ "surface": "window" }));
+    assert_eq!((&again["id"], &again["draft"], &again["unsent"]), (&json!(id), &json!("half a line"), &file));
+    // It is gone once it is sent, or taken away.
+    rig.call("send", json!({ "id": id, "text": "hello", "files": file }));
+    rig.answered(&id);
+    let sent = rig.call("open", json!({ "surface": "window", "id": id }));
+    assert_eq!((&sent["draft"], &sent["unsent"]), (&Value::Null, &json!([])));
+
+    // Files staged in Quick AI go along to the window.
+    let quick = rig.call("open", json!({ "surface": "quick", "new": true }))["id"].clone();
+    rig.call("keepUnsent", json!({ "id": quick, "files": file }));
+    assert_eq!(rig.call("open", json!({ "surface": "quick" }))["id"], quick);
+    rig.call("toWindow", json!({ "id": quick, "draft": "and this" }));
+    let window = rig.call("open", json!({ "surface": "window" }));
+    assert_eq!((&window["id"], &window["draft"], &window["unsent"]), (&quick, &json!("and this"), &file));
+
+    // The next new chat starts with the model picked last.
+    let key = rig.call("models", json!({}))[0]["models"][1]["key"].clone();
+    rig.call("setModel", json!({ "id": quick, "key": key }));
+    assert_eq!(rig.host.settings.lock().unwrap()["defaultModel"], key);
+
+    // Looking at a saved chat opens nothing.
+    assert_eq!(rig.call("peek", json!({ "id": id }))["entries"].as_array().unwrap().len(), 2);
+    assert!(rig.ai.call("peek", json!({ "id": "gone" })).is_err());
+
+    // A second press of its hotkey closes the window, if it is in front.
+    let opened = || rig.calls().iter().filter(|c| *c == "open_window: chat").count();
+    let before = opened();
+    rig.call("front", json!({ "on": true }));
+    thread::scope(|s| {
+        s.spawn(|| rig.ai.run("ai-chat", "open", "").unwrap());
+        until("the question", || rig.calls().iter().any(|c| c.starts_with("emit: dismiss")).then_some(()));
+        rig.call("closing", json!({}));
+    });
+    assert_eq!(opened(), before);
+    // A window that is gone doesn't answer, so it opens.
+    rig.call("front", json!({ "on": true }));
+    rig.ai.run("ai-chat", "open", "").unwrap();
+    assert_eq!(opened(), before + 1);
+}
+
+#[test]
 fn what_the_widgets_ask_for() {
     let (url, _) = provider();
     let rig = Rig::new(FakeText::default());
@@ -315,7 +365,7 @@ fn stop_and_two_places() {
     rig.call("open", json!({ "surface": "window", "id": id }));
     rig.call("stop", json!({ "id": id }));
     let stopped = rig.answered(&id);
-    assert!(stopped["state"] == "failed" && text(&stopped).ends_with("\n\nCancelled"));
+    assert!(stopped["state"] == "failed" && stopped["segments"].as_array().unwrap().last().unwrap()["text"] == "Cancelled");
     thread::sleep(Duration::from_millis(100));
     assert_eq!(rig.answered(&id), stopped, "nothing arrives after a stop");
 
@@ -360,6 +410,8 @@ fn tools_ask_first() {
 
     let chat = rig.new_chat();
     rig.call("send", json!({ "id": chat, "text": "use the tool" }));
+    // No page said that it shows the question, so the chat window comes up.
+    until("the window", || rig.calls().contains(&"open_window: chat".to_string()).then_some(()));
     let q = rig.answer("no");
     assert_eq!((q["server"].as_str(), q["tool"].as_str()), (Some("My Tools"), Some("echo")));
     assert!(q["arguments"].as_str().unwrap().contains("hi"));
@@ -477,7 +529,8 @@ fn installed_apps() {
     assert_eq!(text(&codex), "Codex says Well, from codex");
     assert!(text(&ask("grok", "").1).starts_with("Grok read"));
     assert_eq!(text(&ask("openCode", "").1), "Open answer");
-    assert_eq!(text(&ask("cursor", "").1), "Cursor here\n\nOut of requests");
+    let cursor = ask("cursor", "").1;
+    assert_eq!((text(&cursor).as_str(), &cursor["segments"][1]), ("Cursor here", &json!({ "type": "error", "text": "Out of requests" })));
 
     // An effort goes along where the model has it.
     rig.set(json!({ "mcpEnabled": false }));
