@@ -54,6 +54,8 @@ struct Inner {
     confirm: Confirm,
     /// The newest run, which the output view shows.
     run: Mutex<Option<Arc<Run>>>,
+    /// The newest line for `shell`, for Run Again. It isn't in the library.
+    line: Mutex<String>,
     /// The command whose arguments are being typed, or that is being edited.
     chosen: Mutex<Option<String>>,
     installed: Mutex<Vec<Installed>>,
@@ -94,6 +96,7 @@ impl FilesSystem {
             looking: Mutex::default(),
             volume_box: Mutex::default(),
             run: Mutex::default(),
+            line: Mutex::default(),
             chosen: Mutex::default(),
             installed: Mutex::default(),
             leftovers: Mutex::default(),
@@ -198,7 +201,6 @@ impl Feature for FilesSystem {
 
     fn run(&self, id: &str, action: &str, text: &str) -> Result<Outcome> {
         let inner = &self.0;
-        let _ = text;
         if let Some(path) = id.strip_prefix("file:") {
             return inner.file_action(path, action);
         }
@@ -213,6 +215,8 @@ impl Feature for FilesSystem {
         }
         match id {
             "search-files" => Ok(Outcome::View("files".into())),
+            // One line typed in the launcher. It works with custom commands off, as in Tinycast.
+            "shell" => inner.run_line(text),
             "rebuild-index" => {
                 inner.files.rebuild();
                 Ok(Outcome::View("files".into()))
@@ -275,13 +279,6 @@ impl Feature for FilesSystem {
                     None => Looking::Picture(json!({ "name": "Image", "type": text("type")?, "image": text("image")? })),
                 };
                 inner.quick_look(what, args["toggle"] == json!(true))
-            }
-            // The list entry for an app the launcher found, or nothing if Windows can't remove it.
-            "installedApp" => {
-                lock(&inner.installed).clear();
-                inner.app("");
-                let all = lock(&inner.installed);
-                Ok(json!(uninstall::find(&all, &text("id")?, &text("name")?, args["path"].as_str()).map(|a| &a.id)))
             }
             "closeQuickLook" => {
                 inner.close_quick_look();
@@ -360,8 +357,14 @@ impl Feature for FilesSystem {
             }
             "rerunCommand" => {
                 let run = lock(&inner.run).clone().ok_or("Nothing has run yet.")?;
+                let done = run.snapshot();
+                if done.command_id.is_empty() {
+                    let line = lock(&inner.line).clone();
+                    inner.run_line(&line)?;
+                    return Ok(Value::Null);
+                }
                 // Asked from the output window, so a question has to open the panel.
-                if let Outcome::View(view) = inner.run_command(&run.snapshot().command_id, run.values.clone())? {
+                if let Outcome::View(view) = inner.run_command(&done.command_id, run.values.clone())? {
                     inner.host.show_view(&view);
                 }
                 Ok(Value::Null)
@@ -972,6 +975,23 @@ impl Inner {
             }));
         }
         self.start_command(&command, values)
+    }
+
+    /// Runs in the home folder with the profile loaded, because someone typing `ll` means their own alias.
+    fn run_line(self: &Arc<Self>, line: &str) -> Result<Outcome> {
+        let line = line.trim();
+        if line.is_empty() {
+            return Err("Type a command first.".into());
+        }
+        *lock(&self.line) = line.into();
+        let command = CustomCommand {
+            name: "Run Shell Command".into(),
+            command: line.into(),
+            loads_shell_environment: true,
+            shows_output: true,
+            ..CustomCommand::default()
+        };
+        self.start_command(&command, vec![])
     }
 
     fn start_command(self: &Arc<Self>, command: &CustomCommand, values: Vec<String>) -> Result<Outcome> {

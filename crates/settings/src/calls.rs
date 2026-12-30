@@ -37,6 +37,12 @@ impl Inner {
     pub(crate) fn call(self: &Arc<Self>, method: &str, args: &Value) -> Result<Value> {
         match method {
             "state" => return Ok(self.state()),
+            // For other areas: the key caps of these commands, or null.
+            "shortcuts" => {
+                let keys: Vec<String> = serde_json::from_value(args["commands"].clone()).map_err(|e| e.to_string())?;
+                let window = crate::Settings(self.clone());
+                return Ok(json!(keys.iter().map(|k| window.shortcut(k)).collect::<Vec<_>>()));
+            }
             "apps" => return serde_json::to_value(self.shell.apps()).map_err(|e| e.to_string()),
             "setField" => {
                 let _one = lock(&self.changing);
