@@ -259,6 +259,7 @@ pub struct Window {
     pub page: String,
     pub title: String,
     pub width: f64,
+    /// 0 fits the height to the page: the window stays hidden until the page calls `fit()` from bridge.js.
     pub height: f64,
     /// Physical pixels of the top-left corner. `None` centres it.
     pub position: Option<(i32, i32)>,
@@ -267,6 +268,9 @@ pub struct Window {
     /// Off for overlays that must not take the keyboard.
     pub focus: bool,
     pub transparent: bool,
+    /// On gives the window Niwcast's own title bar (bridge.js draws it) and a taskbar button. No window ever gets
+    /// Windows' title bar. Off means no bar at all, for dialogs, overlays and pages with a bar of their own. Windows 11 still rounds the corners and draws a shadow, unless `transparent` is on.
+    /// Drag it by an element with `data-tauri-drag-region`.
     pub decorations: bool,
 }
 

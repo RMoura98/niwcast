@@ -4,6 +4,7 @@ pub mod apps;
 pub mod clip;
 pub mod image;
 pub mod ocr;
+pub mod snap;
 pub mod paste;
 pub mod secret;
 pub mod system;

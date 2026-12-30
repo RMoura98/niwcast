@@ -206,7 +206,7 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, run, hide, slim, ui_ready, feature_call])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, run, hide, slim, ui_ready, feature_call, features::fit_window])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));

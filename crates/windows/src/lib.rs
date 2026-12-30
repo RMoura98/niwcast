@@ -80,6 +80,23 @@ pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     win::clip::write(&win::clip::Payload::Text(text.to_owned()), false)
 }
 
+/// Rounds the corners of a window without a title bar. Windows 11 only; Windows 10 leaves them square.
+pub fn round_corners(window: isize) {
+    win::paste::round_corners(window)
+}
+
+/// Lays an invisible button over the maximise button of a window without Windows' own title bar, so that Windows
+/// offers Snap Layouts there. A click maximises or restores. `hover` hears when the mouse comes and goes.
+/// Call it on the window's own thread, then `place_snap_button`. It goes away with the window.
+pub fn add_snap_button(window: isize, hover: Box<dyn Fn(bool)>) {
+    win::snap::add(window, hover)
+}
+
+/// Puts it at the top, `right` pixels from the right edge to its left side. Call again after each resize.
+pub fn place_snap_button(window: isize, right: i32, width: i32, height: i32) {
+    win::snap::place(window, right, width, height)
+}
+
 /// The window that has focus. Take it just before showing the launcher, then pass it to `paste_into`.
 pub fn focused_window() -> isize {
     win::paste::focused_window()

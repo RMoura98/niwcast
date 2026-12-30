@@ -75,10 +75,15 @@ pub mod watch {
     }
 }
 pub mod paste {
+    pub fn round_corners(_: isize) {}
     pub fn focused_window() -> isize {
         0
     }
     pub fn paste_into(_: isize) -> Result<(), String> {
         Err(super::NO.into())
     }
+}
+pub mod snap {
+    pub fn add(_: isize, _: Box<dyn Fn(bool)>) {}
+    pub fn place(_: isize, _: i32, _: i32, _: i32) {}
 }
