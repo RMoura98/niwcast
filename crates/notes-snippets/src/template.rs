@@ -432,10 +432,10 @@ mod tests {
     }
 
     fn run(text: &str, all: &[Source], arguments: &[(&str, &str)]) -> Expansion {
-        run_with(text, all, arguments, &["  newest  ", "older", "oldest"], "Picked")
+        run_from_link(text, all, arguments, &["  newest  ", "older", "oldest"], "Picked")
     }
 
-    fn run_with(text: &str, all: &[Source], arguments: &[(&str, &str)], clips: &[&str], selection: &str) -> Expansion {
+    fn run_from_link(text: &str, all: &[Source], arguments: &[(&str, &str)], clips: &[&str], selection: &str) -> Expansion {
         let context = Context {
             clipboard: clips.iter().map(|s| s.to_string()).collect(),
             selection: selection.into(),
@@ -506,7 +506,7 @@ mod tests {
         assert_eq!(result.missing.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Argument", "Who"]);
         assert_eq!(result.missing[0].options, ["a@x.dev", "b@x.dev"]);
         // Placeholder-shaped values are text.
-        let result = run_with("{clipboard}|{argument}", &[], &[("Argument", "{cursor}")], &["{date} 📋"], "");
+        let result = run_from_link("{clipboard}|{argument}", &[], &[("Argument", "{cursor}")], &["{date} 📋"], "");
         assert_eq!((result.text.as_str(), result.caret_from_end), ("{date} 📋|{cursor}", None));
         assert_eq!(run("{argument name=\u{201C}Say \"hi\"\u{201D} default=x}", &[], &[]).text, "x");
     }

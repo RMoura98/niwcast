@@ -682,7 +682,7 @@ impl Feature for NotesSnippets {
         }
     }
 
-    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
         let it = &self.0;
         let text = input.field("text").or(input.text.as_deref());
         Ok(match id {
@@ -1146,7 +1146,7 @@ mod tests {
         let (_, f) = feature();
         let fields = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
         let with = |context| Input { context: Some(context), ..Input::default() };
-        assert_eq!(f.run_with("notes.create", &Input::text("From a link")).unwrap(), Some(Outcome::Close));
+        assert_eq!(f.run_from_link("notes.create", &Input::text("From a link")).unwrap(), Some(Outcome::Close));
         let note = f.call("notes.open", json!({ "id": null })).unwrap();
         assert_eq!(note["text"], "From a link");
 
@@ -1155,14 +1155,14 @@ mod tests {
         let list = niwcast_feature::Context::Many(vec![good, fields(&[("name", "No text")])]);
         let count = |f: &dyn Feature| f.export("snippets").unwrap().len();
         let before = count(&*f);
-        assert_eq!(f.run_with("snippets.create", &with(list)).unwrap(), Some(Outcome::View("import".into())));
+        assert_eq!(f.run_from_link("snippets.create", &with(list)).unwrap(), Some(Outcome::View("import".into())));
         assert_eq!(count(&*f), before);
         f.call("snippets.offered.answer", json!({ "yes": false })).unwrap();
         assert_eq!(count(&*f), before);
         let nothing = niwcast_feature::Context::Many(vec![fields(&[("name", "No text")])]);
-        assert_eq!(f.run_with("snippets.create", &with(nothing)).unwrap(), Some(Outcome::Close));
+        assert_eq!(f.run_from_link("snippets.create", &with(nothing)).unwrap(), Some(Outcome::Close));
 
         f.settings_changed(&json!({ "notesEnabled": false }));
-        assert!(f.run_with("notes.create", &Input::text("x")).is_err());
+        assert!(f.run_from_link("notes.create", &Input::text("x")).is_err());
     }
 }

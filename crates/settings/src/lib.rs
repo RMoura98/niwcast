@@ -654,7 +654,7 @@ impl Inner {
         }
         // The question was a wait, and something turned off meanwhile stays off.
         self.available(key)?;
-        if input.is_empty() { self.shell.run(key, "") } else { self.shell.run_with(key, input) }
+        if input.is_empty() { self.shell.run(key, "") } else { self.shell.run_from_link(key, input) }
     }
 
     /// Pauses every shortcut while one is being recorded.

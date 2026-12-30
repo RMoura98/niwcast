@@ -112,7 +112,7 @@ No views in the panel.
 | --- | --- |
 | `niwcast://search?text=…` | Opens the panel with this text |
 | `niwcast://settings/<page>` | Opens that page |
-| `niwcast://command/<area>/<id>` | Runs a command. `text` (or `fallbackText`), `arguments` and `context` (both JSON) go to `Feature::run_with` |
+| `niwcast://command/<area>/<id>` | Runs a command. `text` (or `fallbackText`), `arguments` and `context` (both JSON) go to `Feature::run_from_link` |
 | `niwcast://note/<file name>` | Opens a note |
 | `niwcast://chat/<id>` | Opens an AI chat |
 | `niwcast://oauth?…` | Handed to `extensions` as `signInReturned {url}`. Never logged: it holds a one-time code |
