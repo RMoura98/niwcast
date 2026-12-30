@@ -15,6 +15,12 @@ pub fn artwork(_track: &Track) -> Option<(String, Vec<u8>)> {
 pub fn media(_command: MediaCommand, _track: &Track) -> Result<(), String> {
     Err(NOT_HERE.into())
 }
+pub fn player_icon() -> Option<Vec<u8>> {
+    None
+}
+pub fn open_player() -> Result<(), String> {
+    Err(NOT_HERE.into())
+}
 pub fn uses_24h() -> bool {
     true
 }

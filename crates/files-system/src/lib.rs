@@ -588,6 +588,7 @@ impl Inner {
             section: "Files".into(),
             has_icon: true,
             symbol: if f.is_dir { "folder" } else { "file" }.into(),
+            color: String::new(),
             badges: vec![],
             highlights: query::highlights(text, name),
             actions,
@@ -1089,6 +1090,7 @@ impl Inner {
                 section: "Applications".into(),
                 has_icon: a.icon.is_some(),
                 symbol: "app".into(),
+                color: String::new(),
                 badges: vec![],
                 highlights: query::highlights(text, &a.name),
                 actions: {

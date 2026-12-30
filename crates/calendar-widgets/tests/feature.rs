@@ -99,11 +99,18 @@ fn a_calendar_from_link_to_removal() {
 
     let due = f.home_rows();
     assert_eq!((due[0].title.as_str(), due[0].accessory.as_str()), ("Standup", "in 3 min"));
-    assert!(f.home_rows().len() == 1 && f.search("stand")[0].title == "Standup" && f.search("zzz").is_empty());
+    assert!(due[0].id.starts_with("meeting-card:") && due[0].color.starts_with('#'));
+    // The other one follows as an ordinary row, as many as the setting allows.
+    assert_eq!((due.len(), due[1].title.as_str(), due[1].section.as_str()), (2, "Dentist", "Meetings"));
+    f.settings_changed(&json!({ "launcherLimit": "1" }));
+    assert_eq!(f.home_rows().len(), 1);
+    f.settings_changed(&json!({}));
+    assert_eq!((f.rows("schedule", "work").unwrap().len(), f.rows("schedule", "dent").unwrap().len()), (2, 1));
+    assert!(f.search("stand")[0].title == "Standup" && f.search("zzz").is_empty());
     // The card's meeting isn't repeated in the widget.
     let home = f.call("home", json!({})).unwrap();
     assert_eq!(home["agenda"].as_array().unwrap().len(), 1);
-    assert_eq!(home["agenda"][0]["title"], "Dentist");
+    assert_eq!((&home["agenda"][0]["title"], &home["due"]), (&json!("Dentist"), &json!(true)));
 
     // One without a link opens its details, since this calendar has no web page.
     let dentist = f.search("dentist").remove(0);
@@ -122,7 +129,7 @@ fn a_calendar_from_link_to_removal() {
     assert!(f.home_rows().is_empty());
     assert_eq!(host.settings.lock().unwrap()["hiddenCalendars"][0], "c0");
     f.run(&id, "toggle", "").unwrap();
-    assert_eq!(f.home_rows().len(), 1);
+    assert_eq!(f.home_rows().len(), 2);
 
     // Unchanged answers and a refused link both keep the events.
     f.run(&id, "refresh", "").unwrap();
@@ -130,7 +137,7 @@ fn a_calendar_from_link_to_removal() {
     server.status.store(404, Ordering::SeqCst);
     f.run(&id, "refresh", "").unwrap();
     wait("the error", || f.rows("calendars", "").unwrap()[0].subtitle.contains("refused"));
-    assert_eq!(f.home_rows().len(), 1);
+    assert_eq!(f.home_rows().len(), 2);
     assert_eq!(f.rows("schedule", "").unwrap().last().unwrap().section, "Couldn't Update");
 
     f.run(&id, "remove", "").unwrap();
@@ -191,7 +198,7 @@ fn widgets_clocks_and_places() {
     layout("add", "weather", 0).unwrap();
     let home = layout("add", "cpu", 0).unwrap();
     assert_eq!(home["cards"], json!([{ "id": "weather", "span": 6 }, { "id": "cpu", "span": 6 }]));
-    assert_eq!(layout("resize", "cpu", 1).unwrap()["cards"][1]["span"], 8);
+    assert_eq!(layout("resize", "cpu", 8).unwrap()["cards"][1]["span"], 8);
     assert!(layout("explode", "cpu", 1).is_err() && layout("add", "nope", 0).is_err());
     assert_eq!(host.settings.lock().unwrap()["cards"][0]["id"], "weather");
 
@@ -273,4 +280,46 @@ fn widgets_travel_but_the_weather_city_stays() {
     assert!(to.import("widgets", "cards", Some(&json!("x"))).is_err());
     to.import("widgets", "cards", None).unwrap();
     assert_eq!(to.export("widgets").unwrap(), items);
+}
+
+#[test]
+fn cards_can_be_replaced_and_changes_undone() {
+    let (_, f) = start("undo", json!({ "sampleData": true, "cards": [{ "id": "cpu", "span": 8 }, { "id": "memory", "span": 4 }] }));
+    let change = |args: Value| f.call("layout", args).map(|h| (h["cards"].to_string(), h["undo"] == true));
+    let ids = |cards: &str| -> Vec<Value> { cards.parse::<Value>().unwrap().as_array().unwrap().iter().map(|c| c["id"].clone()).collect() };
+    let first = f.call("home", json!({})).unwrap();
+    assert_eq!((&first["undo"], &first["city"], &first["flightNumber"]), (&json!(false), &json!("sample"), &json!("sample")));
+    assert!(change(json!({ "do": "undo" })).unwrap_err().contains("nothing"));
+    let (cards, undo) = change(json!({ "do": "replace", "id": "cpu", "with": "agenda" })).unwrap();
+    assert!(undo && ids(&cards) == ["agenda", "memory"] && cards.contains("8"));
+    // A change that does nothing leaves the last one to undo.
+    assert!(change(json!({ "do": "move", "id": "agenda", "by": -1 })).unwrap().1);
+    let (cards, undo) = change(json!({ "do": "undo" })).unwrap();
+    assert!(!undo && ids(&cards) == ["cpu", "memory"] && cards.contains("8"));
+    assert!(change(json!({ "do": "remove", "id": "cpu" })).unwrap().1);
+}
+
+#[test]
+fn a_wrong_flight_number_keeps_the_old_one() {
+    let (host, f) = start("flight", json!({ "flightNumber": "BA282" }));
+    let typed = |text: &str| {
+        f.settings_changed(&json!({ "flightNumber": text, "days": "7" }));
+        f.call("home", json!({})).unwrap()["flightNumber"].clone()
+    };
+    let told = || calls(&host).iter().filter(|c| c.starts_with("toast: Enter a flight number")).count();
+    assert_eq!((typed("hello there"), told()), (json!("BA282"), 1));
+    assert_eq!(host.settings.lock().unwrap()["flightNumber"], "BA282");
+    assert_eq!((typed("tp 1234"), told()), (json!("TP1234"), 1));
+    assert_eq!(host.settings.lock().unwrap()["flightNumber"], "TP1234");
+    assert_eq!((typed(""), told()), (json!(""), 1));
+}
+
+#[test]
+fn cards_about_settings_open_them() {
+    let (host, f) = start("open-settings", json!({}));
+    let row = f.rows("flight-number", "").unwrap().into_iter().find(|r| r.title.contains("needs a key")).unwrap();
+    // The test host has no settings area, so the asking is what counts.
+    let _ = f.run(&row.id, "open", "");
+    let _ = f.call("settings", json!({ "tab": "calendar" }));
+    assert_eq!(calls(&host).iter().filter(|c| c.contains("showSettings")).count(), 2, "{:?}", calls(&host));
 }

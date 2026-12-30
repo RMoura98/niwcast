@@ -195,6 +195,9 @@ pub struct Row {
     /// The app then asks `icon(id)`. `symbol` shows until it arrives.
     pub has_icon: bool,
     pub symbol: String,
+    /// A colour for a small bar before the title, such as a calendar's `#0b8043`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub color: String,
     /// Small labels under the two sides of a calculator card, such as `Kilometers` and `Miles`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<String>,

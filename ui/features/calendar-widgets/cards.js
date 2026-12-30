@@ -24,6 +24,7 @@ const SHAPES = {
   partly: `${CLOUD}M6 5a2.5 2.5 0 0 1 4-1M4 3l.5.700M8 1.500v.8M2.5 6h.8`,
   rain: `${LOW}M6 13l-.8 2M9.5 13l-.8 2M13 13l-.8 2`,
   snow: `${LOW}M6 13.500v.01M9 15v.01M12 13.500v.01`,
+  sleet: `${LOW}M6 13l-.8 2M9.5 13.500v.01M9 15.500v.01M13 13l-.8 2`,
   thunder: `${LOW}M10 11.5 8 14h2.500L9 16.5`,
   fog: 'M3 6h12M4.5 9h9M3 12h12',
   plane: 'M9 2c.8 0 1.2.8 1.2 2v3l5.3 3.300v1.500L10.2 10v3.200l1.8 1.300v1.200L9 15l-3 .7v-1.200l1.8-1.300V10l-5.3 1.800v-1.500L7.8 7V4C7.8 2.8 8.2 2 9 2z',
@@ -34,30 +35,32 @@ const SHAPES = {
   memory: 'M2.5 5.500h13v6h-13zM5.5 8v1.500M9 8v1.500M12.5 8v1.500M5 11.500v2M9 11.500v2M13 11.500v2',
   net: 'M6 3v11M3 11l3 3 3-3M12.5 15V4M9.5 7l3-3 3 3',
   gauge: 'M3.5 13.500a7 7 0 1 1 11 0M9 10.500l3-4M9 10.500v.01', chat: 'M3 4h12v8.500H8L5 15.500v-3H3z', note: 'M4 2.500h10v13H4zM6.5 6h5M6.5 9h5M6.5 12h3',
+  up: 'M4.5 11.500 9 7l4.500 4.500', down: 'M4.500 7 9 11.500 13.500 7',
   typing: 'M3 4h12v8.500H8L5 15.500v-3H3zM6 8.250v.01M9 8.250v.01M12 8.250v.01',
   calendar: 'M3 4.500h12v11H3zM3 8h12M6.5 2.500v3M11.5 2.500v3', pin: 'M9 16s5-4.5 5-8.500a5 5 0 0 0-10 0C4 11.5 9 16 9 16zM9 7.500v.01',
 };
 export const draw = (name, cls = '') => svg('svg', { viewBox: '0 0 18 18', class: `cw-icon ${cls}`, 'aria-hidden': 'true' }, svg('path', { d: SHAPES[name] }));
 
 export const KINDS = {
-  weather: { title: 'Weather', icon: 'partly', about: 'Hourly forecast for a city you choose.' },
-  flightTracker: { title: 'Flight Tracker', icon: 'plane', about: 'Track a flight’s status, gate and arrival time.' },
-  agenda: { title: 'Agenda', icon: 'calendar', about: 'See upcoming meetings and open their details.' },
-  worldClocks: { title: 'World Clocks', icon: 'globe', about: 'Compare cities and copy the local time.' },
-  notes: { title: 'Notes', icon: 'note', about: 'Open recently edited notes.' },
-  aiUsage: { title: 'AI Usage', icon: 'gauge', about: 'Check plan limits and reset times.' },
-  chatSessions: { title: 'AI Chat Sessions', icon: 'chat', about: 'Resume a conversation or see who’s replying.' },
-  nowPlaying: { title: 'Now Playing', icon: 'music', about: 'See and control what’s playing on your PC.' },
-  network: { title: 'Network', icon: 'net', about: 'Track download and upload speeds.' },
-  memory: { title: 'Memory Usage', icon: 'memory', about: 'See how much physical memory is in use.' },
-  cpu: { title: 'CPU Usage', icon: 'chip', about: 'Follow CPU activity across all cores.' },
+  weather: { tint: 'cyan', title: 'Weather', icon: 'partly', about: 'Hourly forecast for a city you choose.' },
+  flightTracker: { tint: 'blue', title: 'Flight Tracker', icon: 'plane', about: 'Track a flight’s status, gate and arrival time.' },
+  agenda: { tint: 'red', title: 'Agenda', icon: 'calendar', about: 'See upcoming meetings and open their details.' },
+  worldClocks: { tint: 'cyan', title: 'World Clocks', icon: 'globe', about: 'Compare cities and copy the local time.' },
+  notes: { tint: 'yellow', title: 'Notes', icon: 'note', about: 'Open recently edited notes.' },
+  aiUsage: { tint: 'indigo', title: 'AI Usage', icon: 'gauge', about: 'Check plan limits and reset times.' },
+  chatSessions: { tint: 'indigo', title: 'AI Chat Sessions', icon: 'chat', about: 'Resume a conversation or see who’s replying.' },
+  nowPlaying: { tint: 'pink', title: 'Now Playing', icon: 'music', about: 'See and control what’s playing on your PC.' },
+  network: { tint: 'blue', title: 'Network', icon: 'net', about: 'Track download and upload speeds.' },
+  memory: { tint: 'purple', title: 'Memory Usage', icon: 'memory', about: 'See how much physical memory is in use.' },
+  cpu: { tint: 'mint', title: 'CPU Usage', icon: 'chip', about: 'Follow CPU activity across all cores.' },
 };
 const GRAPHS = { cpu: 'cpu', memory: 'memory', network: 'network' };
 
 const sky = (code) => {
   const night = code.endsWith('_night');
   if (code.includes('thunder')) return 'thunder';
-  if (code.includes('snow') || code.includes('sleet')) return 'snow';
+  if (code.includes('sleet')) return 'sleet';
+  if (code.includes('snow')) return 'snow';
   if (code.includes('rain')) return 'rain';
   if (code.includes('fog')) return 'fog';
   if (code.startsWith('clearsky')) return night ? 'moon' : 'sun';
@@ -66,7 +69,7 @@ const sky = (code) => {
 export const clock = (at, zone, h24) => new Intl.DateTimeFormat('en-US', {
   timeZone: zone, hour: h24 ? '2-digit' : 'numeric', minute: '2-digit', hourCycle: h24 ? 'h23' : 'h12',
 }).format(at);
-const weekday = (at, zone) => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short' }).format(at);
+const weekday = (at, zone, weekday = 'short') => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday }).format(at);
 const percent = (n) => `${Math.round(n * 100)}%`;
 const bytes = (n, step = 1000) => {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -77,9 +80,25 @@ const bytes = (n, step = 1000) => {
 const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const same = (a, b) => a && b && a.title === b.title && a.artist === b.artist && a.app === b.app;
 
+/** The widths a card can have, by how many there are. The same as `sizes` in layout.rs. */
+const SIZES = { 2: [3, 4, 6, 8, 9], 3: [3, 4, 6] };
+export const share = (span) => `${Math.round((span / 12) * 100)}%`;
+/** Icons for the Actions menu, by name in the app's icons.js. */
+const SYMBOLS = {
+  'Choose City': 'search', 'Change City': 'search', Retry: 'refresh', Refresh: 'refresh', 'Next Hour': 'right', 'Next Page': 'right',
+  'Open Flight Tracker': 'plane', 'Change Flight': 'edit', 'Add Calendar': 'plus', 'My Schedule': 'calendar', 'Show Details': 'eye', 'Change Clocks': 'clock',
+  Play: 'play', Pause: 'stop', 'Next Track': 'right', 'Previous Track': 'back', 'Open Task Manager': 'chart',
+  'Search Notes': 'search', 'Create Note': 'plus', 'Chat History': 'chat', 'AI Settings': 'settings',
+};
+const ITEMS = { agenda: 'calendar', worldClocks: 'copy', notes: 'document', chatSessions: 'chat', nowPlaying: 'open' };
+
+// What the cards show stays here while the launcher is closed, so they come back as they were.
+export const nothing = () => ({ home: null, weather: undefined, flight: undefined, track: undefined, cover: null, coverTries: 0, icon: null, others: {}, history: [], pages: {} });
+const kept = nothing();
+
 export class Strip {
-  constructor(root, ctx, { interactive = true } = {}) {
-    Object.assign(this, { root, ctx, interactive, selected: -1, pages: {}, others: {}, history: [], timers: new Map(), home: null, stopped: false });
+  constructor(root, ctx, { interactive = true, data = kept } = {}) {
+    Object.assign(this, { root, ctx, interactive, data, selected: -1, timers: new Map(), stopped: false });
     this.row = h('div', 'cw-strip');
     this.row.setAttribute('role', 'listbox');
     this.row.setAttribute('aria-label', 'Widgets');
@@ -102,6 +121,7 @@ export class Strip {
   endLoop(name) { clearTimeout(this.timers.get(name)); this.timers.delete(name); }
 
   async start() {
+    if (this.home) this.use(this.home);
     // Once a minute, on the minute, for countdowns and clocks.
     this.loop('minute', async () => { await this.reload(); return 60_050 - (Date.now() % 60_000); });
   }
@@ -115,12 +135,22 @@ export class Strip {
   }
 
   use(home) {
+    const old = this.home;
     this.home = home;
+    // What belongs to another city, flight or to the sample data must not stay up.
+    if (old && old.city !== home.city) { this.weather = undefined; this.endLoop('weather'); }
+    if (old && old.flightNumber !== home.flightNumber) { this.flight = undefined; this.endLoop('flight'); }
+    if (old && (old.flightNumber === 'sample') !== (home.flightNumber === 'sample')) {
+      this.others = {};
+      Object.keys(OTHERS).forEach((id) => this.endLoop(id));
+    }
     const has = (id) => home.cards.some((c) => c.id === id);
     const run = (name, on, work) => (on ? this.loop(name, work) : this.endLoop(name));
     run('weather', has('weather') && home.city, () => this.loadWeather());
     run('flight', has('flightTracker'), () => this.loadFlight());
     run('media', has('nowPlaying'), () => this.loadMedia());
+    run('time', has('nowPlaying'), async () => { this.moveTime(); return 1000; });
+    if (!has('nowPlaying')) { this.track = undefined; this.cover = null; }
     for (const id of Object.keys(OTHERS)) run(id, has(id), () => this.loadOther(id));
     const graphs = Object.keys(GRAPHS).filter(has);
     if (graphs.join() !== this.graphs) { this.endLoop('metrics'); this.graphs = graphs.join(); }
@@ -148,6 +178,10 @@ export class Strip {
     if (track && !this.cover && this.coverTries++ < 2) {
       const cover = await this.ctx.call('artwork', track);
       if (cover && same(this.track, track)) { this.cover = cover; this.redraw('nowPlaying'); }
+      if (!cover && this.icon?.app !== track.app) {
+        this.icon = { app: track.app, src: await this.ctx.call('playerIcon') };
+        this.redraw('nowPlaying');
+      }
     }
     return 3000;
   }
@@ -197,7 +231,12 @@ export class Strip {
       node.dataset.id = card.id;
       node.setAttribute('role', 'option');
       node.setAttribute('aria-label', KINDS[card.id].title);
-      if (this.interactive) node.onclick = () => { this.select(i); this.act(() => this.activate(card)); };
+      if (this.interactive) {
+        // Before the parts of a card handle the click, so that any of them gives the card the keyboard.
+        node.addEventListener('click', () => { this.select(i); this.ctx.focus?.(); }, true);
+        node.onclick = () => this.act(() => this.activate(card));
+        node.oncontextmenu = (e) => { e.preventDefault(); this.select(i); this.ctx.focus?.(); this.ctx.showActions?.(); };
+      } else node.onclick = () => this.picked?.(card.id);
       return node;
     }));
     this.home.cards.forEach((card) => this.redraw(card.id));
@@ -207,12 +246,23 @@ export class Strip {
     const card = this.home?.cards.find((c) => c.id === id);
     const node = this.row.querySelector(`[data-id="${id}"]`);
     if (!card || !node || this.stopped) return;
-    node.replaceChildren(this.content(card));
+    const content = this.content(card);
+    node.replaceChildren(content);
+    content.fit?.();
     const count = this.pageCount(card);
     if (count > 1) {
       const dots = h('div', 'cw-dots');
       for (let i = 0; i < count; i++) dots.append(h('i', i === Math.min(this.pages[id] ?? 0, count - 1) ? 'on' : ''));
-      node.append(dots);
+      if (!this.interactive) node.append(dots);
+      else {
+        const arrow = (icon, label, by) => {
+          const b = h('button', '', draw(icon));
+          b.type = 'button'; b.title = label; b.tabIndex = -1; b.setAttribute('aria-label', label);
+          b.onclick = (e) => { e.stopPropagation(); this.page(card, by); };
+          return b;
+        };
+        node.append(h('div', 'cw-pager', arrow('up', 'Previous Page', -1), dots, arrow('down', 'Next Page', 1)));
+      }
     }
     if (this.selected >= 0 && this.home.cards[this.selected] === card) this.actions();
   }
@@ -222,8 +272,18 @@ export class Strip {
     if (i >= 0) this.actions();
   }
 
-  note(card, title, detail) {
-    return h('div', 'cw-note', draw(KINDS[card.id].icon, 'corner'), h('b', '', title), h('span', '', detail));
+  /** A card without content. Text that ends in … means that it is on its way. */
+  note(card, title, detail, icon) {
+    const { tint, icon: own } = KINDS[card.id];
+    if (detail.endsWith('…')) {
+      const box = h('div', 'cw-skeleton', h('i'), h('i'));
+      box.setAttribute('role', 'img');
+      box.setAttribute('aria-label', `${title} · ${detail}`);
+      return box;
+    }
+    const box = h('div', `cw-note ${icon ?? ''}`, icon ? draw(icon, 'large') : draw(own, `corner tint-${tint}`), h('b', '', title), h('span', '', detail));
+    box.title = `${title} · ${detail}`;
+    return box;
   }
   content(card) {
     if (OTHERS[card.id]) return OTHERS[card.id].draw(this, card);
@@ -252,24 +312,38 @@ export class Strip {
 
   drawFlight(card) {
     const f = this.flight;
-    if (!f) return this.note(card, 'Flight Tracker', 'Loading…');
+    if (!f) return this.note(card, 'Looking up flight', 'Loading…');
     if (f.state !== 'found') {
       return this.note(card, ...{
-        none: ['No flight added', 'Add a Flight'], key: [f.number, 'Add a flight data key in Settings'],
+        none: ['No flight added', 'Add a Flight'], key: [f.number, 'Add a Flight Data Key'],
         missing: ['Flight not found', 'Check the flight number'], limited: ['Try again later', f.number],
         error: ['Flight updates unavailable', f.error],
       }[f.state]);
     }
-    const x = f.flight, alert = ['cancelled', 'delayed'].includes(x.phase) ? 'alert' : '';
-    const delay = x.delay ? h('span', 'alert', ` ${x.delay}`) : null;
+    const x = f.flight, status = () => h('b', `phase ${x.phase}`, x.status), delay = x.delay ? h('span', 'alert', x.delay) : null;
+    const about = [x.number, `${x.from.code} → ${x.to.code}`, x.phaseTitle, x.departure, x.arrival, x.location, x.remaining, x.delay].filter(Boolean).join(' · ');
     if (card.span < 8) {
-      return h('div', 'cw-flight', h('div', 'cw-route', x.from.code, draw('plane', 'turn'), x.to.code, h('small', '', x.number)),
-        h('div', 'cw-line', h('b', alert, x.status), x.detail ? ` · ${x.detail}` : '', delay));
+      const number = h('small', '', x.number), route = h('div', 'cw-route', x.from.code, draw('plane', 'turn'), x.to.code, number), line = h('div', 'cw-line');
+      const box = h('div', 'cw-flight', route, line);
+      // The longest of these that fits. Before the card is on the page there is no telling.
+      const ways = [x.extra && card.span >= 4 && [x.detail, x.extra, delay], x.detail && [x.detail, delay], x.detail && [x.detail], x.gate && [x.gate, delay], [delay]].filter(Boolean);
+      const write = (parts) => line.replaceChildren(status(), ...parts.filter(Boolean).flatMap((p) => (p === delay ? [' ', p] : [' · ', p])));
+      write(ways[0]);
+      box.fit = () => {
+        number.hidden = route.scrollWidth > route.clientWidth;
+        for (const parts of [...ways, []]) { write(parts); if (line.scrollWidth <= line.clientWidth) break; }
+      };
+      box.title = about;
+      return box;
     }
     const end = (stop, time, side) => h('div', `cw-end ${side}`, h('b', '', stop.code), h('small', '', time ?? ''));
-    const middle = x.progress == null ? h('b', alert, x.status) : progressBar(x.progress);
-    return h('div', 'cw-flight wide', end(x.from, x.departure, ''),
-      h('div', 'cw-middle', middle, h('small', '', x.number, ` · ${x.remaining ?? x.detail ?? x.phaseTitle}`, delay)), end(x.to, x.arrival, 'right'));
+    const waiting = ['scheduled', 'boarding', 'gateClosed', 'delayed'].includes(x.phase) && x.location;
+    const [middle, below] = x.progress != null ? [progressBar(x.progress), x.remaining ?? x.status]
+      : waiting ? [h('b', '', x.location), status()] : [status(), x.extra ?? x.detail];
+    const box = h('div', 'cw-flight wide', end(x.from, x.departure, ''),
+      h('div', 'cw-middle', middle, h('small', '', x.number, below ? ' · ' : '', below, delay ? ' ' : '', delay)), end(x.to, x.arrival, 'right'));
+    box.title = about;
+    return box;
   }
 
   columns(items, rows, make) {
@@ -282,7 +356,7 @@ export class Strip {
     if (calendar === 'off') return this.note(card, 'Calendar is off', 'Turn it on in Settings');
     if (calendar === 'none') return this.note(card, 'No calendar added', 'Add Calendar');
     const list = this.visible(card);
-    if (!list.length) return this.note(card, 'Nothing on your calendar', 'Enjoy the free time');
+    if (!list.length) return this.note(card, this.home.due ? 'No other meetings' : 'Nothing on your calendar', 'Enjoy the free time');
     return this.columns(list, card.span === 3 ? 1 : 2, (m) => {
       const bar = h('i', 'cw-bar');
       bar.style.background = m.color || 'var(--accent)';
@@ -297,6 +371,7 @@ export class Strip {
     return this.columns(this.visible(card), 3, (c) => {
       const day = weekday(now, c.zone), node = h('div', 'cw-clock', h('span', 'cw-title', c.label),
         day === weekday(now) ? null : h('small', '', day), h('b', '', clock(now, c.zone, this.home.h24)));
+      node.title = [c.label, clock(now, c.zone, this.home.h24), weekday(now, c.zone, 'long')].join(' · ');
       if (this.interactive) node.onclick = (e) => { e.stopPropagation(); this.act(() => this.ctx.call('copyTime', { index: this.home.clocks.indexOf(c) })); };
       return node;
     });
@@ -305,8 +380,7 @@ export class Strip {
   drawMedia(card) {
     const t = this.track, { span } = card;
     if (t === undefined) return this.note(card, 'Now Playing', 'Loading…');
-    if (!t) return this.note(card, 'Nothing playing', 'Play something in any app');
-    const elapsed = Math.min(t.duration, t.position + (t.playing ? ((Date.now() - t.read) / 1000) * t.rate : 0));
+    if (!t) return this.note(card, 'Nothing playing', 'Play something in any app', 'play');
     const button = (command, icon, label) => {
       const b = h('button', '', draw(icon));
       b.type = 'button'; b.title = label; b.tabIndex = -1; b.setAttribute('aria-label', label);
@@ -319,15 +393,26 @@ export class Strip {
       span >= 6 && t.canNext ? button('next', 'next', 'Next Track') : null) : null;
     let line = null;
     if (span >= 6 && t.duration > 0) {
-      const done = h('i');
-      done.style.width = `${(elapsed / t.duration) * 100}%`;
-      line = h('div', 'cw-progress', h('span', '', done), span > 6 ? h('small', '', minutes(t.duration - elapsed)) : null);
+      line = h('div', 'cw-progress', h('span', '', h('i')), span > 6 ? h('small') : null);
+      this.moveTime(line);
     }
     let cover = h('div', 'cw-cover', draw('music'));
-    if (this.cover) { cover = h('img', 'cw-cover'); cover.src = this.cover; cover.alt = ''; }
-    const box = h('div', 'cw-media', buttons, h('div', 'cw-track', h('small', '', t.artist), h('b', 'cw-title', t.title), line), cover);
+    const picture = this.cover ?? (this.icon?.app === t.app ? this.icon.src : null);
+    if (picture) { cover = h('img', `cw-cover ${this.cover ? '' : 'icon'}`); cover.src = picture; cover.alt = ''; }
+    const box = h('div', 'cw-media', buttons, h('div', `cw-track ${span === 4 ? 'two' : ''}`,
+      h('small', '', span === 3 ? draw(t.playing ? 'pause' : 'play', 'sign') : null, t.artist), h('b', 'cw-title', t.title), line), cover);
     box.title = `${t.title} · ${t.artist}`;
     return box;
+  }
+
+  /** Moves the line and the time left on by themselves, between two answers from the player. */
+  moveTime(line = this.row.querySelector('[data-id=nowPlaying] .cw-progress')) {
+    const t = this.track;
+    if (!line || !t?.duration) return;
+    const elapsed = Math.min(t.duration, t.position + (t.playing ? ((Date.now() - t.read) / 1000) * t.rate : 0));
+    line.querySelector('i').style.width = `${(elapsed / t.duration) * 100}%`;
+    const left = line.querySelector('small');
+    if (left) left.textContent = minutes(t.duration - elapsed);
   }
 
   drawGraph(card) {
@@ -348,17 +433,24 @@ export class Strip {
     const H = 30, end = this.history.at(-1)?.at ?? 0;
     const chart = svg('svg', { viewBox: `0 0 60 ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
     const trace = (read, base, height, cls) => {
-      let runs = [[]];
+      const runs = [[]];
+      let before = Infinity;
       for (const p of this.history) {
         const v = read(p);
-        if (v == null || p.starts) runs.push([]);
+        // Nothing was read while the launcher was closed.
+        if (v == null || p.starts || p.at - before > 3000) runs.push([]);
+        before = p.at;
         if (v != null) runs.at(-1).push([60 - (end - p.at) / 1000, base - v * height]);
       }
       for (const run of runs.filter((r) => r.length > 1)) {
         const line = run.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L');
         chart.append(svg('path', { class: `area ${cls}`, d: `M${run[0][0]} ${base}L${line}L${run.at(-1)[0]} ${base}z` }), svg('path', { class: `line ${cls}`, d: `M${line}` }));
       }
+      const last = runs.at(-1).at(-1);
+      if (last) chart.append(svg('path', { class: `dot ${cls}`, d: `M${last[0].toFixed(2)} ${last[1].toFixed(2)}h.001` }));
     };
+    const floor = id === 'network' ? H / 2 : H - 1;
+    chart.append(svg('path', { class: 'base', d: `M0 ${floor}H60` }));
     if (id === 'network') {
       const top = Math.max(1024, ...this.history.flatMap((p) => (p.rates ? [p.rates.down, p.rates.up] : [])));
       trace((p) => p.rates && p.rates.down / top, H / 2, H / 2 - 1, 'down');
@@ -382,6 +474,8 @@ export class Strip {
     setTimeout(() => { if (!this.stopped) this.loop('media', () => this.loadMedia()); }, 250);
   }
 
+  settings(tab) { return () => this.ctx.call('settings', { tab }); }
+
   /** The first is what Enter does. */
   choices(card) {
     const { ctx } = this, go = (view) => () => ctx.open(view);
@@ -394,55 +488,62 @@ export class Strip {
       case 'flightTracker': {
         const refresh = ['Refresh', () => this.loadFlight(true)], change = ['Change Flight', go('flight-number')];
         if (this.flight?.state === 'found') return [['Open Flight Tracker', go('flight')], refresh, change];
-        return this.flight?.state === 'error' ? [refresh, change] : [change];
+        if (this.flight?.state === 'key') return [['Add Flight Data Key', this.settings('widgets')], change];
+        return ['error', 'limited'].includes(this.flight?.state) ? [refresh, change] : [change];
       }
       case 'agenda': {
+        if (this.home.calendar === 'off') return [['Calendar Settings', this.settings('calendar')]];
         if (this.home.calendar === 'none') return [['Add Calendar', go('add-calendar')]];
         const shown = this.visible(card), details = (m) => () => this.open('meeting', { id: m.id, action: 'details' });
         const schedule = ['My Schedule', go('schedule')];
         return card.span === 3 && shown.length ? [['Show Details', details(shown[0])], schedule] : [schedule, ...shown.map((m) => [m.title, details(m)])];
       }
       case 'worldClocks':
-        return [...this.visible(card).map((c) => [`Copy Time · ${c.label}`, () => ctx.call('copyTime', { index: this.home.clocks.indexOf(c) })]), ['Change Clocks', go('clocks')]];
+        // The one Enter copies is the first on the page, and the menu has every city.
+        return [...new Set([...this.visible(card), ...this.home.clocks])].map((c) => [`Copy Time · ${c.label}`, () => ctx.call('copyTime', { index: this.home.clocks.indexOf(c) })])
+          .concat([['Change Clocks', go('clocks')]]);
       case 'nowPlaying': {
         const t = this.track;
-        if (!t) return [['Check Again', async () => { this.track = undefined; await this.loadMedia(); }]];
-        return [t.canToggle && [t.playing ? 'Pause' : 'Play', () => this.media('toggle')], t.canNext && ['Next Track', () => this.media('next')],
-          t.canPrevious && ['Previous Track', () => this.media('previous')]].filter(Boolean);
+        const open = [t ? `Open ${t.app}` : 'Open Media Player', () => ctx.call('openPlayer')];
+        if (!t) return [open];
+        return [t.canToggle && [t.playing ? 'Pause' : 'Play', () => this.media('toggle')], !t.canToggle && open, t.canPrevious && ['Previous Track', () => this.media('previous')],
+          t.canNext && ['Next Track', () => this.media('next')], t.canToggle && open].filter(Boolean);
       }
       default: return [['Open Task Manager', () => ctx.call('taskManager')]];
     }
   }
   activate(card) { return this.choices(card)[0]?.[1](); }
 
-  async layout(what, id, by = 0) {
-    const home = await this.ctx.call('layout', { do: what, id, by });
+  async layout(what, id, more = {}) {
+    const home = await this.ctx.call('layout', { do: what, id, ...more });
     if (!this.stopped) {
       this.use(home);
       if (this.selected >= 0 && what === 'move') this.select(home.cards.findIndex((c) => c.id === id));
     }
   }
+  /** Moving and resizing, as `{ label, keys, symbol, divider, run }`. */
   arrange(card) {
-    const i = this.home.cards.indexOf(card), n = this.home.cards.length, more = [];
-    if (i > 0) more.push(['Move Left', 'Ctrl+Shift+ArrowLeft', () => this.layout('move', card.id, -1)]);
-    if (i < n - 1) more.push(['Move Right', 'Ctrl+Shift+ArrowRight', () => this.layout('move', card.id, 1)]);
-    if (n === 2 || n === 3) {
-      more.push(['Wider', 'Ctrl+=', () => this.layout('resize', card.id, 1)], ['Narrower', 'Ctrl+-', () => this.layout('resize', card.id, -1)]);
-    }
+    const { cards } = this.home, i = cards.indexOf(card), sizes = SIZES[cards.length] ?? [], now = sizes.indexOf(card.span), more = [];
+    const move = (label, key, symbol, by) => more.push({ label, keys: `Ctrl+Shift+${key}`, symbol, run: () => this.layout('move', card.id, { by }) });
+    if (i > 0) move('Move Left', 'ArrowLeft', 'back', -1);
+    if (i < cards.length - 1) move('Move Right', 'ArrowRight', 'right', 1);
+    sizes.forEach((span, at) => {
+      if (at !== now) more.push({ label: `${share(span)} Width`, keys: { 1: 'Ctrl+=', [-1]: 'Ctrl+-' }[at - now] ?? '', symbol: 'window', run: () => this.layout('resize', card.id, { by: span }) });
+    });
     return more;
   }
   actions() {
     const card = this.home?.cards[this.selected];
     if (!card || !this.interactive) return;
-    const list = this.choices(card).map(([label, run], i) => ({ id: `do${i}`, label, keys: i ? [] : ['Enter'], run: () => this.act(run) }));
+    const item = (id, label, symbol, keys, run, divider = false) => ({ id, label, symbol, divider, keys: keys ? keys.split('+') : [], run });
+    const list = this.choices(card).map(([label, run], i) => item(`do${i}`, label, SYMBOLS[label] ?? (label.endsWith('Settings') || label.endsWith('Key') ? 'settings' : ITEMS[card.id] ?? 'open'), i ? '' : 'Enter', () => this.act(run)));
     if (this.pageCount(card) > 1) {
-      list.push({ id: 'next', label: 'Next Page', keys: ['Ctrl', 'Shift', 'ArrowDown'], run: () => this.page(card, 1) },
-        { id: 'previous', label: 'Previous Page', keys: ['Ctrl', 'Shift', 'ArrowUp'], run: () => this.page(card, -1) });
+      list.push(item('previous', 'Previous Page', 'back', 'Ctrl+Shift+ArrowUp', () => this.page(card, -1)), item('next', 'Next Page', 'right', 'Ctrl+Shift+ArrowDown', () => this.page(card, 1)));
     }
-    list.push({ id: 'manage', label: 'Manage Widgets', keys: [], run: () => this.ctx.open('widgets') });
-    this.arrange(card).forEach(([label, keys, run], i) => list.push({ id: `arrange${i}`, label, keys: keys.split('+'), run: () => this.act(run) }));
-    list.push({ id: 'remove', label: 'Remove Widget', keys: [], run: () => this.act(() => this.layout('remove', card.id)) });
-    this.ctx.actions(list);
+    list.push(item('manage', 'Manage Widgets', 'grid', '', () => this.ctx.open('widgets'), true));
+    this.arrange(card).forEach(({ label, keys, symbol, run }, i) => list.push(item(`arrange${i}`, label, symbol, keys, () => this.act(run))));
+    list.push(item('remove', 'Remove Widget', 'delete', '', () => this.act(() => this.layout('remove', card.id))));
+    this.ctx.actions(list, { title: KINDS[card.id].title });
   }
   /** Returns true if the key was for a card. */
   key(e) {
@@ -454,10 +555,15 @@ export class Strip {
     if (pressed === 'ArrowUp') return true;
     if (pressed === 'Enter') { this.act(() => this.activate(card)); return true; }
     if (pressed === 'Ctrl+Shift+ArrowDown' || pressed === 'Ctrl+Shift+ArrowUp') { this.page(card, pressed.endsWith('Down') ? 1 : -1); return true; }
-    const found = this.arrange(card).find(([, keys]) => keys === pressed.replace('Ctrl+Shift+=', 'Ctrl+='));
-    if (found) this.act(found[2]);
+    const found = this.arrange(card).find(({ keys }) => keys === pressed.replace('Ctrl+Shift+=', 'Ctrl+='));
+    if (found) this.act(found.run);
     return Boolean(found);
   }
+}
+
+// `strip.weather` and the others read and write what is kept.
+for (const key of Object.keys(kept)) {
+  Object.defineProperty(Strip.prototype, key, { get() { return this.data[key]; }, set(value) { this.data[key] = value; } });
 }
 
 export function progressBar(value) {
