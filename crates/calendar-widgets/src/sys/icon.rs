@@ -1,6 +1,6 @@
 //! Draws the calendar's icon for the notification area.
 
-pub const SIZE: usize = 32;
+use niwcast_tray::SIZE;
 
 /// 3 x 5 digits, one row per entry, highest bit on the left.
 const DIGITS: [[u8; 5]; 10] = [
