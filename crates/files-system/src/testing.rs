@@ -36,6 +36,9 @@ impl FakeOps {
 impl Ops for FakeOps {
     fn system(&self, action: Action, _: isize) -> Result<Option<String>> {
         self.note(format!("system {action:?}"));
+        if action == Action::Hibernate {
+            return Err("Hibernation is turned off on this PC.".into());
+        }
         Ok(None)
     }
     fn volume(&self) -> Result<Volume> {
@@ -44,6 +47,10 @@ impl Ops for FakeOps {
     fn set_volume(&self, level: f32) -> Result {
         *self.level.lock().unwrap() = level;
         Ok(())
+    }
+    fn toggle_mute(&self, microphone: bool) -> Result<bool> {
+        self.note(format!("mute {microphone}"));
+        Ok(true)
     }
     fn recycle_bin_items(&self) -> Result<u64> {
         Ok(self.bin)
@@ -84,6 +91,27 @@ impl Ops for FakeOps {
     }
     fn is_online_only(&self, path: &str) -> bool {
         path.contains("online")
+    }
+    fn pdf_pages(&self, _: &str, _: u32) -> Option<Vec<(f32, f32)>> {
+        Some(vec![(595.0, 842.0)])
+    }
+    fn pdf_page(&self, _: &str, page: u32, _: u32) -> Option<Vec<u8>> {
+        (page == 0).then(|| b"png".to_vec())
+    }
+    fn close_preview(&self) {}
+    fn drag(&self, path: &str) -> Result<bool> {
+        self.note(format!("drag {path}"));
+        Ok(true)
+    }
+    fn share(&self, path: &str) -> Result {
+        self.note(format!("share {path}"));
+        Ok(())
+    }
+    fn place(&self, _: f64, _: f64, _: f64) -> Option<(i32, i32)> {
+        Some((1, 2))
+    }
+    fn show_window(&self, _: &str, _: Option<(i32, i32)>) -> bool {
+        false
     }
     fn choose_folder(&self, _: &str) -> Option<String> {
         self.roots.first().cloned()

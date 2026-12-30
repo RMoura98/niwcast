@@ -277,7 +277,7 @@ pub fn choose_folder(title: &str) -> Option<String> {
 /// Pictures, videos and whatever else has a real preview in File Explorer. No icons.
 pub fn thumbnail(path: &str, size: u32) -> Option<Vec<u8>> {
     let path = wide(path);
-    let size = size.clamp(16, 1024) as i32;
+    let size = size.clamp(16, 2048) as i32;
     on_shell_thread(|| {
         // SAFETY: `path` outlives the calls, and the bitmap is ours to delete.
         unsafe {

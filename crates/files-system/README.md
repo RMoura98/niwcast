@@ -7,27 +7,33 @@ File search, system commands, custom commands and uninstalling for Niwcast. AGPL
 
 | Command id | Title | Does |
 |---|---|---|
-| `search-files` | Search Files | view `files`: list, type filter (Tab), preview, actions |
+| `search-files` | Search Files | view `files`: list, type menu (Ctrl+P), preview, Quick Look (Ctrl+Y), favorites (Ctrl+.), share, drag a row out |
 | `rebuild-index` | Rebuild File Index | reads the folders again |
 | `uninstall` | Uninstall Application | view `uninstall`, drawn by the app |
 | `sys.<id>` | 31 system commands, all in `src/system.rs` | lock, sleep, volume, media keys, Recycle Bin and so on |
-| `create-command`, `search-commands` | Create / Search Custom Commands | views `command-editor`, `commands` (drawn by the app) |
-| `command-output` | Show Command Output | view `output`, live |
+| `create-command`, `search-commands` | Create / Search Custom Commands | views `command-editor`, and `commands` with a preview of the script |
+| `command-output` | Show Command Output | opens the output window, live |
 | `import-scripts` | Import Raycast Scripts | asks for a folder; takes `.ps1`, `.py` and `.js` |
-| `cmd.<id>` | each custom command | runs it, after `command-arguments` or `confirm` if needed |
+| `cmd.<id>` | each custom command | Run, Edit or Hide from Search in the main search. Runs it after `command-arguments` or `confirm` if needed |
 
-Other views: `volume` (app-drawn; typing `35` sets 35%), `confirm`, `leftovers`. With "Include file results in the launcher" on,
-`search()` adds up to five files to the main search.
+Other views: `volume` (a slider), `confirm` (questions and failure messages), `leftovers`. With "Include file results in the launcher" on,
+`search()` adds up to five files to the main search. Favorite files are always found there, and `home_rows()` lists them under "Favorites".
+
+Windows of its own: `quick-look.html` (900 × 640, over the panel, without the keyboard), `output.html` (720 × 460, stays open) and
+`volume.html` (the box with the level bar, kept hidden between uses).
 
 **Asking first.** Restart, Shut Down, Log Out, Empty Recycle Bin, Quit All Applications, every uninstall, removing leftovers, deleting a
 custom command and importing scripts go through `src/confirm.rs`. The job stays in Rust and the page only returns a one-time number. A yes within
 400 ms of the question is refused, so the Enter that picked the command can't answer it. A question expires after two minutes.
 
 ### For the app
+- Needs `patches/files-system-app.patch` in the shared folder: `Command.kind` and `actions`, `Host::file_url` and `on_main_thread`,
+  `ctx.filter`, a few icons, and `favorite_key` for commands only. Without `file_url`, sound and video show a still picture.
 - A hotkey on such a command returns `Outcome::View("confirm")`, so the panel must open. If it can't, nothing happens.
 - Row ids can hold file paths (`file:C:\...`). Don't log them.
 - An uninstall ends minutes later with `host.show_view("leftovers")`, but only if something was left behind.
-- `view.js` handles Tab itself in `files` and in the forms, and Ctrl+Enter in the editor and in `leftovers`.
+- `view.js` handles Tab itself in the forms, and Ctrl+Enter in the editor and in `leftovers`.
+- Enter on a button that Tab reached presses that button, so Cancel is never taken for a yes.
 - Import writes custom commands, which are code. The backup screen should name them before importing a file from someone else.
 
 ## 2. Settings and data
@@ -37,11 +43,15 @@ Labels are Tinycast's. Keys: `fileSearchEnabled`, `fileSearchShowInLauncher` (of
 Tinycast ships file search and custom commands turned off; here they start on.
 
 In `host.data_dir()`: `files.index` (file names only, rebuilt if damaged) and `commands.json` (a damaged one is kept as
-`commands.damaged.json`). No secrets, no network. Backup and sync: collection `custom-commands`, one item per command id.
+`commands.damaged.json`) and `favorites.json`. No secrets, no network. Backup and sync: collections `custom-commands`, one item per command id, and
+`favorite-files`, one item per path with `~` for the home folder.
 
 ## 3. Not included
 - Stage Manager and dismissing notifications: Windows has no such thing, or no public way to do it.
-- Share sheet, Quick Look, dragging files out, playing media in the preview, favourite files.
+- Sorting favorite files among favorite apps. They follow the apps, in the order they were added.
+- Dragging moves nothing: a dropped file is copied or linked.
+- Sound and video play only in formats the page knows (mp3, m4a, aac, wav, flac, ogg, opus, mp4, m4v, mov, webm, some mkv).
+- PDFs with a password show a still picture. Only the first 300 pages are shown.
 - Searching inside files. Only names are searched, as in Tinycast.
 - Typing arguments beside the search field. They have a small form instead.
 - Finding leftovers before uninstalling. Windows programs bring their own uninstaller, so Niwcast looks afterwards.
@@ -60,9 +70,18 @@ picture, press Esc.
 4. Make a new file in the project folder. It is found within a few seconds, without a rebuild.
 5. Create Custom Command `Proof` with `1..5 | % { $_; Start-Sleep 1 }` and Show output. Lines arrive one by one, Stop stops it, Run Again
    runs it. Then pick Delete in the Ctrl+K menu and hold Enter: the question must stay open. Press Enter again to delete it.
-6. Set Volume: the current level is shown. Leave it.
+6. Set Volume: the slider starts at the current level. Press Enter without moving it: the box with the level bar shows for under two seconds and
+   does not take the keyboard. Do it twice, since the second one reuses the hidden window.
 7. Shut Down, and Empty Recycle Bin if it isn't empty: the question shows. Esc goes back. Don't test held keys here, only on `Proof`.
 8. Uninstall Application: the list and icons look right. Pick one, see the question, press Esc. The app is still there.
+
+9. Search Files, on a file in the project folder: Ctrl+P opens the type menu. Ctrl+. adds a favorite, which then shows on the empty main search. Remove it again.
+10. Ctrl+Y on a picture, a PDF, a text file and a video, then arrow through the list: Quick Look follows and the panel stays open. Esc closes
+    Quick Look first, then goes back. Click play inside Quick Look: does the panel stay open? That is my least certain guess.
+11. Scroll a PDF in the preview pane, and play a sound there. Typing still goes to the search field afterwards.
+12. Drag a file from the list onto the desktop or into a mail: a copy lands there, and the original stays.
+13. Share… on a file: the Windows share sheet opens. Close it without choosing anything.
+14. A custom command `Proof fails` with `throw 'on purpose'`, without Show output: a message named "“Proof fails” Failed" opens. Delete it afterwards.
 
 Changes something for a moment, so ask Ascend before trying: Lock Screen, Sleep, Hibernate, Sleep Displays, Show Screen Saver, Toggle System
 Appearance, Toggle Hidden Files, Toggle Bluetooth, Eject All Disks, media keys, Show Desktop, the two Minimize/Restore commands.
@@ -71,15 +90,15 @@ Appearance, Toggle Hidden Files, Toggle Bluetooth, Eject All Disks, media keys, 
 
 | | |
 |---|---|
-| Tested on Linux | 29 tests: index, search, ignore rules, confirmation, custom commands, leftovers rules, backup. Scripts ran in real PowerShell 7.4 |
-| Tested under Wine 9 | the same tests plus the Windows ones for watching a folder and listing programs. Copying a file to the clipboard also worked. The three tests that run PowerShell skip themselves there, as does the one for subfolders |
-| Tested in Chromium | all six views, with pretend answers instead of the Rust side |
+| Tested on Linux | 33 tests: index, search, ignore rules, confirmation, custom commands, favorites, failure messages, leftovers rules, backup. Scripts ran in real PowerShell 7.4 |
+| Tested under Wine 9 | the same tests plus the Windows ones for watching a folder and listing programs. Copying a file to the clipboard also worked. The tests that run PowerShell, the one for subfolders and the one for PDFs skip themselves there |
+| Tested in Chromium | every view inside the app's own page, and the three windows, with pretend answers instead of the Rust side |
 | Not tried on real Windows | everything |
-| **Only compiled** | every system command (lock, sleep, hibernate, restart, shut down, log out, displays, screen saver, media keys, volume, mute, appearance, hidden files, eject, Bluetooth, show desktop, minimize, restore, quit all, emptying the bin), Store apps and running a real uninstaller, moving to the Recycle Bin, file icons and thumbnails, pasting files, the folder picker |
+| **Only compiled** | every system command (lock, sleep, hibernate, restart, shut down, log out, displays, screen saver, media keys, volume, mute, appearance, hidden files, eject, Bluetooth, show desktop, minimize, restore, quit all, emptying the bin), Store apps and running a real uninstaller, moving to the Recycle Bin, file icons and thumbnails, pasting files, the folder picker, drawing PDF pages, dragging out, the share sheet, how the Quick Look and volume windows behave next to the panel, playing files through `file_url` |
 | Not run | Windows PowerShell 5.1, which is what custom commands use by default |
 
 Wine can't move files to its bin and doesn't report changes in subfolders, so those two need checks 2 and 4.
 
 ## 6. Dependencies
-`niwcast-feature`, `niwcast-windows`, `serde`, `serde_json`, `unicode-normalization`, `png` and `windows` 0.62.2 (Tauri's version). The
+`niwcast-feature`, `niwcast-windows`, `serde`, `serde_json`, `unicode-normalization`, `png`, `windows-collections` and `windows` 0.62.2 (Tauri's version). The
 outside ones are MIT or Apache-2.0. Needs no JavaScript packages.

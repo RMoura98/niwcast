@@ -1,6 +1,7 @@
 //! File search: keeps the index built and current on its own thread, and answers searches.
 //! The lifecycle follows Tinycast's `Tinycast/Features/FileSearch/Service/FileIndexer.swift` (AGPL-3.0).
 
+pub mod favorites;
 pub mod index;
 pub mod kind;
 pub mod policy;

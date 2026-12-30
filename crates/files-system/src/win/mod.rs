@@ -3,6 +3,7 @@
 mod apps;
 mod audio;
 mod power;
+mod share;
 mod shell;
 pub mod watch;
 
@@ -77,14 +78,6 @@ impl Ops for Windows {
             Restart | ShutDown | LogOut => power::end_session(action)?,
             ShowScreenSaver => power::screen_saver()?,
             PlayPause | NextTrack | PreviousTrack => power::media_key(action)?,
-            ToggleMute => {
-                let muted = audio::toggle_mute(false)?;
-                return Ok(Some(if muted { "Muted" } else { "Sound on" }.into()));
-            }
-            ToggleMicrophoneMute => {
-                let muted = audio::toggle_mute(true)?;
-                return Ok(Some(if muted { "Microphone muted" } else { "Microphone on" }.into()));
-            }
             ShowDesktop => shell::toggle_desktop()?,
             ToggleAppearance => {
                 let dark = power::toggle_appearance()?;
@@ -117,7 +110,7 @@ impl Ops for Windows {
                 return Ok(Some(if on { "Bluetooth on" } else { "Bluetooth off" }.into()));
             }
             // These go through their own calls.
-            VolumeUp | VolumeDown | SetVolume | Volume0 | Volume25 | Volume50 | Volume75 | Volume100 | QuitAllApps => {}
+            ToggleMute | ToggleMicrophoneMute | VolumeUp | VolumeDown | SetVolume | Volume0 | Volume25 | Volume50 | Volume75 | Volume100 | QuitAllApps => {}
         }
         Ok(None)
     }
@@ -127,6 +120,9 @@ impl Ops for Windows {
     }
     fn set_volume(&self, level: f32) -> Result {
         audio::set_volume(level)
+    }
+    fn toggle_mute(&self, microphone: bool) -> Result<bool> {
+        audio::toggle_mute(microphone)
     }
     fn recycle_bin_items(&self) -> Result<u64> {
         shell::recycle_bin_items()
@@ -169,6 +165,27 @@ impl Ops for Windows {
     }
     fn is_online_only(&self, path: &str) -> bool {
         shell::is_online_only(path)
+    }
+    fn pdf_pages(&self, path: &str, limit: u32) -> Option<Vec<(f32, f32)>> {
+        share::pdf_pages(path, limit)
+    }
+    fn pdf_page(&self, path: &str, page: u32, width: u32) -> Option<Vec<u8>> {
+        share::pdf_page(path, page, width)
+    }
+    fn close_preview(&self) {
+        share::close_pdf();
+    }
+    fn drag(&self, path: &str) -> Result<bool> {
+        share::drag(path)
+    }
+    fn share(&self, path: &str) -> Result {
+        share::share(path)
+    }
+    fn place(&self, down: f64, width: f64, height: f64) -> Option<(i32, i32)> {
+        share::screen(down, width, height)
+    }
+    fn show_window(&self, title: &str, at: Option<(i32, i32)>) -> bool {
+        share::show_window(title, at)
     }
     fn choose_folder(&self, title: &str) -> Option<String> {
         shell::choose_folder(title)

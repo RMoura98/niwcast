@@ -16,6 +16,10 @@ pub enum Job {
     Import(Vec<CustomCommand>),
     Uninstall(Installed),
     RemoveLeftovers(Vec<String>),
+    /// Nothing to decide: a message with an OK button.
+    Dismiss,
+    /// A message with a way to fix it: a page of Windows Settings.
+    OpenSettings(&'static str),
 }
 
 pub struct Question {
@@ -37,6 +41,8 @@ pub struct Shown {
     detail: String,
     confirm: String,
     danger: bool,
+    /// Whether there is anything to say no to.
+    cancel: bool,
 }
 
 /// The Enter that picked the command must not also answer the question, even when it is held down.
@@ -71,6 +77,7 @@ impl Confirm {
             detail: q.detail.clone(),
             confirm: q.confirm.clone(),
             danger: q.danger,
+            cancel: !matches!(q.job, Job::Dismiss),
         })
     }
 
@@ -85,7 +92,8 @@ impl Confirm {
             return Ok(None);
         }
         let age = slot.1.as_ref().map_or(EXPIRES, |s| s.1.elapsed());
-        if age < SETTLE {
+        let harmless = matches!(slot.1, Some((Question { job: Job::Dismiss, .. }, _)));
+        if age < SETTLE && !harmless {
             return Err("Press Enter again to confirm.".into());
         }
         match slot.1.take() {
