@@ -13,13 +13,16 @@ pub enum Job {
     CloseWindows(Vec<OpenWindow>),
     Run { id: String, values: Vec<String> },
     DeleteCommand(String),
-    Import(Vec<CustomCommand>),
+    /// `known` were left out because the library has them, `unusable` because they can't run here.
+    Import { commands: Vec<CustomCommand>, known: usize, unusable: usize },
     Uninstall(Installed),
     RemoveLeftovers(Vec<String>),
     /// Nothing to decide: a message with an OK button.
     Dismiss,
     /// A message with a way to fix it: a page of Windows Settings.
     OpenSettings(&'static str),
+    /// The same, for a custom command that needs a change.
+    EditCommand(String),
 }
 
 pub struct Question {
