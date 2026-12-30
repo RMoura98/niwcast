@@ -1,6 +1,6 @@
 //! The whole feature through the interface the app uses, with the small extension in `tests/probe`.
 use niwcast_extensions::create;
-use niwcast_feature::{json, testing::TestHost, Feature, HostRef, Outcome, Value};
+use niwcast_feature::{json, testing::TestHost, Feature, HostRef, Outcome, Value, Values};
 use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 
 struct Bench { host: Arc<TestHost>, feature: Box<dyn Feature>, dir: PathBuf }
@@ -74,7 +74,7 @@ impl Drop for Bench {
 fn a_view_draws_acts_and_remembers() {
     let b = Bench::ready("view");
     assert!(b.feature.commands().iter().any(|c| c.id == "cmd.probe.list" && c.title == "Probe List"));
-    assert!(!b.feature.commands().iter().any(|c| c.id.ends_with(".bar")), "menu bar commands can't be shown");
+    assert!(b.feature.commands().iter().any(|c| c.id == "cmd.probe.bar"), "a menu bar command opens as a list");
     let session = b.run("list")["session"].clone();
     b.until("the list", |b| b.tree().contains("count 0") && b.tree().contains("saved nothing, token 4"));
     let tree: Value = serde_json::from_str(&b.tree()).unwrap();
@@ -98,10 +98,16 @@ fn a_view_draws_acts_and_remembers() {
 fn asks_for_what_is_missing_first() {
     let b = Bench::ready("setup");
     b.call("setPreference", json!({ "name": "probe", "scope": "", "key": "token", "value": "" }));
-    b.run("greet");
+    // The fields beside the search box ask for arguments, also after a hotkey. The form asks for the rest.
+    let command = b.feature.commands().into_iter().find(|c| c.id == "cmd.probe.greet").unwrap();
+    assert_eq!((command.inputs[0].id.as_str(), command.inputs[0].label.as_str(), command.inputs[0].is_optional), ("who", "Who", false));
+    let ask = b.feature.run("cmd.probe.greet", "open", "").unwrap();
+    assert_eq!(ask, Outcome::Ask { id: "cmd.probe.greet".into(), values: Values::new() });
+    assert!(b.feature.run_with("cmd.probe.greet", "open", "", &Values::new()).unwrap_err().contains("required"));
+    let values = Values::from([("who".into(), "Ada".into()), ("other".into(), "x".into())]);
+    assert_eq!(b.feature.run_with("cmd.probe.greet", "open", "", &values).unwrap(), Outcome::View("command".into()));
     let state = b.call("state", json!({}));
-    assert_eq!((&state["phase"], &state["preferences"][0]["name"], &state["arguments"][0]["name"]), (&json!("setup"), &json!("token"), &json!("who")));
-    assert!(b.feature.call("submit", json!({ "preferences": { "token": "t" }, "arguments": {} })).unwrap_err().contains("required"));
+    assert_eq!((&state["phase"], &state["preferences"][0]["name"]), (&json!("setup"), &json!("token")));
     b.call("submit", json!({ "preferences": { "token": "t" }, "arguments": { "who": "Ada" } }));
     assert_eq!(b.finish(false)["error"], Value::Null);
     b.until("the message", |b| b.said("toast: Hello Ada"));
@@ -199,6 +205,114 @@ fn uninstalling_leaves_nothing() {
         assert!(!b.dir.join(left).exists(), "{left}");
     }
     assert_eq!(b.feature.commands().len(), 2);
+    let bin = std::env::temp_dir().join(format!("niwcast-recycled-{}", std::process::id()));
+    let kept: Vec<_> = std::fs::read_dir(&bin).unwrap().flatten().map(|e| e.path()).collect();
+    assert!(kept.iter().any(|k| k.join("extension/package.json").is_file() && k.join("data.json").is_file()), "it can be put back: {kept:?}");
+    let _ = std::fs::remove_dir_all(bin);
+}
+
+#[test]
+fn one_extension_can_be_off() {
+    let b = Bench::ready("switch");
+    b.run("list");
+    b.call("setExtension", json!({ "name": "probe", "on": false }));
+    assert_eq!(b.feature.commands().len(), 2);
+    assert!(b.feature.run("cmd.probe.list", "open", "").unwrap_err().contains("turned off"));
+    assert_eq!(b.call("installed", json!({}))["rows"][0]["on"], false);
+    assert_eq!(b.running(), Value::Null, "what was running is stopped");
+    b.call("setExtension", json!({ "name": "probe", "on": true }));
+    b.run("list");
+}
+
+#[test]
+fn icons_follow_the_look() {
+    let b = Bench::ready("icons");
+    let at = |id: &str| b.feature.commands().into_iter().find(|c| c.id == id).unwrap();
+    assert!(at("cmd.probe.pages").has_icon && !at("cmd.probe.list").has_icon, "SVG has no picture in the launcher");
+    let file = |name: &str| std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/probe/assets").join(name)).unwrap();
+    assert_eq!(b.feature.icon("cmd.probe.pages").unwrap(), file("dot@dark.png"));
+    b.call("look", json!({ "light": true }));
+    assert_eq!(b.feature.icon("cmd.probe.pages").unwrap(), file("dot.png"));
+    b.feature.run_with("cmd.probe.choose", "open", "", &Values::from([("first".into(), "a".into())])).unwrap();
+    b.until("the form", |b| b.tree().contains("look light, asked a-"));
+}
+
+/// The address the sign-in opened in the browser.
+fn opened(b: &Bench) -> Option<String> {
+    b.host.calls.lock().unwrap().iter().rev().find_map(|c| c.strip_prefix("open_url: ").map(String::from))
+}
+fn state_of(url: &str) -> String {
+    url.split('&').find_map(|p| p.strip_prefix("state=")).unwrap().into()
+}
+
+#[test]
+fn signs_in_through_the_browser() {
+    let b = Bench::ready("account");
+    let session = b.run("account")["session"].clone();
+    b.call("state", json!({ "page": "one" }));
+    b.until("the question", |b| b.running()["dialog"]["title"] == "Sign in with Example");
+    assert!(opened(&b).is_none(), "the browser opens only after a yes");
+    assert!(b.feature.call("signInReturned", json!({ "url": "niwcast://oauth?code=x&state=y" })).is_err());
+    b.call("answer", json!({ "session": session, "id": b.running()["dialog"]["id"], "yes": true }));
+    b.until("the browser", |b| opened(b).is_some() && b.running()["dialog"]["title"] == "Waiting for Example");
+    let url = opened(&b).unwrap();
+    use base64::Engine as _;
+    let state = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(state_of(&url)).unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&state).unwrap()["scheme"], "niwcast", "what the redirect page reads");
+    // The panel closes when the browser takes the keyboard, and the command waits.
+    b.call("leave", json!({ "session": session, "page": "one" }));
+    assert_eq!(b.running()["session"], session);
+    b.run("account");
+    assert_eq!(b.running()["session"], session, "opening it again goes on with the same sign-in");
+    for wrong in ["niwcast://oauth?code=x&state=y".into(), format!("niwcast://oauth?code=x&state={0}&state={0}", state_of(&url)), "niwcast://oauth?code=x".into()] {
+        assert!(b.feature.call("signInReturned", json!({ "url": wrong })).is_err(), "{wrong}");
+    }
+    let answer = json!({ "url": format!("niwcast://oauth?code=se%2Bcret&state={}", state_of(&url)) });
+    b.call("signInReturned", answer.clone());
+    b.until("the panel", |b| b.said("show_view: command"));
+    b.call("state", json!({ "page": "two" }));
+    b.until("the code", |b| b.tree().contains("code se+cret"));
+    assert!(b.feature.call("signInReturned", answer).is_err(), "an answer counts once");
+    assert!(!b.host.calls.lock().unwrap().iter().any(|c| c.contains("cret")), "the answer is in no log or event");
+    // An old page saying goodbye late must not end what the new one shows.
+    b.call("leave", json!({ "session": session, "page": "one" }));
+    assert_eq!(b.running()["session"], session);
+}
+
+#[test]
+fn a_cancelled_sign_in_says_so() {
+    let b = Bench::ready("cancel");
+    let session = b.run("account")["session"].clone();
+    b.until("the question", |b| b.running()["dialog"].is_object());
+    b.call("answer", json!({ "session": session, "id": b.running()["dialog"]["id"], "yes": true }));
+    b.until("the wait", |b| b.running()["dialog"]["title"] == "Waiting for Example");
+    let url = opened(&b).unwrap();
+    b.call("answer", json!({ "session": session, "id": b.running()["dialog"]["id"], "yes": false }));
+    b.until("the message", |b| b.tree().contains("was cancelled"));
+    assert!(b.feature.call("signInReturned", json!({ "url": format!("niwcast://oauth?code=x&state={}", state_of(&url)) })).is_err());
+}
+
+#[test]
+fn snippets_and_selections_need_a_yes() {
+    let b = Bench::ready("asks");
+    b.run("selected");
+    assert_eq!(b.finish(false)["error"], Value::Null);
+    let got: Value = serde_json::from_str(b.stored("localStorage")["results"].as_str().unwrap()).unwrap();
+    assert!(got["text"].as_str().unwrap().contains("not allowed to read what you selected") && got["files"] == got["text"], "{got:#}");
+    let session = b.run("pages")["session"].clone();
+    b.until("the list", |b| b.tree().contains("Create Snippet"));
+    let act = |title: &str| {
+        let tree = b.tree();
+        let at = tree.find(&format!("\"title\":\"{title}\"")).unwrap();
+        let from = tree[..at].rfind("\"props\":").unwrap();
+        let handler = tree[from..].split("\"$fn\":\"").nth(1).unwrap().split('"').next().unwrap().to_owned();
+        b.call("dispatch", json!({ "session": session, "handler": handler, "args": [] }));
+    };
+    act("Create Snippet");
+    b.until("the question", |b| b.running()["dialog"]["title"] == "Create the snippet “Greeting”?");
+    assert!(!b.said("ask: notes-snippets"));
+    b.call("answer", json!({ "session": session, "id": b.running()["dialog"]["id"], "yes": true }));
+    b.until("the snippet", |b| b.said("ask: notes-snippets snippets.save"));
 }
 
 /// Builds real source with npm and Raycast's tool, which needs Node and the network.

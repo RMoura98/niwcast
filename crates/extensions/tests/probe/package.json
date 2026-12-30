@@ -9,6 +9,10 @@
     { "name": "loop", "title": "Loop", "mode": "no-view" },
     { "name": "hog", "title": "Hog", "mode": "no-view" },
     { "name": "sums", "title": "Sums", "mode": "no-view" },
-    { "name": "bar", "title": "Bar", "mode": "menu-bar" }
+    { "name": "pages", "title": "Pages", "mode": "view", "icon": "dot.png" },
+    { "name": "account", "title": "Account", "mode": "view" },
+    { "name": "choose", "title": "Choose", "mode": "view", "arguments": [{ "name": "first", "type": "text", "placeholder": "First", "required": true }, { "name": "second", "type": "text", "placeholder": "Second" }] },
+    { "name": "selected", "title": "Selected", "mode": "no-view" },
+    { "name": "bar", "title": "Bar", "mode": "menu-bar", "interval": "5m" }
   ]
 }

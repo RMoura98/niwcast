@@ -12,9 +12,10 @@ mod session;
 mod sqlite;
 pub mod storage;
 pub mod store;
+pub mod tray;
 pub mod win;
 
-use niwcast_feature::{json, Command, Control, Feature, Field, HostRef, Outcome, Result, Value};
+use niwcast_feature::{json, Command, Control, Feature, Field, HostRef, Input, Outcome, Result, Value, Values};
 use std::sync::Arc;
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
@@ -48,10 +49,20 @@ impl Feature for Extensions {
             Command::new("manage", "Manage Extensions", "puzzle").keywords(["extension settings", "uninstall", "permissions", "plugins"]),
         ];
         if self.app.enabled() {
-            for extension in self.app.list() {
+            for extension in self.app.list().into_iter().filter(|e| self.app.on(&e.manifest.name)) {
                 let m = &extension.manifest;
                 for c in m.commands.iter().filter(|c| self.app.shown(&m.name, c)) {
                     let mut command = Command::new(format!("cmd.{}.{}", m.name, c.name), &c.title, "puzzle").keywords(c.keywords.iter().chain([&m.title]));
+                    command.inputs = c.arguments.iter().map(|a| Input {
+                        options: a.options.clone(),
+                        is_optional: !a.required,
+                        is_secret: a.kind == "password",
+                        ..Input::new(&a.name, &a.placeholder)
+                    }).collect();
+                    command.has_icon = self.app.icon_file(&extension, c).is_some();
+                    if let Some(emoji) = c.icon.as_ref().or(m.icon.as_ref()).filter(|i| !command.has_icon && !i.is_ascii()) {
+                        command.symbol = emoji.clone();
+                    }
                     let stored = self.app.storage.get(&m.name, "subtitles", &c.name);
                     let subtitle = stored.as_ref().and_then(Value::as_str).unwrap_or(&c.subtitle);
                     command.subtitle = if subtitle.is_empty() { m.title.clone() } else { subtitle.into() };
@@ -67,8 +78,26 @@ impl Feature for Extensions {
             return Ok(Outcome::View(id.into()));
         }
         let launch = self.launch(id).ok_or("That extension isn't installed any more.")?;
-        self.app.open(launch)?;
+        // From a hotkey, nothing is typed yet.
+        if self.app.on(&launch.extension.manifest.name) && launch.command.arguments.iter().any(|a| a.required) {
+            return Ok(Outcome::Ask { id: id.into(), values: Values::new() });
+        }
+        self.app.open(launch.filled(&Values::new()))?;
         Ok(Outcome::View("command".into()))
+    }
+
+    fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
+        let Some(launch) = self.launch(id).filter(|l| !l.command.arguments.is_empty()) else { return self.run(id, action, query) };
+        if let Some(argument) = launch.command.arguments.iter().find(|a| a.required && values.get(&a.name).is_none_or(String::is_empty)) {
+            return Err(format!("{} is required.", argument.placeholder));
+        }
+        self.app.open(launch.filled(values))?;
+        Ok(Outcome::View("command".into()))
+    }
+
+    fn icon(&self, id: &str) -> Option<Vec<u8>> {
+        let launch = self.launch(id)?;
+        std::fs::read(self.app.icon_file(&launch.extension, &launch.command)?).ok()
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {

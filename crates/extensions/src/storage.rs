@@ -94,6 +94,11 @@ impl Storage {
         })
     }
 
+    /// Puts a copy of everything kept for it into `folder`.
+    pub fn copy_to(&self, extension: &str, folder: &Path) {
+        let _ = fs::copy(self.file(extension), folder.join("data.json"));
+    }
+
     pub fn forget(&self, extension: &str) {
         self.open.lock().unwrap().remove(extension);
         let _ = fs::remove_file(self.file(extension));

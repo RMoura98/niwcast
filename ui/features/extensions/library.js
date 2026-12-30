@@ -30,10 +30,10 @@ class Page {
     else this.progress();
   }
   progress() {
-    this.root.querySelector(':scope > .toast')?.remove();
-    if (this.working) this.root.append(el('div', { class: 'toast animated' }, el('i'), el('strong', { textContent: this.working.title }), el('span', { textContent: this.working.message }),
-      el('button', { textContent: 'Cancel', onclick: () => this.call('cancelInstall') })));
-    else if (this.problem) this.root.append(el('div', { class: 'toast failure' }, el('i'), el('span', { class: 'long', textContent: this.problem }), el('button', { textContent: '✕', title: 'Hide', onclick: () => { this.problem = ''; this.progress(); } })));
+    this.root.querySelector(':scope > .toasts')?.remove();
+    if (this.working) this.root.append(el('div', { class: 'toasts' }, el('div', { class: 'toast animated' }, el('i'), el('strong', { textContent: this.working.title }), el('span', { textContent: this.working.message }),
+      el('button', { textContent: 'Cancel', onclick: () => this.call('cancelInstall') }))));
+    else if (this.problem) this.root.append(el('div', { class: 'toasts' }, el('div', { class: 'toast failure' }, el('i'), el('span', { class: 'long', textContent: this.problem }), el('button', { textContent: '✕', title: 'Hide', onclick: () => { this.problem = ''; this.progress(); } }))));
   }
 
   /** What is off can't install or run, and turning it on is the person's own choice. */
@@ -70,7 +70,24 @@ class Page {
     rows[this.index].scrollIntoView({ block: 'nearest' });
     this.ctx.actions(this.shown[this.index].actions);
   }
+  /** A question over the page. Going through with it takes a step to the other button. */
+  ask({ title, message, primary, run }) {
+    const close = () => { this.cover?.remove(); this.cover = null; this.ctx.actions(this.before); };
+    const no = el('button', { textContent: 'Cancel', onclick: close });
+    this.cover = el('div', { class: 'cover' }, el('div', { class: 'dialog', role: 'alertdialog' }, el('strong', { textContent: title }), el('p', { textContent: message }),
+      el('div', { class: 'buttons' }, no, el('button', { class: 'main danger', textContent: primary, onclick: () => { close(); run(); } }))));
+    this.root.append(this.cover);
+    this.ctx.actions([]);
+    no.focus();
+  }
+
   key(event) {
+    if (this.cover) {
+      const buttons = [...this.cover.querySelectorAll('button')], at = buttons.indexOf(document.activeElement);
+      if (['ArrowLeft', 'ArrowRight', 'Tab'].includes(event.key)) buttons[(at + 1) % 2].focus();
+      else if (event.key === 'Enter') buttons[at]?.click();
+      return true;
+    }
     if (this.inside) {
       if (event.target?.closest?.('.form')) return false;
       const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 300, PageUp: -300 }[event.key];
@@ -83,6 +100,7 @@ class Page {
     return true;
   }
   back() {
+    if (this.cover) { this.cover.querySelector('button').click(); return true; }
     if (!this.inside) return false;
     this.inside = null;
     this.reload();
@@ -165,10 +183,19 @@ export class ManagePage extends Page {
       if (this.closed) return;
       if (!found.enabled) return this.gate();
       this.working = found.job;
+      if (found.picked) {
+        // Back from Windows' file window.
+        const { keep, paths: [path] } = found.picked;
+        if (keep?.folder) return this.folder(path ?? keep.value);
+        if (keep?.name) {
+          if (path) await this.call('setPreference', { name: keep.name, scope: keep.scope, key: keep.key, value: path });
+          return this.details(keep.name);
+        }
+      }
       if (found.open) return this.details(found.open);
       const fits = (t) => t.toLowerCase().includes(this.text.trim().toLowerCase());
       const rows = found.rows.filter((r) => fits(r.title)).map((r) => ({
-        icon: r.icon ? picture(r.icon, async (s) => s) : undefined, title: r.title, subtitle: r.author, note: this.updates?.has(r.name) ? 'Update available' : r.commands === 1 ? '1 command' : `${r.commands} commands`, section: 'Installed',
+        icon: r.icon ? picture(r.icon, async (s) => s) : undefined, title: r.title, subtitle: r.author, note: !r.on ? 'Off' : this.updates?.has(r.name) ? 'Update available' : r.commands === 1 ? '1 command' : `${r.commands} commands`, section: 'Installed',
         actions: [{ id: 'open', label: 'Open', keys: [], run: () => this.details(r.name) }, ...(this.updates?.has(r.name) ? [{ id: 'update', label: 'Update', keys: ['Ctrl', 'U'], run: () => this.update(r.name) }] : [])],
       }));
       const more = [
@@ -192,11 +219,10 @@ export class ManagePage extends Page {
     } catch (error) { this.report(error); }
   }
 
-  folder() {
+  folder(value = '') {
     this.inside = async () => {
-      let value = '';
       const form = fields(), add = () => this.call('install', { kind: 'folder', value }).catch(this.report);
-      form.update([{ key: 'folder', kind: 'TextField', props: { title: 'Folder', placeholder: 'C:\\…', value: '', info: 'Niwcast makes its own copy. A folder with source is built first, which runs code from the extension and its packages with your own rights.' }, changed: (v) => { value = v; } }]);
+      form.update([{ key: 'folder', kind: 'Folder', pick: (folders) => this.call('pick', { view: 'manage', folders, keep: { folder: true, value } }).catch(this.report), props: { title: 'Folder', placeholder: 'C:\\…', value, info: 'Niwcast makes its own copy. A folder with source is built first, which runs code from the extension and its packages with your own rights.' }, changed: (v) => { value = v; } }]);
       this.sheet(el('h1', { textContent: 'Add from folder' }), form.root);
       form.focus();
       this.ctx.actions([{ id: 'add', label: 'Add', keys: [], run: add }]);
@@ -226,7 +252,7 @@ export class ManagePage extends Page {
       const timers = {};
       const form = (list) => {
         const f = fields();
-        f.update(list.map((p) => ({ ...preference(p), changed: (value) => {
+        f.update(list.map((p) => ({ ...preference(p), apps: () => this.call('apps'), pick: (folders) => this.call('pick', { view: 'manage', folders, keep: { name, scope: p.scope, key: p.name } }).catch(this.report), changed: (value) => {
           clearTimeout(timers[`${p.scope}/${p.name}`]);
           timers[`${p.scope}/${p.name}`] = setTimeout(() => save('setPreference', { scope: p.scope, key: p.name, value }), 400);
         } })));
@@ -234,17 +260,16 @@ export class ManagePage extends Page {
       };
       const toggle = (label, checked, set) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked, onchange: (e) => set(e.target.checked) }), el('span', { textContent: label }));
       const every = (s) => (s % 86400 === 0 ? `${s / 86400} d` : s % 3600 === 0 ? `${s / 3600} h` : `${Math.round(s / 60)} min`);
-      const remove = () => {
-        const button = this.root.querySelector('.remove');
-        if (button.dataset.sure) return this.call('uninstall', { name }).then(() => { this.inside = null; this.ctx.status(`${d.title} is removed.`); this.reload(); }).catch(this.report);
-        button.dataset.sure = 'yes';
-        button.textContent = 'Remove it and all its data?';
-        button.focus();
-      };
+      // Tinycast's words, from Features/Extensions/Settings/ExtensionPageView.swift.
+      const remove = () => this.ask({
+        title: `Uninstall ${d.title}?`, primary: 'Uninstall', message: 'The extension and its data move to the Recycle Bin. Its passwords and sign-ins are deleted.',
+        run: () => this.call('uninstall', { name }).then(() => { this.inside = null; this.ctx.status(`${d.title} is removed.`); this.reload(); }).catch(this.report),
+      });
       this.sheet(
         el('div', { class: 'head' }, picture(d.icon, async (s) => s, 'plug-16'), el('div', {}, el('h1', { textContent: d.title }), el('p', { textContent: [d.author && `by ${d.author}`, d.license && `${d.license} licence`].filter(Boolean).join(', ') })),
           el('button', { class: 'remove', textContent: 'Uninstall', onclick: remove })),
-        el('p', { textContent: d.description }), d.source ? el('p', { class: 'dim', textContent: `From ${d.source}` }) : null,
+        toggle('Enabled', d.on, (on) => save('setExtension', { on })),
+        el('p', { textContent: d.description }), d.version ? el('p', { class: 'dim', textContent: `Version ${d.version}` }) : null, d.source ? el('p', { class: 'dim', textContent: `From ${d.source}` }) : null,
         el('h2', { textContent: 'Permissions' }),
         d.permissions.map((p) => {
           const select = el('select', { onchange: () => save('setPermission', { id: p.id, choice: select.value }), 'aria-label': p.title }, [['ask', 'Ask'], ['allow', 'Allow'], ['deny', 'Don\'t allow']].map(([value, title]) => el('option', { value, textContent: title })));
@@ -254,14 +279,15 @@ export class ManagePage extends Page {
         d.preferences.length ? [el('h2', { textContent: 'Preferences' }), form(d.preferences)] : null,
         el('h2', { textContent: 'Commands' }),
         d.commands.map((c) => el('div', { class: 'block' }, el('strong', { textContent: c.title }), c.description ? el('small', { textContent: c.description }) : null,
-          c.mode === 'menu-bar' ? el('small', { textContent: 'Menu bar commands are not supported in Niwcast.' }) : toggle('Show in launcher', c.shown, (on) => save('setCommand', { command: c.name, shown: on })),
+          toggle('Show in launcher', c.shown, (on) => save('setCommand', { command: c.name, shown: on })),
+          c.mode === 'menu-bar' ? toggle('Show by the clock', c.inTray, (on) => save('setCommand', { command: c.name, tray: on })) : null,
           c.interval ? toggle(`Background refresh, every ${every(c.interval)}`, c.refresh?.on === true, (on) => save('setCommand', { command: c.name, refresh: on })) : null,
           c.refresh?.error ? el('small', { class: 'problem', textContent: `Last error: ${c.refresh.error}` }) : null,
           c.preferences.length ? form(c.preferences) : null)));
-      this.ctx.actions([
+      this.ctx.actions(this.before = [
         ...(d.fromGitHub ? [{ id: 'update', label: 'Reinstall', keys: [], run: () => this.call('install', { kind: 'update', value: name }).catch(this.report) }] : []),
         { id: 'folder', label: 'Show in Explorer', keys: [], run: () => this.call('showFolder', { name }).catch(this.report) },
-        { id: 'remove', label: 'Uninstall', keys: [], run: remove },
+        { id: 'remove', label: 'Uninstall', keys: ['Ctrl', 'Delete'], run: remove },
       ]);
       if (this.root.querySelector('.sheet').scrollTop === 0) this.root.querySelector('.sheet').focus();
     };

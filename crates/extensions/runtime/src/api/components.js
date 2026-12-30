@@ -496,12 +496,15 @@ Action.CreateQuicklink = convenience("Action.CreateQuicklink", (props) => ({
   onAction: () => effects.createQuicklink(props.quicklink),
 }));
 
-Action.ToggleQuickLook = convenience("Action.ToggleQuickLook", (props) => ({
-  title: props.title ?? "Quick Look",
-  icon: props.icon ?? Icon.Eye,
-  shortcut: props.shortcut,
-  onAction: () => effects.quickLook(props.target),
-}));
+// The file belongs to the selected item (`quickLook={{ path }}`), which only the page knows.
+Action.ToggleQuickLook = function ActionToggleQuickLook(props) {
+  return h(Action, {
+    title: props.title ?? "Quick Look",
+    icon: props.icon ?? Icon.Eye,
+    shortcut: props.shortcut,
+    quickLook: true,
+  });
+};
 
 Action.PickDate = function ActionPickDate(props) {
   return h(Action, {

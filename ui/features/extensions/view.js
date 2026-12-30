@@ -2,6 +2,11 @@
 import { CommandView } from './command.js';
 import { ManagePage, StorePage } from './library.js';
 
+// Extensions may pick other colours and icons for a light look, so they are told which one it is.
+const tellLook = () => window.niwcast?.feature?.('extensions').call('look', { light: document.documentElement.dataset.theme === 'light' }).catch(() => {});
+tellLook();
+new MutationObserver(tellLook).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+
 const view = (placeholder, Kind) => {
   let page = null;
   return {

@@ -9,9 +9,10 @@ import { nestedEnums } from "./enums.generated.js";
 const RedirectMethod = nestedEnums.OAuth.RedirectMethod;
 const clientIdMetadataDocument = "https://www.raycast.com/.well-known/oauth-client-metadata/raycast.json";
 
-// The web redirect page forwards to `raycast://oauth`, so that scheme is what the sign-in waits for.
+// The web redirect page forwards to the scheme named in `state`, which is Niwcast's own here. The other methods go
+// straight to Raycast's schemes. Niwcast doesn't claim those, or it would break an installed Raycast.
 const redirects = {
-  [RedirectMethod.Web]: { uri: "https://raycast.com/redirect?packageName=Extension", scheme: "raycast" },
+  [RedirectMethod.Web]: { uri: "https://raycast.com/redirect?packageName=Extension", scheme: "niwcast" },
   [RedirectMethod.App]: { uri: "raycast://oauth?package_name=Extension", scheme: "raycast" },
   [RedirectMethod.AppURI]: { uri: "com.raycast:/oauth?package_name=Extension", scheme: "com.raycast" },
   [RedirectMethod.ClientIdMetadataDocument]: { uri: "com.raycast:/oauth", scheme: "com.raycast" },
@@ -73,7 +74,9 @@ class PKCEClient {
   async authorize(request) {
     const url = typeof request.toURL === "function" ? request.toURL() : request.url;
     const sentState = new URL(url).searchParams.get("state");
-    const redirect = await hostCall("oauth", "authorize", [url, redirects[this.redirectMethod].scheme]);
+    const redirect = await hostCall("oauth", "authorize", [
+      url, redirects[this.redirectMethod].scheme, this.providerName, this.description,
+    ]);
     const params = new URL(redirect).searchParams;
     const error = params.get("error");
     if (error) throw new Error(params.get("error_description") ?? error);

@@ -212,6 +212,9 @@ export function showInFinder(path) {
   return hostCall("system", "showInFinder", [String(path)]);
 }
 
+export const createSnippet = (snippet) => hostCall("system", "createSnippet", [snippet ?? {}]);
+export const createQuicklink = (quicklink) => hostCall("system", "createQuicklink", [quicklink ?? {}]);
+
 export function getApplications(path) {
   return hostCall("system", "applications", [path ? String(path) : null]);
 }
@@ -320,7 +323,7 @@ export class Toast {
     const encode = (action, slotName) => {
       if (!action) return null;
       const token = `${this._token()}:${slotName}`;
-      toastActions.set(token, action.onAction);
+      toastActions.set(token, () => action.onAction?.(this));
       return { title: action.title, shortcut: action.shortcut, token };
     };
     return {
@@ -344,10 +347,7 @@ let nextToastToken = 1;
 const toastActions = new Map();
 
 export function runToastAction(token) {
-  const handler = toastActions.get(token);
-  if (!handler) return;
-  // Raycast hands the live Toast to the callback; the shim passes the token holder's own toast.
-  handler({ hide: () => {} });
+  toastActions.get(token)?.();
 }
 
 export async function showToast(optionsOrStyle, title, message) {

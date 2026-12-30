@@ -71,7 +71,7 @@ export function picture(spec, load, fallback) {
   };
   if (!spec) fail();
   else if (typeof spec === 'string') show(spec);
-  else if (spec.fileIcon) show('blank-document-16');
+  else if (spec.fileIcon) { fallback ??= 'blank-document-16'; show(`fileicon:${spec.fileIcon}`); }
   else if (spec.source !== undefined) { fallback = spec.fallback ?? fallback; show(spec.source, colour(spec.tintColor), spec.mask); }
   else show(spec);
   return box;

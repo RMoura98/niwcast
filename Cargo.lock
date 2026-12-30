@@ -2875,6 +2875,7 @@ dependencies = [
  "jiff 0.2.46",
  "md-5",
  "niwcast-feature",
+ "niwcast-notes-snippets",
  "niwcast-windows",
  "pbkdf2 0.13.0",
  "rquickjs",

@@ -257,8 +257,16 @@ mod shell {
     pub fn show(_: &Path) -> Result<(), String> {
         Err(ONLY.into())
     }
-    pub fn recycle(_: &[String]) -> Result<(), String> {
-        Err(ONLY.into())
+    /// Out of the way, as the Recycle Bin does, but in the folder for temporary files.
+    pub fn recycle(paths: &[String]) -> Result<(), String> {
+        let bin = std::env::temp_dir().join(format!("niwcast-recycled-{}", std::process::id()));
+        std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+        for path in paths {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let place = bin.join(format!("{now}-{}", Path::new(path).file_name().unwrap_or_default().to_string_lossy()));
+            std::fs::rename(path, place).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
     pub fn program_of(_: isize) -> Option<String> {
         None
@@ -278,3 +286,169 @@ mod shell {
 }
 
 pub use shell::*;
+
+/// Selected files, file windows and default programs. These need COM, each call on a thread of its own.
+#[cfg(windows)]
+mod com {
+    use windows::{
+        core::{Interface, HSTRING, PCWSTR, PWSTR},
+        Win32::{
+            Foundation::{ERROR_CANCELLED, HWND},
+            System::{
+                Com::{
+                    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IServiceProvider, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER,
+                    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+                },
+                Variant::VARIANT,
+            },
+            UI::{
+                Shell::{
+                    AssocQueryStringW, FileOpenDialog, IFileOpenDialog, IFolderView, IShellBrowser, IShellItem, IShellItemArray, IShellWindows,
+                    IWebBrowser2, SID_STopLevelBrowser, ShellWindows, ASSOCF_NONE, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
+                    FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_FORCESHOWHIDDEN, FOS_PICKFOLDERS, SIGDN_FILESYSPATH, SVGIO_FLAG_VIEWORDER,
+                    SVGIO_SELECTION, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+                },
+                WindowsAndMessaging::{FindWindowExW, GetClassNameW},
+            },
+        },
+    };
+
+    fn on_shell_thread<T: Send>(work: impl FnOnce() -> windows::core::Result<T> + Send) -> Result<T, String> {
+        std::thread::scope(|scope| {
+            let thread = scope.spawn(|| {
+                // SAFETY: paired with CoUninitialize below, after everything `work` made is gone.
+                let done = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.ok().and_then(|_| {
+                    let done = work();
+                    unsafe { CoUninitialize() };
+                    done
+                });
+                done.map_err(|e| format!("Windows answered: {}", e.message()))
+            });
+            thread.join().unwrap_or_else(|_| Err("The Windows shell stopped unexpectedly.".into()))
+        })
+    }
+
+    /// SAFETY: call it on a thread with COM started.
+    unsafe fn paths(items: &IShellItemArray) -> windows::core::Result<Vec<String>> {
+        let mut found = Vec::new();
+        for i in 0..items.GetCount()? {
+            let item: IShellItem = items.GetItemAt(i)?;
+            // Things that aren't files, such as This PC, have no path.
+            let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) else { continue };
+            found.push(String::from_utf16_lossy(name.as_wide()));
+            CoTaskMemFree(Some(name.0.cast()));
+        }
+        Ok(found)
+    }
+
+    fn class_of(window: HWND) -> String {
+        let mut class = [0u16; 64];
+        // SAFETY: a window that is gone only gives an empty name.
+        let length = unsafe { GetClassNameW(window, &mut class) }.max(0) as usize;
+        String::from_utf16_lossy(&class[..length])
+    }
+
+    /// What is selected in this File Explorer window, or on the desktop. None if the window is neither.
+    pub fn selected_files(window: isize) -> Result<Option<Vec<String>>, String> {
+        let class = class_of(HWND(window as *mut _));
+        let desktop = matches!(class.as_str(), "Progman" | "WorkerW");
+        if !desktop && !matches!(class.as_str(), "CabinetWClass" | "ExploreWClass") {
+            return Ok(None);
+        }
+        on_shell_thread(move || {
+            let window = HWND(window as *mut _);
+            // SAFETY: plain COM calls on a thread that started COM.
+            unsafe {
+                let list: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+                // In Windows 11 each tab is an entry of its own with the same window. The tab in front is the first child.
+                let tab = FindWindowExW(Some(window), None, windows::core::w!("ShellTabWindowClass"), PCWSTR::null()).ok();
+                let mut browsers: Vec<IServiceProvider> = Vec::new();
+                if desktop {
+                    let (empty, mut handle) = (VARIANT::default(), 0);
+                    browsers.push(list.FindWindowSW(&empty, &empty, SWC_DESKTOP, &mut handle, SWFO_NEEDDISPATCH)?.cast()?);
+                } else {
+                    for i in 0..list.Count()? {
+                        let Ok(found) = list.Item(&VARIANT::from(i)).and_then(|d| d.cast::<IWebBrowser2>()) else { continue };
+                        if found.HWND().is_ok_and(|h| h.0 as isize == window.0 as isize) {
+                            browsers.push(found.cast()?);
+                        }
+                    }
+                }
+                for provider in browsers {
+                    let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
+                    if !desktop && tab.is_some() && browser.GetWindow().ok() != tab {
+                        continue;
+                    }
+                    let view: IFolderView = browser.QueryActiveShellView()?.cast()?;
+                    // Nothing selected is an error here, so it counts as none.
+                    let Ok(items) = view.Items::<IShellItemArray>(SVGIO_SELECTION | SVGIO_FLAG_VIEWORDER) else { return Ok(Some(vec![])) };
+                    return paths(&items).map(Some);
+                }
+                Ok(None)
+            }
+        })
+    }
+
+    /// The program Windows opens this file or link with: its name and path.
+    pub fn default_app(target: &str) -> Option<(String, String)> {
+        let kind = match target.split_once("://") {
+            Some((scheme, _)) => scheme.to_owned(),
+            None if std::path::Path::new(target).is_dir() => "Folder".into(),
+            None => format!(".{}", std::path::Path::new(target).extension()?.to_string_lossy()),
+        };
+        let kind = HSTRING::from(kind);
+        let ask = |what: ASSOCSTR| {
+            let mut buffer = [0u16; 1024];
+            let mut size = buffer.len() as u32;
+            // SAFETY: the buffer and its size in characters match.
+            let found = unsafe { AssocQueryStringW(ASSOCF_NONE, what, &kind, PCWSTR::null(), Some(PWSTR(buffer.as_mut_ptr())), &mut size) };
+            let text = String::from_utf16_lossy(buffer.split(|c| *c == 0).next().unwrap_or(&[]));
+            (found.is_ok() && !text.is_empty()).then_some(text)
+        };
+        let path = ask(ASSOCSTR_EXECUTABLE)?;
+        let stem = || std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned());
+        let name = ask(ASSOCSTR_FRIENDLYAPPNAME).or_else(stem).unwrap_or_default();
+        Some((name, path))
+    }
+
+    /// Windows' own file window. Empty when the person closes it.
+    pub fn pick(folders: bool, several: bool, hidden: bool) -> Result<Vec<String>, String> {
+        on_shell_thread(move || {
+            // SAFETY: plain COM calls on a thread that started COM.
+            unsafe {
+                let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+                let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM;
+                for (on, option) in [(folders, FOS_PICKFOLDERS), (several, FOS_ALLOWMULTISELECT), (hidden, FOS_FORCESHOWHIDDEN)] {
+                    if on {
+                        options |= option;
+                    }
+                }
+                dialog.SetOptions(options)?;
+                // Without an owner: the panel hides when it loses the keyboard, and an owned window would hide with it.
+                match dialog.Show(None) {
+                    Ok(()) => paths(&dialog.GetResults()?),
+                    Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Ok(vec![]),
+                    Err(e) => Err(e),
+                }
+            }
+        })
+    }
+}
+
+#[cfg(not(windows))]
+mod com {
+    const ONLY: &str = "This works on Windows only.";
+
+    pub fn selected_files(_: isize) -> Result<Option<Vec<String>>, String> {
+        Err(ONLY.into())
+    }
+    pub fn default_app(_: &str) -> Option<(String, String)> {
+        None
+    }
+    /// For the preview and the tests: what a person would have picked.
+    pub fn pick(_: bool, _: bool, _: bool) -> Result<Vec<String>, String> {
+        std::env::var("NIWCAST_PICK").map(|p| p.split(';').filter(|p| !p.is_empty()).map(String::from).collect()).map_err(|_| ONLY.into())
+    }
+}
+
+pub use com::*;

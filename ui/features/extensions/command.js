@@ -6,6 +6,8 @@ import { fields } from './fields.js';
 import { markdown } from './markdown.js';
 
 const PAGE = 120;
+/** How close to the end of a list, in pixels, the next page is asked for. */
+const NEAR = 300;
 const text = (v) => (v === null || v === undefined ? '' : typeof v === 'object' ? String(v.value ?? '') : String(v));
 const tip = (v) => (v && typeof v === 'object' ? v.tooltip ?? undefined : undefined);
 
@@ -34,6 +36,7 @@ export class CommandView {
     this.root = root;
     this.ctx = ctx;
     this.search = '';
+    this.page = `${Date.now()}-${Math.random()}`;
     this.pictures = new Map();
     this.root.classList.add('command');
     this.offs = [ctx.on('session', (e) => this.event(e)), ctx.on('changed', () => this.load())];
@@ -43,7 +46,7 @@ export class CommandView {
   unmount() {
     this.closed = true;
     this.offs.forEach((off) => off?.());
-    if (this.state?.session) this.ctx.call('leave', { session: this.state.session }).catch(() => {});
+    if (this.state?.session) this.ctx.call('leave', { session: this.state.session, page: this.page }).catch(() => {});
   }
 
   call(method, args = {}) {
@@ -53,7 +56,7 @@ export class CommandView {
 
   async load() {
     let state;
-    try { state = await this.ctx.call('state'); } catch (error) { return this.report(error); }
+    try { state = await this.ctx.call('state', { page: this.page }); } catch (error) { return this.report(error); }
     if (this.closed) return;
     if (state.phase === 'setup') return this.setup(state);
     if (state.phase !== 'running') return this.message('No extension is running', 'Pick an extension command in the search.');
@@ -64,6 +67,10 @@ export class CommandView {
       this.screen = null;
       this.form = null;
       this.seeded = new Set();
+      this.sent = [];
+      this.shownText = undefined;
+      this.asked_more = null;
+      this.picked = state.picked;
       if (this.search) this.ctx.setQuery('');
       this.search = '';
     }
@@ -126,7 +133,7 @@ export class CommandView {
 
   draw() {
     const screen = this.tree?.children?.find((s) => s.props.active) ?? this.tree?.children?.at(-1);
-    const node = screen?.children?.[0];
+    let node = screen?.children?.[0];
     if (this.state.error) {
       this.message(`${this.state.title} stopped`, this.state.error.split('\n').slice(0, 6).join('\n'), 'error');
     } else if (!node) {
@@ -137,11 +144,15 @@ export class CommandView {
         if (this.screen !== null && this.search) { this.search = ''; this.ctx.setQuery(''); }
         this.screen = screen.id;
         this.selected = null;
+        this.shownText = undefined;
+        this.sent = [];
         this.limit = PAGE;
         this.form = null;
       }
+      if (node.type === 'MenuBarExtra') node = this.asList(node);
       this.node = node;
       const draw = { List: this.list, Grid: this.list, Detail: this.detail, Form: this.drawForm }[node.type];
+      this.words(node);
       if (draw) draw.call(this, node);
       else this.message('This command can\'t be shown', `Niwcast doesn't support ${node.type} yet.`);
     }
@@ -149,17 +160,32 @@ export class CommandView {
     this.drawDialog();
   }
 
+  /** The hint in the search box, the page's title and the search text, where the extension sets them. */
+  words({ props }) {
+    const hint = props.searchBarPlaceholder || 'Search…', title = props.navigationTitle || '';
+    if (hint !== this.hint) this.ctx.placeholder?.(this.hint = hint);
+    if (title !== (this.title ?? '')) this.ctx.status(this.title = title);
+    const wanted = props.searchText;
+    if (wanted === this.shownText) return;
+    this.shownText = wanted;
+    // An echo of what was typed a moment ago must not take back what was typed since.
+    const echo = this.sent.indexOf(wanted);
+    if (echo >= 0) this.sent.splice(0, echo + 1);
+    else if (typeof wanted === 'string' && wanted !== this.search) { this.search = wanted; this.sent = []; this.ctx.setQuery(wanted); }
+  }
+
   bar(node) {
     const accessory = node.props.searchBarAccessory;
     const parts = [];
     if (node.props.isLoading) parts.push(el('div', { class: 'loading' }));
     if (accessory) parts.push(this.dropdown(accessory));
-    return parts;
+    else if (this.filtered) { this.filtered = null; this.ctx.filter(undefined, 'all'); }
+    return parts.filter(Boolean);
   }
 
   /** The view owns the choice: the stored one, the default or the first, reported once. */
   dropdown(node) {
-    const options = [];
+    const options = [], choices = [];
     const add = (list, into) => list.forEach((child) => {
       if (child.type.endsWith('.Section')) {
         const group = el('optgroup', { label: child.props.title ?? '' });
@@ -167,6 +193,7 @@ export class CommandView {
         into.push(group);
       } else {
         options.push(child.props.value ?? '');
+        choices.push([child.props.value ?? '', child.props.title ?? '', 'types']);
         const option = el('option', { value: child.props.value ?? '', textContent: child.props.title ?? '' });
         into instanceof Array ? into.push(option) : into.append(option);
       }
@@ -182,14 +209,36 @@ export class CommandView {
       this.choices.set(mark, first);
       if (props.value === undefined || props.value !== first) this.dispatch(props.onChange, first);
     }
-    const select = el('select', { class: 'choice', title: props.tooltip, onchange: () => {
-      this.choices.set(mark, select.value);
-      if (props.storeValue) { this.accessories[key] = select.value; this.call('accessory', { key, value: select.value }).catch(() => {}); }
-      this.dispatch(props.onChange, select.value);
-      select.blur();
-    } }, rows);
+    const choose = (value) => {
+      this.choices.set(mark, value);
+      if (props.storeValue) { this.accessories[key] = value; this.call('accessory', { key, value }).catch(() => {}); }
+      this.dispatch(props.onChange, value);
+    };
+    // The app's own menu at the top right, on Ctrl+P.
+    if (this.ctx.filter) {
+      const now = props.value ?? this.choices.get(mark) ?? options[0], sign = JSON.stringify([choices, now]);
+      this.choose = choose;
+      if (sign !== this.filtered) { this.filtered = sign; this.ctx.filter(choices.length ? choices : undefined, now, (value) => this.choose(value)); }
+      return null;
+    }
+    const select = el('select', { class: 'choice', title: props.tooltip, onchange: () => { choose(select.value); select.blur(); } }, rows);
     select.value = props.value ?? this.choices.get(mark) ?? '';
     return select;
+  }
+
+  /** A menu bar command as a list, with a switch for its icon by the clock. */
+  asList(node) {
+    const place = this.state.inTray;
+    const inTray = { type: 'Action', id: 'tray', props: { title: place ? 'Hide from the Clock' : 'Show by the Clock', icon: 'app-window-16', local: () => {
+      this.call('setCommand', { name: this.state.extension, command: this.state.command, tray: !place })
+        .then(() => { this.state.inTray = !place; this.ctx.status(place ? 'Its icon is gone.' : 'Its icon is by the clock.'); this.draw(); }).catch(this.report);
+    } } };
+    const item = (n, prefix) => ({ type: 'List.Item', id: n.id, props: { ...n.props, title: prefix + text(n.props.title),
+      actions: { children: [...(n.props.onAction ? [{ type: 'Action', id: n.id, props: { title: 'Run', icon: n.props.icon, onAction: n.props.onAction, shortcut: n.props.shortcut } }] : []), inTray] } } });
+    const flat = (n, prefix) => n.children.flatMap((c) => (c.type === 'MenuBarExtra.Item' ? [item(c, prefix)] : c.type === 'MenuBarExtra.Submenu' ? flat(c, `${prefix}${text(c.props.title)} › `) : c.type === 'MenuBarExtra.Section' ? flat(c, prefix) : []));
+    const { isLoading, title, tooltip } = node.props;
+    return { type: 'List', id: node.id, props: { isLoading, filtering: true, navigationTitle: [title, tooltip].filter(Boolean).join(', '), actions: { children: [inTray] } },
+      children: node.children.map((c) => (c.type === 'MenuBarExtra.Section' ? { type: 'List.Section', id: c.id, props: { title: c.props.title }, children: flat(c, '') } : { type: 'List.Section', id: c.id, props: {}, children: flat({ children: [c] }, '') })) };
   }
 
   /** Sections with the items that match the search. */
@@ -233,7 +282,8 @@ export class CommandView {
     if (index >= this.limit - 20) this.limit = index + PAGE;
 
     const list = el('div', { class: grid ? 'items grid' : 'items', role: 'listbox', onscroll: () => {
-      if (list.scrollTop + list.clientHeight > list.scrollHeight - 300 && this.limit < this.items.length) { this.limit += PAGE; this.scroll = list.scrollTop; this.draw(); }
+      if (list.scrollTop + list.clientHeight > list.scrollHeight - NEAR && this.limit < this.items.length) { this.limit += PAGE; this.scroll = list.scrollTop; this.draw(); }
+      else this.more(list);
     } });
     this.columns = 1;
     let left = this.limit, at = 0;
@@ -279,9 +329,22 @@ export class CommandView {
     this.scroll = undefined;
     if (this.reveal || !before) list.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
     this.reveal = false;
+    if (this.items.length) this.more(list);
     if (this.selected !== this.reported) { this.reported = this.selected; this.dispatch(node.props.onSelectionChange, this.selected === null ? null : String(this.selected)); }
     const empty = !this.items.length && node.children.find((c) => c.type.endsWith('.EmptyView'));
     this.offer(current?.props.actions ?? (empty && empty.props.actions) ?? node.props.actions);
+  }
+
+  /** Asks the extension for its next page near the end of the list, once for each length the list has had. */
+  more(list) {
+    const { pagination, isLoading } = this.node.props;
+    if (!pagination?.hasMore || isLoading || this.limit < this.items.length) return;
+    const close = list.scrollTop + list.clientHeight > list.scrollHeight - NEAR || this.index >= this.items.length - this.columns;
+    const count = this.node.children.reduce((n, c) => n + (c.type.endsWith('.Section') ? c.children.length : 1), 0);
+    const mark = `${this.screen} ${count} ${this.search}`;
+    if (!close || this.asked_more === mark) return;
+    this.asked_more = mark;
+    this.dispatch(pagination.onLoadMore, count);
   }
 
   select(index) {
@@ -358,6 +421,7 @@ export class CommandView {
     const list = node.children.map((child) => ({
       key: child.props.id ?? `#${child.id}`, kind: child.type.replace('Form.', ''), props: child.props,
       options: this.options(child), changed: (v) => this.dispatch(child.props.onHostChange, v),
+      pick: (folders) => this.pick({ folders, several: child.props.allowMultipleSelection !== false, hidden: child.props.showHiddenFiles === true, keep: { field: child.props.id } }),
       left: () => this.dispatch(child.props.onHostBlur), entered: () => this.dispatch(child.props.onHostFocus), link: this.tools.link,
     }));
     if (!this.form || !this.root.contains(this.form.root)) {
@@ -367,7 +431,17 @@ export class CommandView {
     this.form.update(list);
     this.root.querySelectorAll(':scope > .loading, :scope > .choice').forEach((n) => n.remove());
     this.root.prepend(...this.bar(node));
+    if (this.picked) {
+      const { keep, paths } = this.picked, field = list.find((f) => f.key === keep?.field);
+      this.picked = null;
+      if (field) { if (paths.length) field.changed(paths); this.form.focus(field.key); }
+    }
     this.offer(node.props.actions);
+  }
+
+  /** Opens Windows' file window. The panel hides meanwhile, and what was chosen comes back with the next `state`. */
+  pick(options) {
+    this.ctx.call('pick', { view: 'command', session: this.state?.session, ...options }).catch(this.report);
   }
 
   options(node) {
@@ -376,24 +450,50 @@ export class CommandView {
 
   // ── Actions ──
 
+  /** Order and grouping as in Tinycast: sections with their titles, and what deletes something last. */
   offer(panel) {
-    const list = [];
-    const walk = (nodes, prefix) => nodes.forEach((node) => {
-      if (node.type === 'Action') {
-        const p = node.props;
-        const run = () => (p.pickDate ? this.pickDate(p) : this.dispatch(p.onAction));
-        list.push({ id: String(node.id), label: prefix + text(p.title), keys: keysOf(p.shortcut), run, first: p.autoFocus });
-      } else if (node.type === 'ActionPanel.Submenu') {
-        this.opened ??= new Set();
-        // Its items may be made only when it opens; everything is listed at once here.
-        if (node.props.onOpen && !this.opened.has(node.id)) { this.opened.add(node.id); this.dispatch(node.props.onOpen); }
-        walk(node.children, `${prefix}${text(node.props.title)}: `);
-      } else walk(node.children, prefix);
-    });
-    if (panel) walk(panel.children ?? [], '');
-    this.choices_open = list;
+    const flat = [];
+    const walk = (nodes, prefix) => {
+      const list = [];
+      let section = 0;
+      const add = (children, title) => { for (const node of children) {
+        if (node.type === 'ActionPanel.Section') { section++; add(node.children, node.props.title); section++; continue; }
+        const p = node.props, id = String(node.id), icon = p.icon ? () => this.pic(p.icon) : undefined;
+        if (node.type === 'Action') {
+          const action = { id, label: text(p.title), keys: keysOf(p.shortcut), run: () => this.act(p), icon, destructive: p.style === 'destructive', group: section, title };
+          flat.push({ ...action, label: prefix + action.label });
+          list.push(action);
+        } else if (node.type === 'ActionPanel.Submenu') {
+          this.opened ??= new Set();
+          // Its items may be made only when it opens.
+          const open = () => { if (p.onOpen && !this.opened.has(id)) { this.opened.add(id); this.dispatch(p.onOpen); } };
+          if (!this.ctx.menus) open();
+          const children = walk(node.children, `${prefix}${text(p.title)}: `);
+          list.push({ id, label: text(p.title), keys: keysOf(p.shortcut), icon, destructive: false, group: section, title, children, open, run: () => { open(); children[0]?.run(); } });
+        }
+      } };
+      add(nodes, '');
+      // The first one stays first, since Enter runs it.
+      const ordered = [...list.slice(0, 1), ...list.slice(1).filter((a) => !a.destructive), ...list.slice(1).filter((a) => a.destructive)];
+      return ordered.map(({ group, title, ...a }, i) => {
+        const before = ordered[i - 1], starts = !before || before.group !== group;
+        return { ...a, section: starts && title ? title : undefined, divider: i > 0 && (starts || before.destructive !== a.destructive) };
+      });
+    };
+    const list = walk(panel?.children ?? [], '');
+    this.choices_open = flat;
     this.primary = list[0]?.run;
-    if (!this.state.dialog) this.ctx.actions(list.map(({ id, label, keys, run }) => ({ id, label, keys, run })));
+    this.offered = this.ctx.menus ? list : flat.map(({ id, label, keys, run }) => ({ id, label, keys, run }));
+    if (!this.state.dialog) this.ctx.actions(this.offered);
+  }
+
+  act(props) {
+    if (props.local) return props.local();
+    if (props.pickDate) return this.pickDate(props);
+    if (!props.quickLook) return this.dispatch(props.onAction);
+    const path = this.items?.[this.index]?.props.quickLook?.path;
+    if (path) this.call('quickLook', { path }).catch(this.report);
+    else this.ctx.status('There is no file to look at here.', true);
   }
 
   pickDate(props) {
@@ -443,16 +543,20 @@ export class CommandView {
     (dialog.type === 'permission' || dialog.destructive ? no : yes).focus();
   }
 
+  /** The newest three, the newest at the bottom. */
   drawToasts() {
-    this.root.querySelector(':scope > .toast')?.remove();
-    const toast = this.toasts?.at(-1);
-    if (!toast) return;
-    const action = (a) => a && el('button', { textContent: a.title, onclick: () => this.call('toastAction', { token: a.token }).catch(this.report) });
-    this.root.append(el('div', { class: `toast ${String(toast.style).toLowerCase()}` }, el('i'), el('strong', { textContent: toast.title ?? '' }), el('span', { textContent: toast.message ?? '' }),
-      action(toast.primaryAction), action(toast.secondaryAction), el('button', { textContent: '✕', title: 'Hide', onclick: () => this.call('hideToast', { id: toast.id }).catch(() => {}) })));
-    clearTimeout(this.toastTimer);
-    if (toast.style === 'SUCCESS') this.toastTimer = setTimeout(() => !this.closed && this.call('hideToast', { id: toast.id }).catch(() => {}), 4000);
+    this.root.querySelector(':scope > .toasts')?.remove();
+    const toasts = this.toasts ?? [], shown = toasts.slice(-3);
+    this.timers ??= new Map();
+    for (const [id, timer] of this.timers) if (!toasts.some((t) => t.id === id && t.style === 'SUCCESS')) { clearTimeout(timer); this.timers.delete(id); }
+    if (!shown.length) return;
+    const hide = (id) => !this.closed && this.call('hideToast', { id }).catch(() => {});
+    const action = (a) => a && el('button', { onclick: () => this.toastAction(a) }, a.title, keysOf(a.shortcut).map((k) => el('kbd', { textContent: k })));
+    this.root.append(el('div', { class: 'toasts' }, shown.map((toast) => el('div', { class: `toast ${String(toast.style).toLowerCase()}` }, el('i'), el('strong', { textContent: toast.title ?? '' }), el('span', { textContent: toast.message ?? '' }),
+      action(toast.primaryAction), action(toast.secondaryAction), el('button', { textContent: '✕', title: 'Hide', onclick: () => hide(toast.id) })))));
+    for (const { id, style } of toasts) if (style === 'SUCCESS' && !this.timers.has(id)) this.timers.set(id, setTimeout(() => hide(id), 4000));
   }
+  toastAction({ token }) { this.call('toastAction', { token }).catch(this.report); }
 
   // ── What is needed first ──
 
@@ -460,12 +564,16 @@ export class CommandView {
     this.state = null;
     this.tree = null;
     this.ctx.searchVisible(false);
-    const values = { preferences: {}, arguments: {} };
+    const { keep, paths = [] } = state.picked ?? {}, values = keep?.values ?? { preferences: {}, arguments: {} };
+    const nameOf = (p) => (p.scope ? `${p.scope}/${p.name}` : p.name);
+    const chosen = paths[0] && state.preferences.find((p) => `${p.scope}/${p.name}` === keep?.field);
+    if (chosen) values.preferences[nameOf(chosen)] = paths[0];
     const list = [
-      ...state.preferences.map((p) => ({ ...preference(p), changed: (v) => { values.preferences[p.scope ? `${p.scope}/${p.name}` : p.name] = v; } })),
+      ...state.preferences.map((p) => ({ ...preference({ ...p, value: values.preferences[nameOf(p)] ?? p.value }), apps: () => this.ctx.call('apps'),
+        pick: (folders) => this.pick({ folders, session: undefined, keep: { field: `${p.scope}/${p.name}`, values } }), changed: (v) => { values.preferences[nameOf(p)] = v; } })),
       ...state.arguments.map((a) => ({
         key: `argument ${a.name}`, kind: { password: 'PasswordField', dropdown: 'Dropdown' }[a.kind] ?? 'TextField', options: [['', a.placeholder], ...a.options],
-        props: { title: a.placeholder, value: '', placeholder: a.required ? 'Required' : 'Optional' }, changed: (v) => { values.arguments[a.name] = v; },
+        props: { title: a.placeholder, value: values.arguments[a.name] ?? '', placeholder: a.required ? 'Required' : 'Optional' }, changed: (v) => { values.arguments[a.name] = v; },
       })),
     ];
     this.form = fields();
@@ -480,6 +588,8 @@ export class CommandView {
   query(value) {
     if (value === this.search) return;
     this.search = value;
+    this.sent?.push(value);
+    if (this.sent?.length > 50) this.sent.shift();
     if (!this.node || !this.state || this.state.error) return;
     if (this.node.type === 'List' || this.node.type === 'Grid') {
       this.dispatch(this.node.props.onSearchTextChange, value);
@@ -500,7 +610,9 @@ export class CommandView {
     if (!this.node) return false;
     const action = this.choices_open?.find((a) => matches(event, a.keys));
     if (action) { action.run(); return true; }
-    if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'p') { this.root.querySelector('select.choice')?.focus(); return true; }
+    const said = [...(this.toasts ?? [])].reverse().flatMap((t) => [t.primaryAction, t.secondaryAction]).find((a) => a && matches(event, keysOf(a.shortcut)));
+    if (said) { this.toastAction(said); return true; }
+    if (!this.ctx.filter && event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'p') { this.root.querySelector('select.choice')?.focus(); return true; }
     if (event.target?.closest?.('select, .form')) return false;
     if (!this.items?.length) {
       const pane = this.root.querySelector('.markdown'), step = { ArrowDown: 60, ArrowUp: -60, PageDown: 300, PageUp: -300 }[event.key];
@@ -525,8 +637,8 @@ export class CommandView {
 
 /** A preference from a manifest as a form field. */
 export function preference(p) {
-  const kind = { checkbox: 'Checkbox', password: 'PasswordField', dropdown: 'Dropdown' }[p.kind] ?? 'TextField';
-  const hint = { file: 'Full path of a file', directory: 'Full path of a folder', appPicker: 'Full path of a program' }[p.kind] ?? '';
+  const kind = { checkbox: 'Checkbox', password: 'PasswordField', dropdown: 'Dropdown', file: 'File', directory: 'Folder', appPicker: 'App' }[p.kind] ?? 'TextField';
+  const hint = { file: 'Full path of a file', directory: 'Full path of a folder' }[p.kind] ?? '';
   return { key: `${p.scope}/${p.name}`, kind, options: p.options,
     props: { title: p.title || p.name, label: p.label, info: p.description, placeholder: p.set && p.kind === 'password' ? 'Saved. Type to replace it.' : p.placeholder || hint, value: p.value ?? (kind === 'Checkbox' ? false : '') } };
 }

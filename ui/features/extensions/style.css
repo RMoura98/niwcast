@@ -102,7 +102,8 @@
 .f-extensions .message p { max-width: 520px; line-height: 19px; white-space: pre-line; overflow-wrap: anywhere; }
 .f-extensions .message.error p { font: 12px/17px Consolas, monospace; text-align: left; user-select: text; }
 
-.f-extensions .toast { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); min-height: 36px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
+.f-extensions .toasts { position: absolute; inset: auto 16px 10px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.f-extensions .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%; min-height: 36px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
 .f-extensions .toast i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
 .f-extensions .toast.failure i { background: #f87171; }
 .f-extensions .toast.animated i { background: var(--accent); animation: f-extensions-pulse 1s infinite alternate; }
@@ -111,6 +112,10 @@
 .f-extensions .toast span { min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-extensions .toast .long { white-space: pre-wrap; max-height: 120px; overflow-y: auto; user-select: text; }
 .f-extensions .toast button { height: 24px; padding: 0 8px; }
+.f-extensions .toast kbd { margin-left: 5px; }
+.f-extensions .path { display: flex; gap: 8px; }
+.f-extensions .path input { flex: 1; min-width: 0; }
+.f-extensions [hidden] { display: none; }
 .f-extensions .cover { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgb(0 0 0 / .45); }
 .f-extensions .dialog { width: 420px; max-width: 90%; display: grid; gap: 10px; padding: 18px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 16px 40px rgb(0 0 0 / .5); line-height: 19px; }
 .f-extensions .dialog strong { font-size: 15px; font-weight: 600; }

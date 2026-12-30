@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 pub enum Permission {
     Network,
     ClipboardRead,
+    Selection,
     FileAccess,
     Programs,
 }
@@ -17,12 +18,13 @@ pub enum Permission {
 #[allow(non_upper_case_globals)]
 impl Permission {
     pub const Files: Permission = Permission::FileAccess;
-    pub const ALL: [Permission; 4] = [Self::Network, Self::ClipboardRead, Self::FileAccess, Self::Programs];
+    pub const ALL: [Permission; 5] = [Self::Network, Self::ClipboardRead, Self::Selection, Self::FileAccess, Self::Programs];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Network => "network",
             Self::ClipboardRead => "clipboard-read",
+            Self::Selection => "selection",
             Self::FileAccess => "file-access",
             Self::Programs => "programs",
         }
@@ -34,6 +36,7 @@ impl Permission {
         match self {
             Self::Network => "Connects to the network",
             Self::ClipboardRead => "Reads the clipboard",
+            Self::Selection => "Reads selected text and files",
             Self::FileAccess => "Reads and changes your files",
             Self::Programs => "Runs programs and opens apps",
         }
@@ -43,6 +46,7 @@ impl Permission {
         match self {
             Self::Network => format!("Let {extension} connect to the network?"),
             Self::ClipboardRead => format!("Let {extension} read the clipboard?"),
+            Self::Selection => format!("Let {extension} read what you select?"),
             Self::FileAccess => format!("Let {extension} read and change your files?"),
             Self::Programs => format!("Let {extension} run programs?"),
         }
@@ -51,6 +55,7 @@ impl Permission {
         match self {
             Self::Network => "It can send and receive anything it can read.",
             Self::ClipboardRead => "It can see what you copied, including passwords.",
+            Self::Selection => "It can see the text you selected in the app you came from, and which files you selected in Explorer.",
             Self::FileAccess => "Not only the file it asks for now: every file you can open.",
             Self::Programs => "A program it starts can do anything you can do on this PC, also what you did not allow here.",
         }

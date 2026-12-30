@@ -69,11 +69,33 @@ function control(field) {
         if (at >= 0) node.querySelectorAll('input')[at]?.focus();
       } };
     }
+    // A path that can be typed, or chosen in Windows' own window.
+    case 'File':
+    case 'Folder': {
+      const { node, set } = input('text'), folder = field.kind === 'Folder';
+      return { node: el('div', { class: 'path' }, node, el('button', { type: 'button', textContent: folder ? 'Choose Folder…' : 'Choose File…', onclick: () => now().pick?.(folder) })), focus: node, set };
+    }
+    case 'App': {
+      const node = el('select', { ...common, onchange: () => changed(node.value) });
+      let wanted = '', apps = [];
+      const fill = () => {
+        const known = apps.some((a) => a.path === wanted) || !wanted ? apps : [{ name: wanted.split(/[\\/]/).pop(), path: wanted }, ...apps];
+        node.replaceChildren(el('option', { value: '', textContent: 'Choose App…' }), ...known.map((a) => el('option', { value: a.path, textContent: a.name })));
+        node.value = wanted;
+      };
+      queueMicrotask(async () => { try { apps = await now().apps(); } catch { apps = []; } fill(); });
+      return { node, set: (p) => { wanted = p.value ?? ''; fill(); } };
+    }
     case 'FilePicker': {
-      const node = el('input', { type: 'text', ...common, spellcheck: false, onchange: () => changed(node.value.split(';').map((s) => s.trim().replace(/^"|"$/g, '')).filter(Boolean)) });
-      return { node, set: (p) => {
+      // What is being typed stays, but a chosen file replaces it.
+      let typing = false;
+      const node = el('input', { type: 'text', ...common, spellcheck: false, oninput: () => { typing = true; }, onchange: () => { typing = false; changed(node.value.split(';').map((s) => s.trim().replace(/^"|"$/g, '')).filter(Boolean)); } });
+      const files = el('button', { type: 'button', textContent: 'Choose File…', onclick: () => now().pick?.(false) }), folders = el('button', { type: 'button', textContent: 'Choose Folder…', onclick: () => now().pick?.(true) });
+      return { node: el('div', { class: 'path' }, node, files, folders), focus: node, set: (p) => {
+        files.hidden = p.canChooseFiles === false;
+        folders.hidden = p.canChooseDirectories !== true;
         node.placeholder = p.allowMultipleSelection === false ? 'Full path' : 'Full paths, separated by ;';
-        if (document.activeElement !== node) node.value = (p.value ?? []).join('; ');
+        if (!typing) node.value = (p.value ?? []).join('; ');
       } };
     }
     default: return input('text');
@@ -85,7 +107,7 @@ export function fields() {
   let known = new Map();
   return {
     root,
-    focus: () => root.querySelector('input, select, textarea')?.focus(),
+    focus: (key) => ((key !== undefined && [...known.values()].find((r) => r.current?.key === key)?.wants) || root.querySelector('input, select, textarea'))?.focus(),
     update(list) {
       const next = new Map(), rows = [];
       for (const field of list) {

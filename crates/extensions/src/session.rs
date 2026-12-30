@@ -5,11 +5,13 @@
 use crate::{
     app::{App, Launch},
     engine::{Engine, EngineHost, Settle},
+    manifest::Mode,
     net,
     node::{plain, Folders, Gate, Node, NodeError},
     permissions::{Choice, Permission},
     win,
 };
+use niwcast_notes_snippets::text::TextBridge;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
@@ -18,7 +20,7 @@ use std::{
         mpsc::{channel, RecvTimeoutError, Sender},
         Arc, Mutex, OnceLock, Weak,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Calls at work at the same time. More than this fails, or an extension could use up every thread.
@@ -41,6 +43,17 @@ pub struct Session {
     asking: Mutex<()>,
     dialog: Mutex<Option<(Value, Sender<bool>)>>,
     pub view: Mutex<View>,
+    /// Someone chose something in its menu by the clock, so it acts for a person and not for a timer.
+    clicked: AtomicBool,
+    /// Above zero while another window is expected to have the keyboard: a browser, a file window, or the app whose
+    /// text is read. The page closing then doesn't end the command.
+    away: AtomicUsize,
+    /// The page closed meanwhile.
+    left: AtomicBool,
+    /// The page that shows this command now. An earlier one may still be saying goodbye.
+    page: Mutex<Option<String>>,
+    /// The `state` the browser has to come back with, and who waits for it.
+    sign_in: Mutex<Option<(String, Sender<String>)>>,
     next: AtomicU64,
 }
 
@@ -52,6 +65,28 @@ pub struct View {
     pub toasts: Vec<Value>,
     pub error: Option<String>,
     pub ended: bool,
+}
+
+/// How a question ended.
+enum Answer {
+    Person(bool),
+    Found(String),
+    Late,
+}
+
+/// One value from an address, decoded. None if it isn't there exactly once.
+fn query(url: &str, name: &str) -> Option<String> {
+    let query = url.split('#').next()?.split_once('?')?.1;
+    let mut found = query.split('&').filter_map(|p| p.split_once('=')).filter(|(k, _)| *k == name);
+    let value = found.next().filter(|_| found.next().is_none())?.1;
+    let bytes = value.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
+    while i < bytes.len() {
+        let coded = (bytes[i] == b'%').then(|| value.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(coded.unwrap_or(if bytes[i] == b'+' { b' ' } else { bytes[i] }));
+        i += if coded.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Passes permission questions on to the session without keeping it alive.
@@ -69,6 +104,7 @@ fn refused(permission: Permission) -> NodeError {
     let what = match permission {
         Permission::Network => "connect to the network",
         Permission::ClipboardRead => "read the clipboard",
+        Permission::Selection => "read what you selected",
         Permission::FileAccess => "use files outside its own folder",
         Permission::Programs => "run programs",
     };
@@ -93,12 +129,35 @@ impl Session {
             asking: Mutex::new(()),
             dialog: Mutex::new(None),
             view: Mutex::new(View { depth: 1, ..View::default() }),
+            clicked: AtomicBool::new(false),
+            away: AtomicUsize::new(0),
+            left: AtomicBool::new(false),
+            page: Mutex::new(None),
+            sign_in: Mutex::new(None),
             next: AtomicU64::new(1),
         })
     }
 
     fn name(&self) -> &str {
         &self.launch.extension.manifest.name
+    }
+
+    /// Whether this runs by itself, without a person having asked for it.
+    fn quiet(&self) -> bool {
+        self.launch.background && !self.clicked.load(Ordering::Relaxed)
+    }
+
+    /// Its icon by the clock, not a page.
+    fn is_bar(&self) -> bool {
+        self.launch.background && self.launch.command.mode == Mode::MenuBar
+    }
+
+    /// Runs what was chosen in its menu by the clock.
+    pub fn click(&self, handler: &str) {
+        self.clicked.store(true, Ordering::Relaxed);
+        if let Some(engine) = self.engine.get() {
+            engine.dispatch(handler, &json!([{ "type": "left-click" }]));
+        }
     }
 
     fn emit(&self, kind: &str, more: Value) {
@@ -129,10 +188,16 @@ impl Session {
     // ── Asking ──
 
     /// Shows a question and waits for the answer. No when the view closes or the command ends.
-    fn ask(&self, mut question: Value) -> bool {
+    fn ask(&self, question: Value) -> bool {
+        matches!(self.ask_until(question, Duration::MAX, || None), Answer::Person(true))
+    }
+
+    /// The same, but `other` may answer first, and it ends after `patience`.
+    fn ask_until(&self, mut question: Value, patience: Duration, other: impl Fn() -> Option<String>) -> Answer {
         if self.launch.background {
-            return false;
+            return Answer::Person(false);
         }
+        let started = Instant::now();
         let (tx, rx) = channel();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         question["id"] = json!(id);
@@ -140,9 +205,15 @@ impl Session {
         self.emit("dialog", question);
         let answer = loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(answer) => break answer,
+                Ok(answer) => break Answer::Person(answer),
                 Err(RecvTimeoutError::Timeout) if !self.cancel.load(Ordering::Relaxed) => {}
-                Err(_) => break false,
+                Err(_) => break Answer::Person(false),
+            }
+            if let Some(found) = other() {
+                break Answer::Found(found);
+            }
+            if started.elapsed() > patience {
+                break Answer::Late;
             }
         };
         *self.dialog.lock().unwrap() = None;
@@ -168,6 +239,106 @@ impl Session {
         }
     }
 
+    // ── While another window has the keyboard ──
+
+    pub fn attach(&self, page: &str) {
+        *self.page.lock().unwrap() = Some(page.into());
+        self.left.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether this page closing ends the command.
+    pub fn may_leave(&self, page: Option<&str>) -> bool {
+        if page.is_some() && self.page.lock().unwrap().as_deref() != page {
+            return false;
+        }
+        let away = self.away.load(Ordering::Relaxed) > 0;
+        if away {
+            self.left.store(true, Ordering::Relaxed);
+        }
+        !away
+    }
+
+    /// Does `work` without the command ending when the panel hides, and opens the panel again if `back`.
+    pub fn away<T>(&self, back: bool, work: impl FnOnce() -> T) -> T {
+        self.away.fetch_add(1, Ordering::Relaxed);
+        let done = work();
+        if let Some(me) = self.me.upgrade() {
+            std::thread::spawn(move || {
+                // The panel hears a moment later that it lost the keyboard.
+                std::thread::sleep(Duration::from_millis(300));
+                let going = |s: &Session| !s.cancel.load(Ordering::Relaxed);
+                if back && me.left.load(Ordering::Relaxed) && going(&me) {
+                    me.app.host.show_view("command");
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                if me.away.fetch_sub(1, Ordering::Relaxed) == 1 && me.left.load(Ordering::Relaxed) {
+                    me.leave();
+                }
+            });
+        }
+        done
+    }
+
+    // ── Signing in ──
+
+    pub fn signing_in(&self) -> bool {
+        self.sign_in.lock().unwrap().is_some()
+    }
+
+    /// Takes the address the browser came back with, if it answers this command's own sign-in. It is never logged.
+    pub fn signed_in(&self, url: &str) -> bool {
+        let mut waiting = self.sign_in.lock().unwrap();
+        let answers = waiting.as_ref().is_some_and(|(state, _)| query(url, "state").as_deref() == Some(state));
+        answers && waiting.take().is_some_and(|(_, tx)| tx.send(url.into()).is_ok())
+    }
+
+    /// Asks, opens the browser and waits for its answer. The dialog follows Raycast's sign-in screen.
+    fn authorize(&self, args: &[Value]) -> Result<Value, String> {
+        const PATIENCE: Duration = Duration::from_secs(300);
+        let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("");
+        let (url, scheme, provider) = (text(0), text(1), text(2));
+        if self.launch.background {
+            return Err("A background refresh can't sign in. Open the command once to sign in.".into());
+        }
+        if scheme != "niwcast" {
+            return Err(format!("{provider} sends its answer straight to Raycast, so this extension can't sign in from Niwcast."));
+        }
+        if !url.starts_with("https://") {
+            return Err("The extension's sign-in address isn't a secure web page.".into());
+        }
+        let state = query(url, "state").filter(|s| s.len() >= 16).ok_or("The extension's sign-in address has no state, so the answer couldn't be checked.")?;
+        let cancelled = || Err(format!("Signing in with {provider} was cancelled."));
+        let _one = self.asking.lock().unwrap();
+        let title = &self.launch.extension.manifest.title;
+        let about = Some(text(3)).filter(|t| !t.is_empty()).map_or_else(|| format!("{title} wants to use your {provider} account."), String::from);
+        let start = json!({
+            "type": "sign-in", "title": format!("Sign in with {provider}"), "message": format!("{about}\nYour browser opens, and Niwcast comes back when you are done."),
+            "detail": url.split(['?', '#']).next(), "primary": "Open Browser", "dismiss": "Cancel",
+        });
+        if !self.ask(start) {
+            return cancelled();
+        }
+        let (tx, rx) = channel();
+        *self.sign_in.lock().unwrap() = Some((state, tx));
+        let answer = self.away(true, || loop {
+            if let Err(e) = self.app.host.open_url(url) {
+                return Err(e);
+            }
+            let wait = json!({
+                "type": "sign-in", "title": format!("Waiting for {provider}"), "message": "Finish signing in in your browser.",
+                "primary": "Open Again", "dismiss": "Cancel",
+            });
+            match self.ask_until(wait, PATIENCE, || rx.try_recv().ok()) {
+                Answer::Found(url) => return Ok(json!(url)),
+                Answer::Person(true) => {}
+                Answer::Person(false) => return cancelled(),
+                Answer::Late => return Err(format!("Signing in with {provider} took too long. Try again.")),
+            }
+        });
+        *self.sign_in.lock().unwrap() = None;
+        answer
+    }
+
     pub fn cancel_requested(&self) -> bool {
         self.stopped.load(Ordering::Relaxed)
     }
@@ -191,6 +362,9 @@ impl Session {
             return answer;
         }
         if self.launch.background {
+            if !self.quiet() {
+                self.app.host.toast(&format!("{} needs your permission. Open {} in Niwcast once to give it.", self.launch.extension.manifest.title, self.launch.command.title));
+            }
             return Err(refused(permission));
         }
         let _one = self.asking.lock().unwrap();
@@ -224,7 +398,7 @@ impl Session {
     fn at_once(&self, api: &str, method: &str, args: &[Value]) -> Option<Result<Value, String>> {
         let (app, name) = (&self.app, self.name());
         let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("");
-        let quiet = self.launch.background;
+        let quiet = self.quiet();
         let done = |r: Result<(), String>| Some(r.map(|_| Value::Null));
         match (api, method) {
             ("storage", "get") => Some(Ok(app.storage.get(name, "localStorage", text(0)).unwrap_or(Value::Null))),
@@ -443,11 +617,7 @@ impl Session {
                 win::recycle(&paths).map(|_| Value::Null)
             }
             ("system", "applications") => {
-                let apps = niwcast_windows::installed_apps().into_iter().filter_map(|a| {
-                    let path = a.path?;
-                    Some(json!({ "name": a.name, "localizedName": a.name, "path": path, "windowsAppId": a.id }))
-                });
-                Ok(Value::Array(apps.collect()))
+                Ok(crate::app::apps())
             }
             ("system", "frontmostApplication") => {
                 let path = win::program_of(app.host.target_window()).ok_or("There is no other application in front.")?;
@@ -455,12 +625,53 @@ impl Session {
                 Ok(json!({ "name": name, "localizedName": name, "path": path }))
             }
             ("system", "launchCommand") => self.launch_command(args.first().unwrap_or(&Value::Null)).map(|_| Value::Null),
-            ("system", "selectedText") => Err("Reading the selected text is not supported in Niwcast yet.".into()),
-            ("system", "selectedFinderItems") => Err("Reading the files selected in Explorer is not supported in Niwcast yet.".into()),
-            ("system", "defaultApplication") => Err("Finding the default application is not supported in Niwcast yet.".into()),
-            ("oauth", _) => Err("Signing in through the browser is not supported in Niwcast yet.".into()),
+            ("system", "selectedText") => {
+                self.allowed(Permission::Selection, "")?;
+                let bridge = TextBridge::new();
+                let target = bridge.target_from(app.host.target_window()).ok_or("Select text in another app first.")?;
+                // Reading may bring the other app to the front for a moment, which hides the panel.
+                let found = self.away(self.launch.command.mode == Mode::View, || bridge.read_selection(&target, true));
+                found.map_err(String::from)?.map(Value::String).ok_or_else(|| "No text is selected in the app in front.".into())
+            }
+            ("system", "selectedFinderItems") => {
+                self.allowed(Permission::Selection, "")?;
+                let files = win::selected_files(app.host.target_window())?.ok_or("Explorer isn't the app in front.")?;
+                Ok(files.into_iter().map(|path| json!({ "path": path })).collect())
+            }
+            ("system", "defaultApplication") => {
+                let (name, path) = win::default_app(text(0)).ok_or("No application opens this kind of file.")?;
+                Ok(json!({ "name": name, "localizedName": name, "path": path }))
+            }
+            ("system", "createSnippet") => {
+                let given = args.first().unwrap_or(&Value::Null);
+                let words = given["text"].as_str().filter(|t| !t.is_empty()).ok_or("The snippet has no text.")?;
+                let line = || words.trim().lines().next().unwrap_or("").chars().take(40).collect::<String>();
+                let name = given["name"].as_str().filter(|n| !n.is_empty()).map_or_else(line, String::from);
+                self.create("snippet", &name, words)?;
+                app.host.ask("notes-snippets", "snippets.save", json!({ "snippet": { "name": name, "text": words, "keyword": given["keyword"].as_str() } }))
+            }
+            ("system", "createQuicklink") => {
+                let given = args.first().unwrap_or(&Value::Null);
+                let link = given["link"].as_str().filter(|t| !t.is_empty()).ok_or("The quicklink has no link.")?;
+                let name = given["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(link);
+                self.create("quicklink", name, link)?;
+                // Raycast writes {Query}, Niwcast {query}.
+                let link = link.replace("{Query}", "{query}");
+                app.host.ask("quicklinks", "save", json!({ "name": name, "link": link, "showsInRootSearch": true, "pinned": false }))
+            }
+            ("oauth", "authorize") => self.authorize(args),
             _ => Err(format!("{api}.{method} is not supported in Niwcast.")),
         }
+    }
+
+    /// Snippets and quicklinks are the person's own lists, so they see first what is added.
+    fn create(&self, what: &str, name: &str, content: &str) -> Result<(), String> {
+        let _one = self.asking.lock().unwrap();
+        let yes = self.ask(json!({
+            "type": "alert", "title": format!("Create the {what} “{name}”?"), "message": "",
+            "detail": content.chars().take(600).collect::<String>(), "primary": "Create", "dismiss": "Cancel",
+        }));
+        if yes { Ok(()) } else { Err(format!("The {what} was not created.")) }
     }
 
     fn open(&self, target: &str, application: Option<&str>) -> Result<(), String> {
@@ -484,7 +695,7 @@ impl Session {
         let web = lower.starts_with("https://") || lower.starts_with("http://");
         if web && application.is_none_or(str::is_empty) {
             // An address can carry anything the extension read, so a timer may not open one.
-            return if self.launch.background { Err("A background refresh can't open a page.".into()) } else { self.app.host.open_url(target.trim()) };
+            return if self.quiet() { Err("A background refresh can't open a page.".into()) } else { self.app.host.open_url(target.trim()) };
         }
         let application = application.filter(|a| !a.is_empty());
         self.allowed(Permission::Programs, &application.map_or(target.to_owned(), |a| format!("{a} {target}")))?;
@@ -503,10 +714,10 @@ impl Session {
             }
             return self.app.start_background(launch);
         }
-        if self.launch.background {
+        if self.quiet() {
             return Err("A background refresh can't open a command.".into());
         }
-        if extension != own {
+        if extension != own && !self.launch.background {
             let _one = self.asking.lock().unwrap();
             let (from, to) = (&self.launch.extension.manifest.title, &launch.extension.manifest.title);
             if !self.ask(json!({
@@ -519,6 +730,12 @@ impl Session {
         self.app.open(launch)?;
         self.app.host.show_view("command");
         Ok(())
+    }
+
+    /// Shows a file of the selected item in Niwcast's Quick Look, or closes that again.
+    pub fn quick_look(&self, path: &str) -> Result<Value, String> {
+        let path = plain(&self.readable(path)?).to_string_lossy().into_owned();
+        self.app.host.ask("files-system", "quickLookCopied", json!({ "path": path, "toggle": true }))
     }
 
     /// An image the extension names, as a `data:` address. The page itself can't load anything.
@@ -537,6 +754,9 @@ impl EngineHost for Session {
 
     fn render(&self, tree: String) {
         self.view.lock().unwrap().tree = tree;
+        if self.is_bar() {
+            self.app.bar_drawn(self);
+        }
         // The page fetches the tree when it is ready for it, so quick changes don't pile up.
         self.emit("render", Value::Null);
     }
