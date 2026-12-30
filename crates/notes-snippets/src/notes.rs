@@ -3,7 +3,7 @@
 //! Tinycast/Features/Notes/Model/{NoteTitle,NoteSearch}.swift
 use crate::{files, fold};
 use serde::{Deserialize, Serialize};
-use std::{io::Read, path::PathBuf};
+use std::{collections::BTreeMap, io::Read, path::PathBuf};
 
 pub const UNTITLED: &str = "Untitled";
 
@@ -208,11 +208,23 @@ impl Notes {
         Ok(name)
     }
 
-    /// A note as it is on another PC or in a backup.
+    /// A note as it is on another PC. The same file name is the same note there.
     pub fn put(&self, id: &str, text: &str) -> Result<(), String> {
         valid_title(stem(id))?;
         let path = files::inside(&self.folder, id)?;
         if path.exists() && self.read(id)? == text { Ok(()) } else { self.save(id, text) }
+    }
+
+    /// A note from a backup. A different note with that name stays, and this one gets a number.
+    pub fn restore(&self, id: &str, text: &str) -> Result<(), String> {
+        let title = valid_title(stem(id))?;
+        let here: BTreeMap<String, String> = files::list(&self.folder)?.into_iter().map(|f| (fold(&f.name), f.name)).collect();
+        let mut same_title = (1..).map_while(|n| here.get(&fold(&numbered(&title, n))));
+        // Restoring the same backup again adds nothing.
+        if same_title.any(|name| self.read(name).is_ok_and(|t| t == text)) {
+            return Ok(());
+        }
+        files::create(&self.folder, |n| numbered(&title, n), text).map(drop)
     }
 
     /// Goes to the Recycle Bin.
