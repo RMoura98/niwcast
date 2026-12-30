@@ -1,5 +1,6 @@
 // The widget strip: used above the results and as the preview in Manage Widgets.
 // Card layouts follow Tinycast (AGPL-3.0): Tinycast/Features/Widgets/UI
+import { OTHERS } from './others.js';
 
 export const h = (tag, cls, ...children) => {
   const node = document.createElement(tag);
@@ -32,6 +33,8 @@ const SHAPES = {
   chip: 'M5 5h8v8H5zM7 2.500V5M11 2.500V5M7 13v2.500M11 13v2.500M2.5 7H5M2.5 11H5M13 7h2.500M13 11h2.5',
   memory: 'M2.5 5.500h13v6h-13zM5.5 8v1.500M9 8v1.500M12.5 8v1.500M5 11.500v2M9 11.500v2M13 11.500v2',
   net: 'M6 3v11M3 11l3 3 3-3M12.5 15V4M9.5 7l3-3 3 3',
+  gauge: 'M3.5 13.500a7 7 0 1 1 11 0M9 10.500l3-4M9 10.500v.01', chat: 'M3 4h12v8.500H8L5 15.500v-3H3z', note: 'M4 2.500h10v13H4zM6.5 6h5M6.5 9h5M6.5 12h3',
+  typing: 'M3 4h12v8.500H8L5 15.500v-3H3zM6 8.250v.01M9 8.250v.01M12 8.250v.01',
   calendar: 'M3 4.500h12v11H3zM3 8h12M6.5 2.500v3M11.5 2.500v3', pin: 'M9 16s5-4.5 5-8.500a5 5 0 0 0-10 0C4 11.5 9 16 9 16zM9 7.500v.01',
 };
 export const draw = (name, cls = '') => svg('svg', { viewBox: '0 0 18 18', class: `cw-icon ${cls}`, 'aria-hidden': 'true' }, svg('path', { d: SHAPES[name] }));
@@ -41,6 +44,9 @@ export const KINDS = {
   flightTracker: { title: 'Flight Tracker', icon: 'plane', about: 'Track a flight’s status, gate and arrival time.' },
   agenda: { title: 'Agenda', icon: 'calendar', about: 'See upcoming meetings and open their details.' },
   worldClocks: { title: 'World Clocks', icon: 'globe', about: 'Compare cities and copy the local time.' },
+  notes: { title: 'Notes', icon: 'note', about: 'Open recently edited notes.' },
+  aiUsage: { title: 'AI Usage', icon: 'gauge', about: 'Check plan limits and reset times.' },
+  chatSessions: { title: 'AI Chat Sessions', icon: 'chat', about: 'Resume a conversation or see who’s replying.' },
   nowPlaying: { title: 'Now Playing', icon: 'music', about: 'See and control what’s playing on your PC.' },
   network: { title: 'Network', icon: 'net', about: 'Track download and upload speeds.' },
   memory: { title: 'Memory Usage', icon: 'memory', about: 'See how much physical memory is in use.' },
@@ -73,7 +79,7 @@ export const same = (a, b) => a && b && a.title === b.title && a.artist === b.ar
 
 export class Strip {
   constructor(root, ctx, { interactive = true } = {}) {
-    Object.assign(this, { root, ctx, interactive, selected: -1, pages: {}, history: [], timers: new Map(), home: null, stopped: false });
+    Object.assign(this, { root, ctx, interactive, selected: -1, pages: {}, others: {}, history: [], timers: new Map(), home: null, stopped: false });
     this.row = h('div', 'cw-strip');
     this.row.setAttribute('role', 'listbox');
     this.row.setAttribute('aria-label', 'Widgets');
@@ -115,6 +121,7 @@ export class Strip {
     run('weather', has('weather') && home.city, () => this.loadWeather());
     run('flight', has('flightTracker'), () => this.loadFlight());
     run('media', has('nowPlaying'), () => this.loadMedia());
+    for (const id of Object.keys(OTHERS)) run(id, has(id), () => this.loadOther(id));
     const graphs = Object.keys(GRAPHS).filter(has);
     if (graphs.join() !== this.graphs) { this.endLoop('metrics'); this.graphs = graphs.join(); }
     run('metrics', graphs.length > 0, () => this.sample(graphs));
@@ -144,6 +151,14 @@ export class Strip {
     }
     return 3000;
   }
+  /** A card with another area's things. Returns when to ask again. */
+  async loadOther(id) {
+    try { this.others[id] = await this.ctx.call('other', { card: id }); } catch (e) { this.others[id] = { error: String(e) }; }
+    this.redraw(id);
+    return OTHERS[id].again(this.others[id]);
+  }
+  /** Asks now instead of waiting for the next turn. */
+  refreshOther(id) { this.endLoop(id); this.loop(id, () => this.loadOther(id)); }
   async sample(graphs) {
     const point = await this.ctx.call('metrics', Object.fromEntries(graphs.map((g) => [g, true])));
     point.at = performance.now();
@@ -153,13 +168,15 @@ export class Strip {
   }
 
   // Pages: what fits on a card, by its width in twelfths.
-  capacity({ id, span }) {
-    const columns = Math.max(1, Math.floor(span / 3));
+  capacity(card) {
+    const { id, span } = card, columns = Math.max(1, Math.floor(span / 3));
+    if (OTHERS[id]) return OTHERS[id].capacity(this, card, columns);
     if (id === 'weather') return span <= 4 ? 1 : Math.min(9, span - 2);
     if (id === 'agenda') return span === 3 ? 1 : columns * 2;
     return id === 'worldClocks' ? columns * 3 : 1;
   }
   items(card) {
+    if (OTHERS[card.id]) return OTHERS[card.id].items(this);
     return { weather: this.weather?.hours, agenda: this.home.agenda, worldClocks: this.home.clocks }[card.id] ?? [];
   }
   pageCount(card) { return Math.min(4, Math.max(1, Math.ceil(this.items(card).length / this.capacity(card)))); }
@@ -209,6 +226,7 @@ export class Strip {
     return h('div', 'cw-note', draw(KINDS[card.id].icon, 'corner'), h('b', '', title), h('span', '', detail));
   }
   content(card) {
+    if (OTHERS[card.id]) return OTHERS[card.id].draw(this, card);
     const draws = { weather: 'drawWeather', flightTracker: 'drawFlight', agenda: 'drawAgenda', worldClocks: 'drawClocks', nowPlaying: 'drawMedia' };
     return this[draws[card.id] ?? 'drawGraph'](card);
   }
@@ -367,6 +385,7 @@ export class Strip {
   /** The first is what Enter does. */
   choices(card) {
     const { ctx } = this, go = (view) => () => ctx.open(view);
+    if (OTHERS[card.id]) return OTHERS[card.id].choices(this, card);
     switch (card.id) {
       case 'weather':
         if (!this.home.city) return [['Choose City', go('weather-city')]];

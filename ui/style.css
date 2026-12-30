@@ -73,7 +73,8 @@ body:not(.pointing) #body .row:not([aria-selected=true]):hover { background: non
 /* Colours and tiles from Tinycast (AGPL-3.0): Tinycast/DesignSystem/IconTileFace.generated.swift */
 .tile { --top: #a9a9af; --low: #77777d; }
 .blue { --top: #4aa3ff; --low: #0b6bf5; } .indigo { --top: #8583ff; --low: #5451e0; } .orange { --top: #ffad42; --low: #ff8600; }
-.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; } .green { --top: #4cd471; --low: #1fa84a; }
+.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; } .green { --top: #5fdd70; --low: #2dbb49; }
+.cyan { --top: #5cc8f7; --low: #1b9be0; } .pink { --top: #ff6b87; --low: #f52e57; }
 .icon.tile svg { color: color-mix(in srgb, var(--top) 60%, var(--low)); stroke-width: 1.9; background: linear-gradient(#202020, #0e0e0e); box-shadow: 0 0 0 .5px rgb(255 255 255 / .18); }
 [data-theme=light] .graphite { --top: #55555b; --low: #1f1f22; }
 [data-theme=light] .icon.tile svg { color: #fbfbfe; background: linear-gradient(var(--top), var(--low)); box-shadow: none; }
@@ -105,7 +106,8 @@ body:not(.pointing) #body .row:not([aria-selected=true]):hover { background: non
 .meeting .title { display: block; font-size: 18px; line-height: 24px; font-weight: 600; }
 .meeting small { display: flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 400; color: var(--dim); }
 .meeting small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meeting small i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--sample); }
+.bar { flex: none; width: 3px; height: 16px; border-radius: 2px; }
+.meeting .bar { width: 8px; height: 8px; border-radius: 50%; }
 .meeting .pill { flex: none; padding: 2px 8px; border-radius: 6px; background: rgb(var(--ink) / .09); }
 
 /* minmax(0) keeps a wide glyph from stretching its column past the window. */

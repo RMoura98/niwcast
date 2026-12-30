@@ -31,7 +31,7 @@ const SAMPLE = `export default { list: {
     if (!window.cards) return false;
     const card = document.createElement('div');
     card.id = 'card'; card.textContent = 'Card'; card.style.height = '60px';
-    card.onclick = () => { ctx.take(); };
+    card.onclick = () => { ctx.focus(); };
     ctx.actions([{ id: 'card', label: 'Open Card', keys: [], run: () => window.done.push(['card']) }]);
     root.append(card);
   }, key() { return false; } } };`;
@@ -278,7 +278,7 @@ await page.evaluate(() => {
   window.cards = true;
   window.info.asksAi = true;
   window.info.problems = ['Alt+Space is held by another program, probably another launcher. Alt+Shift+Space opens Niwcast for now, until the other one lets go of it.'];
-  window.data.root = [{ ...window.data.root[2], id: 'f:calendar-widgets/meeting:1', title: 'Weekly planning', subtitle: '14:00 – 14:30 · Google Meet', accessory: 'in 4 min', section: 'Next Meeting', symbol: 'camera', badges: ['color:#4285f4'] },
+  window.data.root = [{ ...window.data.root[2], id: 'f:calendar-widgets/meeting-card:1', title: 'Weekly planning', subtitle: '14:00 – 14:30 · Google Meet', accessory: 'in 4 min', section: 'Next Meeting', symbol: 'camera', color: '#4285f4' },
     ...window.data.root.slice(2).map((r, i) => ({ ...r, section: i < 3 ? 'Favorites' : 'Suggestions' }))];
   window.fire('look-changed');
 });
