@@ -18,6 +18,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
 ureq = "3"
 niwcast-calendar-widgets = { path = "../crates/calendar-widgets" }
+niwcast-ai = { path = "../crates/ai" }
 niwcast-core = { path = "../crates/core" }
 niwcast-feature = { path = "../crates/feature" }
 niwcast-files-system = { path = "../crates/files-system" }

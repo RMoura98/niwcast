@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Panel preview</title>
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="style.css">
+<div id="panel"><header><input id="query" autofocus></header><div id="body"><div id="list" class="custom"></div></div><footer><span id="status"></span><button id="first"></button></footer></div>
+<script src="../../icons.js"></script>
+<script src="../../bridge.js"></script>
+<script type="module">
+  import views from './view.js';
+  const query = document.getElementById('query'), list = document.getElementById('list'), first = document.getElementById('first');
+  const base = niwcast.feature('ai');
+  let view, actions = [], stops = [];
+  const ctx = {
+    ...base, on: (e, f) => { const s = base.on(e, f); stops.push(s); return s; }, setQuery: (t) => { query.value = t; view.query?.(t, ctx); },
+    status: (t, bad) => { const s = document.getElementById('status'); s.textContent = t; s.className = bad ? 'error' : ''; },
+    actions: (a) => { actions = a; first.textContent = a[0]?.label ?? ''; window.actions = a; }, searchVisible: (on) => { query.style.visibility = on ? '' : 'hidden'; },
+    open: (name) => {
+      view?.unmount?.(); stops.forEach((s) => s()); stops = [];
+      const root = Object.assign(document.createElement('div'), { className: 'f-ai' });
+      list.replaceChildren(root); query.value = ''; query.style.visibility = ''; query.focus();
+      view = views[name]; query.placeholder = view.placeholder; view.mount(root, ctx); view.query?.('', ctx);
+    },
+    back: () => {}, close: () => {},
+  };
+  window.show = ctx.open;
+  query.oninput = () => view.query?.(query.value, ctx);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (!view.back?.(ctx)) document.title = 'left'; return; }
+    if (view.key?.(e, ctx)) { e.preventDefault(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); actions[0]?.run(); }
+  });
+  ctx.open(location.hash.slice(1) || 'quick');
+</script>
+</html>

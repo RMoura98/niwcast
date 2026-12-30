@@ -83,6 +83,8 @@ fn info(app: AppHandle, state: State<App>) -> Value {
         "emojiSearch": settings.emoji_search,
         "emojiColumns": settings.emoji_columns,
         "escapeCloses": settings.escape_key == "closeAndPopToRoot",
+        // Its other commands only exist while AI is on.
+        "asksAi": state.features.commands().iter().any(|(id, _)| id == "f:ai/quick-ai"),
         "problems": state.problems(),
         "features": state.features.pages(&app),
     })
