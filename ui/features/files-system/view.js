@@ -50,11 +50,12 @@ const empty = (symbol, title, detail) => {
   return box;
 };
 /** The same keys in every list here. */
+/** Stops at the ends, as every list in Tinycast. */
 const move = (e, at, n) => {
   if (e.ctrlKey || e.altKey || e.shiftKey || !n) return null;
   switch (e.key) {
-    case 'ArrowDown': return at === n - 1 ? 0 : at + 1;
-    case 'ArrowUp': return at === 0 ? n - 1 : at - 1;
+    case 'ArrowDown': return Math.min(n - 1, at + 1);
+    case 'ArrowUp': return Math.max(0, at - 1);
     case 'PageDown': return Math.min(n - 1, at + 7);
     case 'PageUp': return Math.max(0, at - 7);
     default: return null;
@@ -687,8 +688,8 @@ const leftovers = () => {
     key(e) {
       const n = visible().length;
       if (e.ctrlKey || e.altKey || !n) return false;
-      if (e.key === 'ArrowDown') at = (at + 1) % n;
-      else if (e.key === 'ArrowUp') at = (at + n - 1) % n;
+      if (e.key === 'ArrowDown') at = Math.min(n - 1, at + 1);
+      else if (e.key === 'ArrowUp') at = Math.max(0, at - 1);
       else return false;
       draw();
       return true;

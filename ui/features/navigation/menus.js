@@ -89,9 +89,9 @@ export const menus = {
     if (e.ctrlKey || e.altKey || e.metaKey) return false;
     if (e.key === 'Tab') return true;
     const count = this.shown.length;
-    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key], far = { PageDown: 8, PageUp: -8 }[e.key];
-    if (!count || !(by || far)) return false;
-    this.select(by ? (this.at + by + count) % count : Math.max(0, Math.min(count - 1, this.at + far)));
+    const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+    if (!count || !by) return false;
+    this.select(Math.max(0, Math.min(count - 1, this.at + by)));
     return true;
   },
 };
