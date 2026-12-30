@@ -276,6 +276,47 @@ fn a_chat_from_key_to_history() {
 }
 
 #[test]
+fn unsent_work_and_the_chosen_model() {
+    let rig = Rig::new(FakeText::default());
+    rig.connect(&provider().0);
+    let id = rig.new_chat();
+    let file = json!([{ "name": "a.txt", "mime": "text/plain", "data": "aGk=" }]);
+    rig.call("keepUnsent", json!({ "id": id, "text": "half a line" }));
+    rig.call("keepUnsent", json!({ "id": id, "files": file }));
+    rig.call("leave", json!({ "surface": "window" }));
+    let again = rig.call("open", json!({ "surface": "window" }));
+    assert_eq!((&again["id"], &again["draft"], &again["unsent"]), (&json!(id), &json!("half a line"), &file));
+    // It is gone once it is sent, or taken away.
+    rig.call("send", json!({ "id": id, "text": "hello", "files": file }));
+    rig.answered(&id);
+    let sent = rig.call("open", json!({ "surface": "window", "id": id }));
+    assert_eq!((&sent["draft"], &sent["unsent"]), (&Value::Null, &json!([])));
+
+    // Files staged in Quick AI go along to the window.
+    let quick = rig.call("open", json!({ "surface": "quick", "new": true }))["id"].clone();
+    rig.call("keepUnsent", json!({ "id": quick, "files": file }));
+    assert_eq!(rig.call("open", json!({ "surface": "quick" }))["id"], quick);
+    rig.call("toWindow", json!({ "id": quick, "draft": "and this" }));
+    let window = rig.call("open", json!({ "surface": "window" }));
+    assert_eq!((&window["id"], &window["draft"], &window["unsent"]), (&quick, &json!("and this"), &file));
+
+    // The next new chat starts with the model picked last.
+    let key = rig.call("models", json!({}))[0]["models"][1]["key"].clone();
+    rig.call("setModel", json!({ "id": quick, "key": key }));
+    assert_eq!(rig.host.settings.lock().unwrap()["defaultModel"], key);
+
+    // Looking at a saved chat opens nothing.
+    assert_eq!(rig.call("peek", json!({ "id": id }))["entries"].as_array().unwrap().len(), 2);
+    assert!(rig.ai.call("peek", json!({ "id": "gone" })).is_err());
+
+    // A second press of its hotkey closes the window, if it is in front.
+    rig.ai.run("ai-chat", "open", "").unwrap();
+    rig.call("front", json!({ "on": true }));
+    rig.ai.run("ai-chat", "open", "").unwrap();
+    assert_eq!(rig.calls().iter().filter(|c| c.ends_with("_window: chat")).last().unwrap(), "close_window: chat");
+}
+
+#[test]
 fn what_the_widgets_ask_for() {
     let (url, _) = provider();
     let rig = Rig::new(FakeText::default());
@@ -315,7 +356,7 @@ fn stop_and_two_places() {
     rig.call("open", json!({ "surface": "window", "id": id }));
     rig.call("stop", json!({ "id": id }));
     let stopped = rig.answered(&id);
-    assert!(stopped["state"] == "failed" && text(&stopped).ends_with("\n\nCancelled"));
+    assert!(stopped["state"] == "failed" && stopped["segments"].as_array().unwrap().last().unwrap()["text"] == "Cancelled");
     thread::sleep(Duration::from_millis(100));
     assert_eq!(rig.answered(&id), stopped, "nothing arrives after a stop");
 
