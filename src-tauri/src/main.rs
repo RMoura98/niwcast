@@ -20,10 +20,10 @@ use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, RunEvent, State, WindowEvent,
 };
@@ -51,9 +51,26 @@ impl App {
         let mut current = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = current.clone();
         change(&mut next);
+        // A hand edit with a mistake in it would be lost here.
+        if std::fs::read_to_string(&self.settings_path).is_ok_and(|text| Settings::parse(&text).is_err()) {
+            let _ = std::fs::copy(&self.settings_path, self.settings_path.with_extension("broken.json"));
+        }
         next.save(&self.settings_path)?;
         *current = next;
         Ok(())
+    }
+
+    /// Takes over settings.json after a person edited it. Returns the settings before and now, or `None` when nothing is new.
+    fn read_edit(&self) -> Result<Option<(Settings, Settings)>, String> {
+        // Held while reading, so a change made in the app meanwhile isn't mistaken for an edit.
+        let mut current = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(text) = std::fs::read_to_string(&self.settings_path) else { return Ok(None) };
+        let next = Settings::parse(&text)?;
+        if next == *current {
+            return Ok(None);
+        }
+        let old = std::mem::replace(&mut *current, next.clone());
+        Ok(Some((old, next)))
     }
 
     fn add_problem(&self, problem: String) {
@@ -202,8 +219,89 @@ pub fn follow_settings(app: &AppHandle) {
     state.results.refresh_items(&state.features);
     if let Some(tray) = app.tray_by_id("tray") {
         let _ = tray.set_visible(settings.tray_icon);
+        if let Ok(menu) = tray_menu(app, settings.clipboard_history) {
+            let _ = tray.set_menu(Some(menu));
+        }
     }
     panel::apply_look(app);
+}
+
+/// Follows edits of settings.json while Niwcast runs.
+fn watch_settings(app: AppHandle) {
+    let read = move || {
+        let state = app.state::<App>();
+        let stamp = || std::fs::metadata(&state.settings_path).and_then(|m| Ok((m.modified()?, m.len()))).ok();
+        let mut seen = stamp();
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let now = stamp();
+            if now == seen {
+                continue;
+            }
+            // Some editors empty the file first and write it a moment later.
+            std::thread::sleep(Duration::from_millis(100));
+            seen = stamp();
+            match state.read_edit() {
+                Ok(None) => {}
+                Ok(Some((old, new))) => {
+                    state.log.write("settings.json was edited");
+                    if let Some(unknown) = new.unknown_since(&old) {
+                        features::toast(&app, &unknown);
+                    }
+                    if old.app_folders != new.app_folders {
+                        state.results.rescan(&app);
+                    }
+                    state.features.tell_changes(&app, &old, &new);
+                    follow_settings(&app);
+                    state.features.refresh_settings_window(&app);
+                }
+                Err(e) => {
+                    state.log.write("settings.json was edited and can't be read");
+                    features::toast(&app, &e);
+                }
+            }
+        }
+    };
+    std::thread::spawn(read);
+}
+
+/// Tinycast (AGPL-3.0): App/MenuBarItem.swift
+fn tray_menu(app: &AppHandle, clipboard: bool) -> tauri::Result<Menu<tauri::Wry>> {
+    let updates = app.state::<App>().features.settings_window().is_some_and(|w| w.has_updates());
+    let menu = Menu::new(app)?;
+    for (id, title, shown) in [
+        ("open", "Open Niwcast", true),
+        ("clipboard", "Clipboard History", clipboard),
+        ("", "", true),
+        ("updates", "Check for Updates…", updates),
+        ("sponsor", "Support Niwcast…", true),
+        ("settings", "Settings…", true),
+        ("", "", true),
+        ("quit", "Quit", true),
+    ] {
+        match (shown, id) {
+            (false, _) => {}
+            (_, "") => menu.append(&PredefinedMenuItem::separator(app)?)?,
+            _ => menu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?,
+        }
+    }
+    Ok(menu)
+}
+
+fn tray_pressed(app: &AppHandle, id: &str) {
+    if id == "quit" {
+        return app.exit(0);
+    }
+    if id == "open" {
+        return panel::show(app, "tray");
+    }
+    if id == "clipboard" {
+        return panel::show_view(app, "clipboard", "tray");
+    }
+    let Some(window) = app.state::<App>().features.settings_window().cloned() else { return };
+    let updates = id == "updates";
+    let page = if id == "settings" { "general" } else { "about" };
+    std::thread::spawn(move || if updates { window.look_for_updates() } else { window.show(page) });
 }
 
 /// A `niwcast://` address among a launch's arguments. Everything else there is ignored.
@@ -257,24 +355,11 @@ fn main() {
             let problems: Vec<String> = problem.into_iter().collect();
             log.write(format!("start version={} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()));
 
-            let open = MenuItem::with_id(app, "open", "Open Niwcast", true, None::<&str>)?;
-            let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &settings_item, &quit])?;
+            // Its menu comes with the settings, in `follow_settings`.
             let mut tray = TrayIconBuilder::with_id("tray")
                 .tooltip("Niwcast")
-                .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "settings" => {
-                        if let Some(window) = app.state::<App>().features.settings_window().cloned() {
-                            std::thread::spawn(move || window.show("general"));
-                        }
-                    }
-                    "open" => panel::show(app, "tray"),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
+                .on_menu_event(|app, event| tray_pressed(app, event.id.as_ref()))
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -309,15 +394,20 @@ fn main() {
             state.results.take_quicklinks(&state.features);
             follow_settings(&handle);
             state.results.scan(&handle);
+            watch_settings(handle.clone());
             std::thread::spawn(move || {
                 let state = handle.state::<App>();
                 let window = state.features.settings_window();
+                // Before it runs: afterwards the welcome guide counts as shown.
+                let welcomes = window.is_some_and(|w| !w.is_onboarded());
                 if let Some(window) = window {
                     window.started();
                 }
+                // Someone who starts Niwcast wants to see it. Windows does so at login.
+                let by_hand = !welcomes && !std::env::args().any(|a| a == niwcast_settings::AT_LOGIN);
                 match (link_in(std::env::args()), window) {
                     (Some(link), Some(window)) => window.open_link(&link),
-                    _ if !state.problems().is_empty() || std::env::args().any(|a| a == "--show") => {
+                    _ if by_hand || !state.problems().is_empty() || std::env::args().any(|a| a == "--show") => {
                         panel::show(&handle, "startup");
                     }
                     _ => {}

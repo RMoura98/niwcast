@@ -222,6 +222,15 @@ impl Features {
     }
 
     /// Which areas ship `view.js` and `style.css`.
+    /// Tells the areas whose settings a person changed in the file.
+    pub fn tell_changes(&self, app: &AppHandle, old: &crate::settings::Settings, new: &crate::settings::Settings) {
+        for (id, feature) in self.each() {
+            if old.features.get(id) != new.features.get(id) {
+                feature.settings_changed(&self.settings(app, id));
+            }
+        }
+    }
+
     pub fn pages(&self, app: &AppHandle) -> Vec<Value> {
         let has = |id: &str, file: &str| app.asset_resolver().get(format!("features/{id}/{file}")).is_some();
         self.each()
