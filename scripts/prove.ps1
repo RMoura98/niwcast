@@ -61,18 +61,16 @@ function Finish {
     $log = Join-Path $data 'logs\niwcast.log'
     if (Test-Path $log) { Get-Content $log -Tail 80 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
     Note "$($script:failed) failed"
-    # Niwcast runs again as before, with the person's own data.
-    $env:NIWCAST_DATA = $null
-    if ($wasRunning) { Start-Sleep -Milliseconds 700; Start-Process $exe }
+    # The watching program starts the person's own copy again, if it was running.
     exit $script:failed
 }
 
-$mine = @(Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
-$wasRunning = $mine.Count -gt 0
-$mine | Stop-Process -Force
 $data = Join-Path $root 'logs\proof-data'
 Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $data | Out-Null
+$others = Join-Path $data 'others.txt'
+trap { $script:failed++; Note "STOP  $_"; Finish }
+Start-Watched 200 $exe $others
 # Only apps every Windows PC has, so the pictures show nothing about this one.
 [IO.File]::WriteAllLines("$data\apps.txt", [string[]]('Calculator', 'Camera', 'Clock', 'File Explorer', 'Microsoft Edge', 'Notepad', 'Paint', 'Photos', 'Settings', 'Snipping Tool', 'Terminal', 'Weather'))
 # The welcome guide would open over the checks.
@@ -82,7 +80,7 @@ New-Item -ItemType Directory -Force "$data\features\settings" | Out-Null
 [IO.File]::WriteAllText("$data\settings.json", '{"hotkey":"Alt+Shift+Space","defaults":2}')
 $env:NIWCAST_DATA = $data
 Start-Sleep -Milliseconds 500
-$script:proc = Start-Process $exe -PassThru
+$script:proc = Start-Process $exe -PassThru; [Win]::Tested = $script:proc.Id
 Start-Sleep -Seconds 4
 Check 'app is running' (-not $script:proc.HasExited)
 if ($script:proc.HasExited) { Finish }
@@ -143,6 +141,7 @@ Add-Type -AssemblyName System.Windows.Forms
 `$f.Controls.Add(`$t); `$f.Add_Shown({ `$f.Activate(); `$t.Focus() }); [void]`$f.ShowDialog()
 "@
 $script:target = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-STA', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
+Add-Content $others $script:target.Id
 function Target-Active { $p = [uint32]0; [void][Win]::GetWindowThreadProcessId([Win]::GetForegroundWindow(), [ref]$p); $p -eq $script:target.Id }
 function Pasted($text) { (Test-Path $typed) -and [IO.File]::ReadAllText($typed).Contains($text) }
 if (-not (Wait-For { Target-Active } 8000)) { Check 'test window is active' $false; Finish }
@@ -187,7 +186,7 @@ $file = Join-Path $data 'settings.json'
 function Restart-App {
     $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 700
-    $script:proc = Start-Process $exe -PassThru
+    $script:proc = Start-Process $exe -PassThru; [Win]::Tested = $script:proc.Id
     Start-Sleep -Seconds 3
 }
 foreach ($look in @(

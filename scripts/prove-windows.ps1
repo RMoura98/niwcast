@@ -1,8 +1,7 @@
 # Checks Niwcast's own title bar, its dialogs, the welcome guide and the Alt+Space fallback with a real mouse and keyboard.
-# It takes over the screen and pictures all of it, so it runs on a cloud machine only (.github/workflows/windows.yml).
-param([switch]$HereIsFine)
+# On a person's PC it starts only after nobody touched it for a minute, stops at the first key or mouse move that isn't its own, and is
+# ended by a second program after four minutes at most. It pictures only Niwcast's windows there, and the whole screen on the cloud machine.
 $ErrorActionPreference = 'Stop'
-if (-not $env:GITHUB_ACTIONS -and -not $HereIsFine) { throw 'This takes over the mouse, the keyboard and the screen. It is meant for the cloud machine.' }
 $root = Split-Path $PSScriptRoot
 $exe = Join-Path $root 'target\release\niwcast.exe'
 $out = Join-Path $root 'logs\windows'
@@ -13,7 +12,8 @@ $report = Join-Path $out 'report.txt'
 Set-Content $report "Niwcast windows $(Get-Date -Format s), Windows $([Environment]::OSVersion.Version)" -Encoding utf8
 . (Join-Path $PSScriptRoot 'keys.ps1')
 $script:failed = 0
-$env:NIWCAST_DATA = $data
+$others = Join-Path $data 'others.txt'
+$script:settings = $null
 
 function Note($t) { Write-Host $t; Add-Content $report $t -Encoding utf8 }
 function Check($name, [bool]$ok, $extra = '') {
@@ -27,11 +27,21 @@ function Wait-For([scriptblock]$test, $ms = 4000) {
 }
 function Shot($name) {
     $s = [Windows.Forms.SystemInformation]::VirtualScreen
+    if (-not $env:GITHUB_ACTIONS) {
+        $h = 'Open a link in Niwcast', 'Niwcast Settings', 'Welcome to Niwcast', 'Niwcast', 'Niwcast message' | ForEach-Object { Named $_ } | Where-Object { $_ -ne [IntPtr]::Zero } | Select-Object -First 1
+        if (-not $h) { Note "      no window to picture for $name"; return }
+        $r = [Win]::Frame($h); $s = New-Object Drawing.Rectangle $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T)
+    }
     $b = New-Object Drawing.Bitmap $s.Width, $s.Height
     $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($s.Left, $s.Top, 0, 0, $b.Size); $g.Dispose()
     $b.Save((Join-Path $out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
 }
-function Press { [Win]::Chord([uint16[]]@($args | ForEach-Object { $VK[$_] })); Start-Sleep -Milliseconds 120 }
+# Apart from Niwcast's own shortcuts, keys go only to its windows.
+function Press {
+    if ("$args" -notin 'Alt Shift Space', 'Alt Space', 'Ctrl Alt F9') { [Win]::OursInFront() }
+    [Win]::Chord([uint16[]]@($args | ForEach-Object { $VK[$_] })); Start-Sleep -Milliseconds 120
+}
+function Close-Panel { if (Shows 'Niwcast') { Press Esc; [void](Wait-For { -not (Shows 'Niwcast') }) } }
 function Named($title) { [Win]::Named([uint32]$script:proc.Id, $title) }
 function Shows($title) { (Named $title) -ne [IntPtr]::Zero }
 function Click($x, $y) { [Win]::Move($x, $y); Start-Sleep -Milliseconds 150; [Win]::Button($true); Start-Sleep -Milliseconds 40; [Win]::Button($false); Start-Sleep -Milliseconds 500 }
@@ -41,55 +51,86 @@ function Start-App($settings, $local = '{"onboarded":true}') {
     Remove-Item "$data\settings.json" -ErrorAction SilentlyContinue
     if ($settings) { [IO.File]::WriteAllText("$data\settings.json", $settings) }
     [IO.File]::WriteAllText("$data\features\settings\local.json", $local)
-    $script:proc = Start-Process $exe -PassThru
+    $script:proc = Start-Process $exe -PassThru; [Win]::Tested = $script:proc.Id
     Start-Sleep -Seconds 4
 }
+function Finish {
+    $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-ChildItem "$data\logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 200 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
+    Note "`n$($script:failed) failed"
+    exit $script:failed
+}
+trap { $script:failed++; Note "STOP  $_"; Finish }
 function Open-Link($address) { Start-Process $exe -ArgumentList $address; Start-Sleep -Milliseconds 300 }
 # Each part goes on when an earlier one breaks, so one run tells as much as it can.
 function Part($name, [scriptblock]$do) {
     Note "`n$name"
-    try { & $do } catch { Check $name $false "$_ line $($_.InvocationInfo.ScriptLineNumber)"; Shot "broke-$($name -replace '\W+', '-')" }
+    try { & $do } catch {
+        if ("$_" -match 'SOMEONE') { Note 'STOP  Someone started to use the PC, so the test ended.'; $script:failed++; Finish }
+        Check $name $false "$_ line $($_.InvocationInfo.ScriptLineNumber)"; Shot "broke-$($name -replace '\W+', '-')"
+    }
 }
 
-Part 'Alt+Space is taken' {
-    # Another program that holds Alt+Space, as Raycast would.
-    $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(@'
+Start-Watched 240 $exe $others
+$env:NIWCAST_DATA = $data
+
+# Which shortcut this run may press. Alt+Space may belong to another program on this PC, which must not notice the test.
+$hold = {
+    param($mods, $key)
+    $p = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(@"
 Add-Type -Name K -Namespace H -MemberDefinition '[DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint m, uint k);'
-if (-not [H.K]::RegisterHotKey([IntPtr]::Zero, 1, 1, 0x20)) { exit 3 }
-Start-Sleep 300
-'@)))
-    Start-Sleep -Seconds 4
-    Check 'the other program holds Alt+Space' (-not $holder.HasExited)
-    Start-App $null
-    Shot '1-taken-message'
+if (-not [H.K]::RegisterHotKey([IntPtr]::Zero, 1, $mods, $key)) { exit 3 }
+Start-Sleep 40
+"@)))
+    Add-Content $others $p.Id; Start-Sleep -Seconds 4; $p
+}
+$script:keys = 'Alt', 'Shift', 'Space'
+
+Part 'The shortcut is taken' {
+    $holder = & $hold 1 0x20
+    $free = -not $holder.HasExited
+    Note "      Alt+Space was $(if ($free) { 'free, so this test held it' } else { 'held by another program' })"
+    if (-not $free) {
+        Start-App $null
+        Shot '1-taken-message'
+        Press Alt Shift Space
+        Check 'Alt+Shift+Space opens the panel while another program holds Alt+Space' (Wait-For { Shows 'Niwcast' })
+        Start-Sleep -Milliseconds 400; Close-Panel
+        # The way back is tried with a shortcut that nobody uses.
+        $holder = & $hold 3 0x78
+        $want = 'Ctrl', 'Alt', 'F9'; $settings = '{"hotkey":"Ctrl+Alt+F9","defaults":2}'
+        if ($holder.HasExited) { throw 'Ctrl+Alt+F9 is taken too.' }
+    } else { $want = 'Alt', 'Space'; $settings = $null }
+    Start-App $settings
+    Shot '1-held-message'
     Press Alt Shift Space
     Check 'Alt+Shift+Space opens the panel meanwhile' (Wait-For { Shows 'Niwcast' })
-    Start-Sleep -Milliseconds 500; Shot '1-taken-panel'
-    Press Esc; [void](Wait-For { -not (Shows 'Niwcast') })
-    Open-Link 'niwcast://settings/general'; [void](Wait-For { Shows 'Niwcast Settings' }); Start-Sleep 2; Shot '1-taken-settings'
+    Start-Sleep -Milliseconds 500; Shot '1-held-panel'; Close-Panel
+    Open-Link 'niwcast://settings/general'; [void](Wait-For { Shows 'Niwcast Settings' }); Start-Sleep 2; Shot '1-held-settings'
     Press Alt F4
     Check 'Alt+F4 closes Settings' (Wait-For { -not (Shows 'Niwcast Settings') })
     $holder | Stop-Process -Force
     Start-Sleep -Seconds 7
-    Press Alt Space
-    Check 'Alt+Space opens the panel once it is free' (Wait-For { Shows 'Niwcast' })
-    Start-Sleep -Milliseconds 500; Shot '1-free-panel'
-    Press Esc; [void](Wait-For { -not (Shows 'Niwcast') })
+    Press @want
+    Check "$want opens the panel once it is free" (Wait-For { Shows 'Niwcast' })
+    Start-Sleep -Milliseconds 400; Close-Panel
     Press Alt Shift Space; Start-Sleep -Milliseconds 700
     Check 'Alt+Shift+Space is let go' (-not (Shows 'Niwcast'))
+    $script:keys = $want; $script:settings = $settings
 }
 
 Part 'Quick reopening' {
     foreach ($gap in 20, 60, 150, 400) {
-        Press Alt Space; $first = Wait-For { Shows 'Niwcast' }; Start-Sleep -Milliseconds 400
-        Press Alt Space; $shut = Wait-For { -not (Shows 'Niwcast') }; Start-Sleep -Milliseconds $gap
-        Press Alt Space; [void](Wait-For { Shows 'Niwcast' }); Start-Sleep -Milliseconds 1200
+        Press @script:keys; $first = Wait-For { Shows 'Niwcast' }; Start-Sleep -Milliseconds 400
+        Press @script:keys; $shut = Wait-For { -not (Shows 'Niwcast') }; Start-Sleep -Milliseconds $gap
+        Press @script:keys; [void](Wait-For { Shows 'Niwcast' }); Start-Sleep -Milliseconds 1200
         Check "it stays open when reopened $gap ms after closing" ($first -and $shut -and (Shows 'Niwcast'))
-        if (Shows 'Niwcast') { Press Esc; [void](Wait-For { -not (Shows 'Niwcast') }) }
+        Close-Panel
         Start-Sleep -Milliseconds 400
     }
 }
 
+# From here on, no shortcut is needed.
 Part 'The old default moves' {
     Start-App '{"hotkey":"Alt+Shift+Space"}'
     $now = Get-Content "$data\settings.json" -Raw | ConvertFrom-Json
@@ -126,10 +167,10 @@ Part 'Title bar' {
         }
     }
     [Win]::Move(5, 5); Start-Sleep -Milliseconds 500; Shot '2-after-hover'
-    Press Win Left; Start-Sleep 1; $r = & $frame; Shot '2-snapped'; Press Esc
+    Press Win Left; Start-Sleep 1; $r = & $frame; Shot '2-snapped'
     Check 'Win+Left snaps it to half the screen' ([Math]::Abs(($r.R - $r.L) - $area.Width / 2) -le 60 -and $r.L -le 2) (Size $r)
-    # The snap suggestions beside it would take the mouse.
-    Press Esc; [void][Win]::SetForegroundWindow($h); Start-Sleep 1
+    # The snap suggestions beside it would take the mouse. They go when the window gets the focus back.
+    [void][Win]::SetForegroundWindow($h); Start-Sleep 1
     $r = & $frame; [Win]::Drag($r.R + 3, $r.T + 300, $r.R + 63, $r.T + 300); $n = & $frame
     Check 'a snapped window resizes by its edge' ([Math]::Abs(($n.R - $r.R) - 60) -le 4) (Size $n)
     [Win]::Drag($n.L + 420, $n.T + 14, $n.L + 520, $n.T + 114); $n = & $frame; Shot '2-pulled-out'
@@ -147,7 +188,8 @@ Part 'Link question' {
     $r = [Win]::Frame((Named $title)); Note "      $(Size $r)"
     Press Esc; Check 'Esc closes it' (Wait-For { -not (Shows $title) }); Check 'and runs nothing' (-not (Shows 'Niwcast'))
     Open-Link 'niwcast://command/niwcast/emoji'; [void](Wait-For { Shows $title } 8000); Start-Sleep 1
-    Click ($r.L - 60) ($r.T + 100); Check 'a click beside it closes it' (Wait-For { -not (Shows $title) })
+    # Inside the see-through edge of its window, so that a click never reaches what is behind.
+    Click ($r.L + 8) ($r.T + 100); Check 'a click beside it closes it' (Wait-For { -not (Shows $title) })
 }
 
 Part 'Welcome guide' {
@@ -155,7 +197,4 @@ Part 'Welcome guide' {
     Check 'the guide opens on first start' (Wait-For { Shows 'Welcome to Niwcast' } 8000); Start-Sleep 2; Shot '4-welcome'
 }
 
-$script:proc | Stop-Process -Force -ErrorAction SilentlyContinue
-Get-ChildItem "$data\logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 200 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
-Note "`n$($script:failed) failed"
-exit $script:failed
+Finish

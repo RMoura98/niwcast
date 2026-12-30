@@ -28,12 +28,16 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
-  public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); }
-  public static void Button(bool down) { mouse_event(down ? 2u : 4u, 0, 0, 0, IntPtr.Zero); }
+  public static void Move(int x, int y) { Alone(); SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); Done(); }
+  public static void Button(bool down) {
+    // A button that is down is always let go again.
+    if (down) { Alone(); POINT p; GetCursorPos(out p); Ours(WindowFromPoint(p)); }
+    mouse_event(down ? 2u : 4u, 0, 0, 0, IntPtr.Zero); Done();
+  }
   public static void Drag(int x, int y, int toX, int toY) {
     Move(x, y); System.Threading.Thread.Sleep(150); Button(true); System.Threading.Thread.Sleep(150);
-    for (int i = 1; i <= 10; i++) { Move(x + (toX - x) * i / 10, y + (toY - y) * i / 10); System.Threading.Thread.Sleep(30); }
-    Button(false); System.Threading.Thread.Sleep(300);
+    try { for (int i = 1; i <= 10; i++) { Move(x + (toX - x) * i / 10, y + (toY - y) * i / 10); System.Threading.Thread.Sleep(30); } }
+    finally { Button(false); } System.Threading.Thread.Sleep(300);
   }
   // One of the program's visible windows, by its title.
   public static IntPtr Named(uint pid, string title) {
@@ -55,7 +59,24 @@ public static class Win {
   static INPUT Make(ushort vk, ushort scan, uint flags) {
     var i = new INPUT { type = 1 }; i.key.vk = vk; i.key.scan = scan; i.key.flags = flags; return i;
   }
-  static void Send(List<INPUT> l) { SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); }
+  // Nothing is sent while a person uses the PC: any key or mouse move that didn't come from here ends the test.
+  [StructLayout(LayoutKind.Sequential)] struct LAST { public uint size, time; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LAST l);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  static uint own;
+  static uint Last() { var l = new LAST { size = 8 }; GetLastInputInfo(ref l); return l.time; }
+  public static double IdleSeconds() { return unchecked((uint)Environment.TickCount - Last()) / 1000.0; }
+  public static void Begin() { own = (uint)Environment.TickCount; }
+  public static void Alone() { if (unchecked((int)(Last() - own)) > 0) throw new Exception("SOMEONE is using the PC"); }
+  static void Done() { System.Threading.Thread.Sleep(20); own = (uint)Environment.TickCount; }
+  // Only windows of the program under test may get keys and clicks.
+  public static uint Tested;
+  public static void Ours(IntPtr h) {
+    uint p; GetWindowThreadProcessId(h, out p);
+    if (p != Tested) throw new Exception("NOT NIWCAST: another window would get this, so it was not sent");
+  }
+  public static void OursInFront() { Ours(GetForegroundWindow()); }
+  static void Send(List<INPUT> l) { Alone(); SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); Done(); }
   public static void Chord(ushort[] keys) {
     var l = new List<INPUT>();
     foreach (var k in keys) l.Add(Make(k, 0, 0));
@@ -68,11 +89,46 @@ public static class Win {
     Send(l);
   }
   public static void Click(int x, int y) {
-    POINT p; GetCursorPos(out p); SetCursorPos(x, y);
+    Alone(); POINT p; GetCursorPos(out p); SetCursorPos(x, y);
     mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
-    System.Threading.Thread.Sleep(80); SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(80); SetCursorPos(p.X, p.Y); Done();
   }
 }
 '@
 [void][Win]::SetProcessDPIAware()
-$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; P = 0x50; X = 0x58; F4 = 0x73; Win = 0x5B; Left = 0x25 }
+$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; P = 0x50; X = 0x58; F4 = 0x73; Win = 0x5B; Left = 0x25; F9 = 0x78 }
+
+# Waits until nobody has touched the PC for a while, then starts a second program that ends the test after `$seconds`, or as soon as
+# this script is gone for any reason. It stops only copies of Niwcast started from $exe since now, and what is listed in $others.
+# The person's own copy, if it was running, is started again.
+function Start-Watched([int]$seconds, [string]$exe, [string]$others) {
+    if (-not $env:GITHUB_ACTIONS) {
+        $end = (Get-Date).AddMinutes(20)
+        while ([Win]::IdleSeconds() -lt 60) {
+            if ((Get-Date) -gt $end) { Write-Host 'Someone is using the PC. Nothing was shown or pressed.'; exit 9 }
+            Start-Sleep 2
+        }
+    }
+    $mine = @(Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+    $again = $mine.Count -gt 0
+    $mine | Stop-Process -Force
+    Set-Content $others '' -Encoding ascii
+    $code = @"
+`$ErrorActionPreference = 'SilentlyContinue'
+`$env:NIWCAST_DATA = `$null
+`$from = Get-Date '$((Get-Date).ToString('o'))'
+`$end = (Get-Date).AddSeconds($seconds)
+while ((Get-Date) -lt `$end -and (Get-Process -Id $PID)) { Start-Sleep -Milliseconds 300 }
+`$late = Get-Process -Id $PID
+if (`$late) { Stop-Process -Id $PID -Force; Add-Content '$others.stopped' 'The test took too long and was ended.' }
+Get-Content '$others' | Where-Object { `$_ } | ForEach-Object { Stop-Process -Id ([int]`$_) -Force }
+1..5 | ForEach-Object {
+    Get-Process niwcast | Where-Object { `$_.Path -eq '$exe' -and `$_.StartTime -ge `$from } | Stop-Process -Force
+    Start-Sleep -Milliseconds 400
+}
+if ('$again' -eq 'True') { Start-Process '$exe' }
+"@
+    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
+    Start-Sleep -Milliseconds 1500
+    [Win]::Begin()
+}
