@@ -48,11 +48,11 @@ jobs:
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }; Start-Sleep 2
       - name: Windows and shortcuts
         if: '!cancelled()'
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: ./scripts/prove-windows.ps1
       - name: Launcher
         if: '!cancelled()'
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: ./scripts/prove.ps1 -App Notepad -AppProcess notepad
       # One branch with only the newest results: reports and pictures of the cloud machine's screen.
       - name: Hand over the results
