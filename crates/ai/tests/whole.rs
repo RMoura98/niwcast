@@ -310,10 +310,19 @@ fn unsent_work_and_the_chosen_model() {
     assert!(rig.ai.call("peek", json!({ "id": "gone" })).is_err());
 
     // A second press of its hotkey closes the window, if it is in front.
-    rig.ai.run("ai-chat", "open", "").unwrap();
+    let opened = || rig.calls().iter().filter(|c| *c == "open_window: chat").count();
+    let before = opened();
+    rig.call("front", json!({ "on": true }));
+    thread::scope(|s| {
+        s.spawn(|| rig.ai.run("ai-chat", "open", "").unwrap());
+        until("the question", || rig.calls().iter().any(|c| c.starts_with("emit: dismiss")).then_some(()));
+        rig.call("closing", json!({}));
+    });
+    assert_eq!(opened(), before);
+    // A window that is gone doesn't answer, so it opens.
     rig.call("front", json!({ "on": true }));
     rig.ai.run("ai-chat", "open", "").unwrap();
-    assert_eq!(rig.calls().iter().filter(|c| c.ends_with("_window: chat")).last().unwrap(), "close_window: chat");
+    assert_eq!(opened(), before + 1);
 }
 
 #[test]
@@ -401,6 +410,8 @@ fn tools_ask_first() {
 
     let chat = rig.new_chat();
     rig.call("send", json!({ "id": chat, "text": "use the tool" }));
+    // No page said that it shows the question, so the chat window comes up.
+    until("the window", || rig.calls().contains(&"open_window: chat".to_string()).then_some(()));
     let q = rig.answer("no");
     assert_eq!((q["server"].as_str(), q["tool"].as_str()), (Some("My Tools"), Some("echo")));
     assert!(q["arguments"].as_str().unwrap().contains("hi"));

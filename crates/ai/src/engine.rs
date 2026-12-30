@@ -18,7 +18,7 @@ use niwcast_feature::HostRef;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock, Weak,
@@ -760,25 +760,15 @@ impl Engine {
     pub fn copy(&self, id: &str) -> Result<Value, String> {
         self.host.copy_text(&self.markdown(id)?.0).map(|_| Value::Null)
     }
-    /// Writes the chat into `folder` under a name that is still free.
-    pub fn export(&self, id: &str, folder: &Path) -> Result<Value, String> {
-        use std::io::Write;
+    /// Writes the chat where `pick` says, given a name to suggest. Nothing happens if it picks no place.
+    pub fn export(&self, id: &str, pick: impl FnOnce(&str) -> Result<Option<PathBuf>, String>) -> Result<Value, String> {
         let (text, title) = self.markdown(id)?;
         let safe: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
         let safe = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-        let base = format!("Chat {}", clip(&safe, 80)).trim_end_matches(['.', ' ']).to_string();
-        for n in 1..1000 {
-            let name = if n == 1 { format!("{base}.md") } else { format!("{base} ({n}).md") };
-            match std::fs::File::options().write(true).create_new(true).open(folder.join(&name)) {
-                Ok(mut f) => {
-                    f.write_all(text.as_bytes()).map_err(|_| "Niwcast couldn't write the file.")?;
-                    return Ok(json!(name));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(_) => break,
-            }
-        }
-        Err("Niwcast couldn't write to your Downloads folder.".into())
+        let name = format!("{}.md", format!("Chat {}", clip(&safe, 80)).trim_end_matches(['.', ' ']));
+        let Some(path) = pick(&name)? else { return Ok(Value::Null) };
+        std::fs::write(&path, text).map_err(|_| "Niwcast couldn't write the file.")?;
+        Ok(json!(path.file_name().map(|n| n.to_string_lossy())))
     }
 
     // Backup

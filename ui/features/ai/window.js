@@ -229,7 +229,7 @@ function actions(item) {
     { title: 'Rename', run: () => rename(c) },
     { title: c.pinned ? 'Unpin' : 'Pin', run: () => run('pin', { pinned: !c.pinned }) },
     { title: 'Copy Chat', run: () => run('copy', {}, 'Chat copied') },
-    { title: 'Export to Downloads', run: () => run('export', {}, (name) => `Saved as ${name}`) },
+    { title: 'Export as Markdown…', run: () => run('export', {}, (name) => (name ? `Saved as ${name}` : '')) },
     { title: 'Delete…', run: () => remove(c) },
   ] : [];
   const all = { title: 'Delete All Chats…', run: () => confirm(root, "Delete every chat that isn't pinned? It can't be undone.", 'Delete All', () => chat.run(async () => say(`${await ctx.call('deleteAll')} chats deleted`))) };
@@ -309,4 +309,5 @@ ctx.call('canDictate').then((yes) => { mic.hidden = !yes; });
 const front = () => ctx.call('front', { on: document.hasFocus() }).catch(() => {});
 addEventListener('focus', front);
 addEventListener('blur', front);
+ctx.on('dismiss', async () => { if (!document.hasFocus()) return; await ctx.call('closing'); ctx.close(); });
 front();
