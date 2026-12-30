@@ -56,7 +56,7 @@ const SHAPES = {
   chart: 'M3 15V9M7 15V4M11 15v-4M15 15V6',
   volume: 'M3 7v4h2.5L9 14V4L5.5 7zM11.5 6.5a3.5 3.5 0 0 1 0 5',
   moon: 'M14 11A6 6 0 0 1 7 4a6 6 0 1 0 7 7',
-  window: 'M2.5 4h13v10h-13zM2.5 7h13',
+  window: 'M2.5 4h13v10h-13zM2.5 7h13', minimize: 'M2.5 4h13v10h-13zM6 11h6',
 };
 Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, plain: SHAPES.text, 'copy-text': SHAPES.document, 'open-file': SHAPES.open, favorite: SHAPES.star, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
 const drawing = (name) => {

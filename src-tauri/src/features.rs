@@ -25,6 +25,7 @@ type Create = fn(HostRef) -> Result<Box<dyn Feature>>;
 /// Every area that is joined. Add one line for each.
 const AREAS: &[(&str, Create)] = &[
     ("files-system", niwcast_files_system::create),
+    ("navigation", niwcast_navigation::create),
     ("notes-snippets", niwcast_notes_snippets::create),
     ("quicklinks", niwcast_quicklinks::create),
     ("dictation", niwcast_dictation::create),

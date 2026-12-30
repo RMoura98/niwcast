@@ -24,6 +24,7 @@ niwcast-dictation = { path = "../crates/dictation" }
 niwcast-core = { path = "../crates/core" }
 niwcast-feature = { path = "../crates/feature" }
 niwcast-files-system = { path = "../crates/files-system" }
+niwcast-navigation = { path = "../crates/navigation" }
 niwcast-notes-snippets = { path = "../crates/notes-snippets" }
 niwcast-quicklinks = { path = "../crates/quicklinks" }
 niwcast-settings = { path = "../crates/settings" }

@@ -30,6 +30,26 @@ pub struct Leftover {
     pub folder: String,
 }
 
+/// The entry in Windows' list of programs that removes an app of the Start menu. `target` is what starts the app and
+/// `path` its program. Unsure means none: the question names what it found, but a near miss is easily overlooked.
+pub fn behind<'a>(target: &str, path: Option<&str>, name: &str, all: &'a [Installed]) -> Option<&'a Installed> {
+    let is_store = |a: &Installed| matches!(a.removal, crate::ops::Removal::Store(_));
+    if target.contains('!') {
+        if let Some(app) = all.iter().find(|a| is_store(a) && a.icon.as_deref().is_some_and(|i| same(i, target))) {
+            return Some(app);
+        }
+    }
+    let programs = || all.iter().filter(|a| !is_store(a));
+    let named: Vec<_> = programs().filter(|a| fold(&a.name) == fold(name) || short_name(&a.name) == short_name(name)).collect();
+    let inside = |folder: &str| path.is_some_and(|p| p.len() > folder.len() && p.as_bytes()[folder.len()] == b'\\' && p.is_char_boundary(folder.len()) && same(&p[..folder.len()], folder));
+    // `C:\Program Files` as somebody's folder would claim every program.
+    let near: Vec<_> = programs().filter(|a| a.folder.as_deref().is_some_and(|f| f.matches('\\').count() >= 2 && inside(f))).collect();
+    let icon = || programs().filter(|a| path.is_some_and(|p| a.icon.as_deref().is_some_and(|i| same(i, p)))).collect::<Vec<_>>();
+    let only = |list: &[&'a Installed]| if let [one] = list { Some(*one) } else { None };
+    let both: Vec<_> = near.iter().copied().filter(|a| named.iter().any(|n| n.id == a.id)).collect();
+    only(&both).or_else(|| only(&named)).or_else(|| only(&near)).or_else(|| only(&icon()))
+}
+
 struct Names {
     /// Good enough to claim a folder directly inside AppData.
     own: Vec<String>,
@@ -242,6 +262,30 @@ mod tests {
         for reserved in ["Google", "Temp", "ab", "Bar"] {
             assert!(find(&app(reserved, "Someone"), &[]).is_empty(), "{reserved}");
         }
+    }
+
+    #[test]
+    fn finds_the_entry_behind_an_app() {
+        let at = |name: &str, folder: &str| Installed { id: format!("pc/{name}"), folder: Some(folder.into()), ..app(name, "") };
+        let all = [
+            at("Google Chrome", r"C:\Program Files\Google\Chrome\Application"),
+            at("Office 365", r"C:\Program Files\Office"),
+            at("Loose Tool", r"C:\Program Files"),
+            Installed { icon: Some(r"D:\Games\play.exe".into()), ..app("Some Game Deluxe", "") },
+            Installed { icon: Some(r"shell:AppsFolder\Notes_1a!App".into()), removal: Removal::Store("Notes_1".into()), ..app("Notes", "") },
+            app("Twin 1.0", ""), Installed { id: "b".into(), ..app("Twin 2.0", "") },
+        ];
+        let find = |target: &str, path: Option<&str>, name: &str| behind(target, path, name, &all).map(|a| a.name.as_str());
+        assert_eq!(find(r"shell:AppsFolder\Chrome", Some(r"c:\program files\google\chrome\application\chrome.exe"), "Chrome"), Some("Google Chrome"));
+        assert_eq!(find("Word", Some(r"C:\Program Files\Office\root\WINWORD.EXE"), "Word"), Some("Office 365"));
+        assert_eq!(find("x", None, "google chrome"), Some("Google Chrome"));
+        assert_eq!(find("x", Some(r"D:\Games\play.exe"), "Play"), Some("Some Game Deluxe"));
+        assert_eq!(find(r"shell:appsfolder\notes_1a!app", None, "Notizen"), Some("Notes"));
+        // A Store app by name only, a folder that only starts the same, one that holds everything, and two that fit.
+        assert_eq!(find("x", None, "Notes"), None);
+        assert_eq!(find("x", Some(r"C:\Program Files\Office2\a.exe"), "A"), None);
+        assert_eq!(find("x", Some(r"C:\Program Files\Other\a.exe"), "Other"), None);
+        assert_eq!(find("x", None, "Twin"), None);
     }
 
     #[test]
