@@ -11,8 +11,8 @@ replaces selected text through that crate's `TextBridge`. `niwcast_ai::create(ho
 |---|---|---|
 | `ai:settings` | AI Settings (view `settings`) | There even while AI is off. Providers, installed apps, MCP servers, chat presets, quick actions |
 | `ai:quick-ai` | Quick AI (view `quick`) | The search field is the message |
-| `ai:ai-chat` | AI Chat (window `chat`, `chat.html`) | Saved chats on the left, one chat on the right |
-| `ai:history` | Chat History (view `history`) | A plain list the app draws |
+| `ai:ai-chat` | AI Chat (window `chat`, `chat.html`) | Saved chats on the left, one chat on the right. Its hotkey closes it again while it is in front. Size and place are remembered |
+| `ai:history` | Chat History (view `history`) | Saved chats by day, with the chat itself beside the list |
 | `ai:usage` | Plan Usage (view `usage`) | Limits of a Claude or ChatGPT plan |
 | `ai:goto.providers`, `goto.presets.new`, `goto.servers`, `goto.actions.new` | AI Settings, at that place | The buttons in the Settings window run these |
 | `ai:act.fixGrammar`, `act.rewrite`, `act.translate`, `act.summarize`, `act.custom-<id>` | Window `result` (`result.html`), or `progress` (`progress.html`) while it replaces | Only with Quick Actions on; chat can stay off. One at a time. Run them by hotkey on selected text |
@@ -20,9 +20,14 @@ replaces selected text through that crate's `TextBridge`. `niwcast_ai::create(ho
 Live search adds one row, `ask` (Ask AI "..."). **Tab in the launcher** (Tinycast's way into Quick AI with the typed text) is the app's to add:
 `run("ask", "open", typed)`, or `run("quick-ai", "open", "")` when nothing is typed. "Use ... with" can use the same.
 
+Files pasted in the launcher: `handOver(files)` from `ui/features/ai/view.js`, then open Quick AI. It attaches them once its chat is there.
+Backspace in an empty field takes the last file away.
+
 Keys in Quick AI: Enter send or stop, Ctrl+J continue in AI Chat, Ctrl+N new, Ctrl+Y history, Ctrl+P model, Ctrl+E reasoning, Ctrl+. stop,
 Ctrl+R regenerate, Ctrl+Shift+C copy the last reply, Ctrl+T answer a tool question, Ctrl+Alt+, settings. The window has the same, plus Ctrl+F find,
-Ctrl+B list, Ctrl+Tab next chat, Ctrl+O attach, Ctrl+K everything.
+Ctrl+G next match, Ctrl+B list, Ctrl+Tab next chat, Ctrl+O attach, Ctrl+K everything, Esc close.
+
+Text and files not sent yet stay with their chat until Niwcast quits. The model picked in a chat is the one the next chat starts with.
 
 ## Settings and stored data
 - Settings: `settings_schema()` has Tinycast's titles and choices. The model lists in it are dynamic: they are right after `host.commands_changed()`.
@@ -51,6 +56,10 @@ Only after a person sends a message, runs a quick action or presses Get Models o
 | Recording a shortcut per quick action | In the app's hotkey settings |
 | Editing an action, Replace or Preview | In AI Settings, reached from the action's Customize… or Add… in Settings, not inside the Settings page |
 | Custom quick actions | Also part of a backup file. Tinycast only syncs them |
+| Export of a chat | A Markdown file, through Windows' save dialog |
+| A tool question nobody sees | Opens the AI Chat window after 1.5 seconds |
+| Codex follow-ups | Tinycast keeps one Codex thread per chat. Here each turn sends the chat again |
+| Brand marks beside models | Left out: names only |
 | "Enable Quick Actions?" question | Left out: Windows has no permission to ask for |
 
 ## Proof list for the PC
@@ -79,13 +88,19 @@ its `/v1` is a pretend provider that costs nothing.
    The icon code moved out of the calendar's crate, so check that one too: next meeting on the icon, its menu, and both icons at once.
 9. (account) Send one short message through it. Never press Reset ChatGPT limits: it spends a real reset.
 
+10. AI Chat with the pretend model: copy cells in Excel and paste. Expect text, not a picture. Copy a picture and paste: a picture. Resize and move the window, close it,
+   open it: same size and place, also after a restart, and on a screen that is gone it comes back to one that is there. It can't get smaller than 680 by 440.
+11. Give AI Chat a hotkey. Press it twice: the window opens, then closes. Click another app with the window still open and press it: the window comes to the front.
+12. In the window's menu, Export as Markdown: the save dialog belongs to the window, Cancel writes nothing, Save writes the file.
+13. With the server of step 7, ask something that uses a tool in Quick AI and close it at once. Expect the AI Chat window to come up with the question.
+
 ## Tested, and only compiled
 Tested on Linux with `cargo test` (fake provider, fake apps, fake MCP servers over HTTP with sign-in and over standard input): sending, streaming, stopping,
 regenerating, naming, history and search, backup, key handling, tools and their question, all five apps, plan limits, the reset confirmation, quick actions
 with a pretend selection. The pages were used in Chrome with `examples/ai-preview.rs`, in dark and light. Rewrite, Fix Grammar and
 Summarize were run in the whole app on Linux with that pretend model and a pretend selection: the panel, its keys, a click elsewhere, the small message, its Cancel and a provider's error.
 
-**Only compiled for Windows, never run there:** the usage icon and its menu, starting and ending programs without a console window (Job Objects), finding apps installed as `.cmd`,
+**Only compiled for Windows, never run there:** the save dialog, the remembered window place, the chat window closing by hotkey, pasting from Office, the usage icon and its menu, starting and ending programs without a console window (Job Objects), finding apps installed as `.cmd`,
 the language of the PC, where the result panel and the small message appear, and quick actions on real selected text. **Never tried anywhere:** a real provider, a real Claude, Codex, Grok, OpenCode or Cursor, a real
 MCP sign-in, dictation from the message field. Formats of the apps' output follow Tinycast's code, so a newer version of an app may differ.
 

@@ -99,6 +99,9 @@ impl Text for Selected {
 
 const ANSWER: &str = "Here is **what I found**, with `code` and a [link](https://example.com/page).\n\n## A heading\n\n1. First thing\n2. Second thing\n   - nested *item*\n   - [x] done\n\n| Name | Size |\n|:--|--:|\n| One | 12 |\n| Two | 3,400 |\n\n```rust\nfn main() {\n    println!(\"hello\");\n}\n```\n\n> A quote.\n\nIt costs $5 or $10. Inline $x^2 + \\alpha_i$ and\n\n$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}, \\quad \\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$\n\n<img src=x onerror=\"document.title='broken'\"> [bad](javascript:alert(1))\n\n```choices\nTell me more\nShow an example\n```";
 
+const SOURCES: &str = "Lisbon has [seven hills](https://example.com/hills), by legend. Trams climb them, see https://example.org/trams for times. Both [guides](https://example.com/hills) agree.\n\n- The [castle](https://example.net/castle) opens at nine\n- Bring water";
+
+/// Asked for sources it names some, and asked to break off it does.
 fn model(body: &Value, s: &mut TcpStream) {
     let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
     let mut say = |d: Value| {
@@ -107,6 +110,7 @@ fn model(body: &Value, s: &mut TcpStream) {
         sent
     };
     let system = body["messages"][0]["content"].as_str().unwrap_or("");
+    let last = body["messages"].as_array().and_then(|m| m.last()).and_then(|m| m["content"].as_str()).unwrap_or("");
     let text = if system.starts_with("Name this") {
         "Finding things out"
     } else if system.contains("spelling") || system.contains("clearly") {
@@ -115,6 +119,10 @@ fn model(body: &Value, s: &mut TcpStream) {
         ANSWER
     } else if system.contains("Translate") {
         "Lui et moi sommes allés au magasin hier."
+    } else if last.contains("sources") {
+        SOURCES
+    } else if last.contains("break off") {
+        "This answer stops in the **middle of"
     } else {
         say(json!({ "reasoning_content": "The person wants an answer.\nI should show every kind of text." }));
         ANSWER
@@ -124,6 +132,10 @@ fn model(body: &Value, s: &mut TcpStream) {
         if !say(json!({ "content": piece.iter().collect::<String>() })) {
             return;
         }
+    }
+    if last.contains("break off") {
+        let _ = write!(s, "data: {}\n\n", json!({ "error": { "message": "The provider ran out of steam." } }));
+        return;
     }
     let _ = write!(s, "data: {}\n\ndata: [DONE]\n\n", json!({ "choices": [], "usage": { "prompt_tokens": 1240, "completion_tokens": 310 } }));
 }
@@ -184,7 +196,6 @@ fn main() {
             let done = match path.as_str() {
                 "/call" => Some(ai.call(body["method"].as_str().unwrap_or(""), body["args"].clone())),
                 "/run" => Some(ai.run(body["id"].as_str().unwrap_or(""), body["action"].as_str().unwrap_or("open"), "").map(|o| json!(o))),
-                "/rows" => Some(ai.rows(body["view"].as_str().unwrap_or(""), "").map(|o| json!(o))),
                 _ => None,
             };
             if let Some(d) = done {
