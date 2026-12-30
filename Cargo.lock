@@ -2930,6 +2930,7 @@ name = "niwcast-notes-snippets"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "niwcast-core",
  "niwcast-feature",
  "serde",
  "serde_json",

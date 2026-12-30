@@ -9,7 +9,7 @@ use crate::{
     snippets::{Library, Snippet, Stored},
     template::{self, Argument, Context, Source},
     text::{clipboard_texts, Insert, Target, TextBridge, TextError, Typed},
-    win::{note_window, tray::{Picked, Tray}},
+    win::{folder_watch::FolderWatch, note_window, tray::{Picked, Tray}},
     NOTES_TITLE,
 };
 use niwcast_feature::*;
@@ -38,6 +38,7 @@ pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
         library_problem: Mutex::default(),
         listener: Mutex::default(),
         tray: Mutex::default(),
+        watch: Mutex::default(),
         browse: AtomicBool::new(false),
         window: Mutex::new(NoteWindow::read(&host.data_dir().join(WINDOW_FILE))),
         pending: Mutex::default(),
@@ -51,6 +52,7 @@ pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
     let later = inner.clone();
     std::thread::spawn(move || {
         later.reload();
+        later.watch();
         later.listen();
         later.show_tray();
         later.host.commands_changed();
@@ -170,6 +172,8 @@ struct Inner {
     #[cfg(not(windows))]
     listener: Mutex<Option<()>>,
     tray: Mutex<Option<Tray>>,
+    /// Hears of snippet files changed by another program.
+    watch: Mutex<Option<FolderWatch>>,
     window: Mutex<NoteWindow>,
     /// The notes window should open its list of notes.
     browse: AtomicBool,
@@ -257,6 +261,22 @@ impl Inner {
         }
     }
 
+    /// Makes sure the snippets folder is being watched. It may only just have been made or chosen.
+    fn watch(&self) {
+        let folder = self.folder(&lock(&self.settings).snippets_folder, "Snippets");
+        let mut watch = lock(&self.watch);
+        if watch.as_ref().is_some_and(|w| w.watches(&folder)) {
+            return;
+        }
+        let this = self.this.clone();
+        *watch = FolderWatch::start(&folder, move || {
+            if let Some(this) = this.upgrade() {
+                this.reload();
+            }
+        })
+        .ok();
+    }
+
     fn snippets_changed(&self) {
         #[cfg(windows)]
         if let Some(listener) = &*lock(&self.listener) {
@@ -322,10 +342,7 @@ impl Inner {
         }, &HashMap::new(), &|| heard.is_latest());
         match result {
             Ok(None) => self.host.log("snippet keyword expanded"),
-            Ok(Some(pending)) => {
-                *lock(&self.pending) = Some(pending);
-                self.host.show_view("arguments");
-            }
+            Ok(Some(pending)) => self.ask_arguments(pending),
             Err(e) => {
                 self.host.log(&format!("snippet keyword not expanded: {e}"));
                 if !matches!(e, TextError::Cancelled | TextError::PasswordField | TextError::FocusMoved) {
@@ -427,14 +444,41 @@ impl Inner {
         match self.finish(pending, arguments, &|| true) {
             Ok(None) => {}
             Ok(Some(pending)) => {
-                *lock(&self.pending) = Some(pending);
-                self.host.show_view("arguments");
-                return Ok(Outcome::View("arguments".into()));
+                // First, or closing it would take the keyboard from the dialog.
+                self.host.hide_panel();
+                self.ask_arguments(pending);
             }
             // The panel is closed by now, so an error shown there would go unseen.
             Err(e) => self.host.toast(&e.to_string()),
         }
         Ok(Outcome::Close)
+    }
+
+    /// Asks for a snippet's arguments in a small dialog, over the program the text goes to.
+    fn ask_arguments(&self, pending: Pending) {
+        // Tinycast's two widths: narrower when there is nothing to type.
+        let narrow = pending.arguments.iter().all(|a| !a.options.is_empty());
+        *lock(&self.pending) = Some(pending);
+        let shown = self.host.open_window(Window {
+            name: "arguments".into(),
+            page: "arguments.html".into(),
+            title: "Snippet".into(),
+            // See-through around the dialog, for its corners and shadow. It stays hidden until the page has fitted it.
+            width: if narrow { 370.0 } else { 500.0 },
+            height: 0.0,
+            resizable: false,
+            always_on_top: true,
+            transparent: true,
+            ..Window::default()
+        });
+        match shown {
+            // If one was open already, it has to be told.
+            Ok(()) => self.host.emit("arguments", json!({})),
+            Err(e) => {
+                lock(&self.pending).take();
+                self.host.toast(&e);
+            }
+        }
     }
 
     fn set_current(&self, id: &str) {
@@ -559,6 +603,7 @@ impl Inner {
 
     fn change_library<T>(&self, change: impl FnOnce(&mut Library) -> Result<T>) -> Result<T> {
         let result = change(&mut lock(&self.library));
+        self.watch();
         self.snippets_changed();
         result
     }
@@ -723,6 +768,7 @@ impl Feature for NotesSnippets {
 
             "snippets.list" => {
                 it.reload();
+                it.watch();
                 let shortcuts = it.shortcuts();
                 let settings = lock(&it.settings).clone();
                 let library = lock(&it.library);
@@ -785,15 +831,17 @@ impl Feature for NotesSnippets {
             }
 
             "arguments.get" => Ok(lock(&it.pending).as_ref().map_or(Value::Null, |p| {
-                json!({ "name": p.snippet.snippet.name, "arguments": p.arguments, "copies": p.how == How::Copy })
+                json!({ "name": p.snippet.snippet.name, "arguments": p.arguments })
             })),
             "arguments.submit" => {
                 let values: HashMap<String, String> = read(&args, "values")?;
                 let pending = lock(&it.pending).take().ok_or("That snippet is no longer waiting.")?;
+                it.host.close_window("arguments");
                 json_of(it.deliver(pending, &values)?)
             }
             "arguments.cancel" => {
                 lock(&it.pending).take();
+                it.host.close_window("arguments");
                 Ok(Value::Null)
             }
 
@@ -866,6 +914,7 @@ impl Feature for NotesSnippets {
         }
         if new.snippets_folder != old.snippets_folder {
             self.0.reload();
+            self.0.watch();
         }
         self.0.listen();
         self.0.show_tray();
@@ -956,6 +1005,7 @@ impl Feature for NotesSnippets {
 
     fn stop(&self) {
         *lock(&self.0.tray) = None;
+        *lock(&self.0.watch) = None;
         *lock(&self.0.listener) = None;
     }
 }
@@ -1046,7 +1096,8 @@ mod tests {
 
         // It asks for the argument, then copies.
         let copy = |id: &Value| f.call("snippets.use", json!({ "id": id, "how": "copy" })).unwrap();
-        assert_eq!(copy(&greeting["id"])["value"], "arguments");
+        assert_eq!(copy(&greeting["id"])["kind"], "close");
+        assert!(host.calls.lock().unwrap().iter().any(|c| c == "open_window: arguments"));
         assert_eq!(f.call("arguments.get", json!({})).unwrap()["arguments"][0]["name"], "Who");
         f.call("arguments.submit", json!({ "values": { "Who": "Ana" } })).unwrap();
         assert!(host.calls.lock().unwrap().contains(&"copy_text: Hi Ana!".into()));
