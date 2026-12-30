@@ -54,12 +54,14 @@ const SHAPES = {
   wave: 'M3 8v2M6 5.5v7M9 3v12M12 5.5v7M15 8v2', archive: 'M2.5 3.5h13v3.5h-13zM3.5 7v8h11V7M7.5 10h3',
   stop: 'M5.5 5.5h7v7h-7z', mute: 'M3 7v4h2.5L9 14V4L5.5 7zM12 7l4 4M16 7l-4 4', micoff: 'M7 9V5a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0M4.5 9a4.5 4.5 0 0 0 9 0M9 13.5V16M3 3l12 12', warning: 'M9 2.5 16.5 15h-15zM9 7v4M9 13v.01',
   puzzle: 'M3 6h3.5a1.7 1.7 0 1 1 3 0H13v3a1.7 1.7 0 1 1 0 3v3H3z',
+  calculator: 'M4 2.5h10v13H4zM6.5 5h5v2.5h-5zM6.5 10v.01M9 10v.01M11.5 10v.01M6.5 12.8v.01M9 12.8v.01M11.5 12.8v.01',
   chart: 'M3 15V9M7 15V4M11 15v-4M15 15V6',
   volume: 'M3 7v4h2.5L9 14V4L5.5 7zM11.5 6.5a3.5 3.5 0 0 1 0 5',
   moon: 'M14 11A6 6 0 0 1 7 4a6 6 0 1 0 7 7',
   window: 'M2.5 4h13v10h-13zM2.5 7h13',
 };
-Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, plain: SHAPES.text, 'copy-text': SHAPES.document, 'open-file': SHAPES.open, favorite: SHAPES.star, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
+Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, plain: SHAPES.text, 'copy-text': SHAPES.document, 'open-file': SHAPES.open, favorite: SHAPES.star, 'copy-calculation': SHAPES.copy, expression: SHAPES.copy, 'put-answer': SHAPES.search, 'refresh-rates': SHAPES.refresh, configure: SHAPES.settings, 'delete-all': SHAPES.trash,
+  'move-up': 'M9 14.5v-11M4.5 8 9 3.5 13.5 8', 'move-down': 'M9 3.5v11M4.5 10 9 14.5 13.5 10', delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
 const drawing = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 18 18');

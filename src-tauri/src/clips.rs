@@ -37,7 +37,7 @@ fn section(item: &ClipItem, today: NaiveDate) -> &'static str {
     bucket(copied.with_timezone(&Local).date_naive(), today)
 }
 
-fn bucket(day: NaiveDate, today: NaiveDate) -> &'static str {
+pub fn bucket(day: NaiveDate, today: NaiveDate) -> &'static str {
     if day >= today {
         "Today"
     } else if day.checked_add_days(Days::new(1)) == Some(today) {

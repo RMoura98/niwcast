@@ -2,7 +2,7 @@
 use crate::{
     features::Features,
     log::Log,
-    clips, panel, paths,
+    calculations, clips, panel, paths,
     region,
     settings::{save, Settings},
     App,
@@ -10,10 +10,11 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::Local;
 use niwcast_core::{
-    calc::{calculate, Answer, CalcResult, Feed, NumberFormat, RateStatus},
+    calc::{calculate, CalcResult, Feed, NumberFormat},
     color::Color,
+    lists::Builtin,
     quicklinks::QuicklinkLibrary,
-    Engine, Hit, Item,
+    Engine, Fallback, Hit, Item,
 };
 use niwcast_feature::{Action, Outcome, Row, Value};
 use niwcast_settings::shell::InstalledApp;
@@ -49,7 +50,13 @@ pub fn act(id: &str) -> Action {
         "link" => return Action::new("open", "Open Quicklink", "Enter"),
         "edit-link" => return Action::new("edit", "Edit Quicklink", "Ctrl+E"),
         "copy-link" => return Action::new("copy", "Copy Link", "Ctrl+Shift+C"),
-        "answer" => return Action::new("copy", "Copy Answer", "Enter"),
+        "shell" => return Action::new("open", "Run Shell Command", "Enter"),
+        "ask-ai" => return Action::new("open", "Ask Quick AI", "Enter"),
+        "find-files" => return Action::new("open", "Search Files", "Enter"),
+        "define" => return Action::new("open", "Define Word", "Enter"),
+        "configure" => ("Configure Fallbacks…", ""),
+        "move-up" => ("Move Favorite Up", "Alt+ArrowUp"),
+        "move-down" => ("Move Favorite Down", "Alt+ArrowDown"),
         "unpin" => return Action::new("pin", "Unpin Entry", "Ctrl+."),
         "favorite" => ("Add to Favorites", "Ctrl+."),
         "unfavorite" => return Action::new("favorite", "Remove from Favorites", "Ctrl+."),
@@ -81,6 +88,8 @@ const COMMANDS: &[Command] = &[
     Command { id: "cmd:clipboard", title: "Clipboard History", keywords: &["paste", "copied"] },
     Command { id: "cmd:paste-next", title: "Paste Sequentially", keywords: &["clipboard", "queue"] },
     Command { id: "cmd:emoji", title: "Search Emoji & Symbols", keywords: &["symbols", "smileys"] },
+    Command { id: "cmd:calculator", title: "Calculator History", keywords: &["calculations", "math"] },
+    Command { id: "cmd:fallbacks", title: "Configure Fallbacks", keywords: &["use with", "search order"] },
     Command { id: "cmd:log", title: "Show Log", keywords: &["debug"] },
     Command { id: "cmd:quit", title: "Quit Niwcast", keywords: &["exit"] },
 ];
@@ -89,6 +98,8 @@ fn symbol(command: &str) -> &'static str {
     match command {
         "cmd:clipboard" | "cmd:paste-next" => "clipboard",
         "cmd:emoji" => "emoji",
+        "cmd:calculator" => "calculator",
+        "cmd:fallbacks" => "settings",
         "cmd:log" => "log",
         _ => "quit",
     }
@@ -109,6 +120,8 @@ struct Shared {
     /// The window to paste into.
     before: AtomicIsize,
     memory_path: PathBuf,
+    /// When "Delete All Entries" was pressed. It deletes only when pressed again.
+    clearing: Mutex<Option<Instant>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -188,6 +201,7 @@ impl Results {
             clipboard: Mutex::default(),
             before: AtomicIsize::new(0),
             memory_path,
+            clearing: Mutex::default(),
         }))
     }
 
@@ -325,6 +339,8 @@ impl Results {
             "clipboard" => self.clipboard_rows(query, filter),
             "emoji" => self.emoji_rows(query, filter),
             "root" => self.root_rows(features, query),
+            "calculator" => self.calculator_rows(query),
+            "fallbacks" => self.fallback_choices(features, query),
             _ => features.rows(view, query)?,
         })
     }
@@ -337,32 +353,33 @@ impl Results {
             (self.everything(features, &commands, settings.show_suggestions), None)
         } else {
             let (hits, fallbacks) = {
-                let engine = lock(&self.0.engine);
+                let mut engine = lock(&self.0.engine);
+                engine.builtin_fallbacks = builtins(features);
                 (engine.query(query, now(), RESULTS), engine.fallbacks(query))
             };
             let mut rows: Vec<Row> = hits.into_iter().filter_map(|h| self.row(h, &commands)).collect();
             rows.retain(|r| settings.emoji_search || !r.id.starts_with("emoji:"));
             rows.extend(features.search(query));
+            // Quick AI is already offered below every search.
+            let asks = fallbacks.iter().any(|(_, all)| all.iter().any(|f| f.builtin == Some(Builtin::QuickAi)));
+            rows.retain(|r| !(asks && r.id == "f:ai/ask"));
             (rows, fallbacks)
         };
+        let order: Vec<String> = rows.iter().filter(|r| r.section == "Favorites").map(|r| r.id.clone()).collect();
         {
             let engine = lock(&self.0.engine);
             for row in &mut rows {
                 if let Some(key) = favorite_key(&row.id) {
                     row.actions.push(act(if engine.favorites.contains(key) { "unfavorite" } else { "favorite" }));
                 }
+                if let Some(at) = order.iter().position(|id| *id == row.id) {
+                    row.actions.extend((at > 0).then(|| act("move-up")));
+                    row.actions.extend((at + 1 < order.len()).then(|| act("move-down")));
+                }
             }
         }
         if let Some((heading, links)) = fallbacks {
-            rows.extend(links.into_iter().map(|f| Row {
-                id: format!("fallback:{}", f.id),
-                title: f.title,
-                accessory: "Quicklink".into(),
-                section: heading.clone(),
-                symbol: "link".into(),
-                actions: vec![act("link")],
-                ..Row::default()
-            }));
+            rows.extend(links.into_iter().map(|f| fallback_row(f, &heading)));
         }
         rows
     }
@@ -478,36 +495,113 @@ impl Results {
     }
 
     fn calc_row(&self, result: CalcResult) -> Row {
-        let mut section = "Calculator".to_string();
-        let mut waiting = None;
-        let feeds = &result.rate_feeds;
-        if !feeds.is_empty() {
-            self.refresh_rates(feeds);
-            // Named wherever the rates are used: both sources ask for it.
-            section = format!("Calculator · {}", feeds.iter().map(|f| f.credit()).collect::<Vec<_>>().join(" · "));
-            waiting = match lock(&self.0.engine).rate_status(feeds, now()) {
-                RateStatus::Loading => Some("Getting exchange rates…"),
-                RateStatus::Unavailable if feeds.contains(&Feed::Crypto) => Some("Crypto prices aren't available yet."),
-                RateStatus::Unavailable => Some("Couldn't get exchange rates. Trying again soon."),
-                RateStatus::Updated { .. } | RateStatus::Saved { .. } => None,
-            };
+        self.refresh_rates(&result.rate_feeds, false);
+        let engine = lock(&self.0.engine);
+        let status = (!result.rate_feeds.is_empty()).then(|| engine.rate_status(&result.rate_feeds, now()));
+        calculations::card(result, status, engine.settings.clock.hour24)
+    }
+
+    /// Past calculations. A sum typed here shows its answer above them.
+    fn calculator_rows(&self, query: &str) -> Vec<Row> {
+        let (result, past) = {
+            let engine = lock(&self.0.engine);
+            let past: Vec<_> = engine.calculations.search(query).into_iter().cloned().collect();
+            (calculate(query.trim(), &engine.settings, now()), past)
+        };
+        let today = Local::now().date_naive();
+        result.map(|r| self.calc_row(r)).into_iter().chain(past.iter().map(|c| calculations::row(c, today))).collect()
+    }
+
+    /// What a key on the answer does. Every way of taking the answer keeps the calculation.
+    fn use_answer(&self, action: &str, query: &str) -> Result<Outcome, String> {
+        let result = calculate(query.trim(), &lock(&self.0.engine).settings, now()).ok_or("That is no longer available.")?;
+        if action == "refresh-rates" {
+            self.refresh_rates(&result.rate_feeds, true);
+            return Ok(Outcome::Refresh);
         }
-        let badges = [result.source_badge, result.target_badge];
-        let badges = if badges.iter().any(Option::is_some) { badges.map(Option::unwrap_or_default).to_vec() } else { vec![] };
-        let row = Row { subtitle: result.expression, section, symbol: "chart".into(), badges, ..Row::default() };
-        match result.answer {
-            Answer::Value { display, copy_text } => {
-                Row { id: format!("calc:{copy_text}"), title: display, actions: vec![act("answer")], ..row }
-            }
-            Answer::Error { message } => {
-                Row { id: "calc-error:".into(), title: waiting.map_or(message, String::from), ..row }
-            }
+        let kept = lock(&self.0.engine).calculations.record(&result, now()).cloned().ok_or("There is no answer to copy.")?;
+        self.0.save_memory();
+        match action {
+            "put-answer" => Ok(Outcome::Fill(kept.copy_text)),
+            "copy-calculation" => windows::set_clipboard_text(&calculations::whole(&kept)).map(|_| Outcome::Close),
+            _ => windows::set_clipboard_text(&kept.copy_text).map(|_| Outcome::Close),
         }
     }
 
+    fn use_past(&self, id: &str, action: &str) -> Result<Outcome, String> {
+        let id: u64 = id.parse().map_err(|_| "That calculation is gone.")?;
+        let first_press = lock(&self.0.clearing).take().is_none_or(|at| at.elapsed() > Duration::from_secs(5));
+        let entry = lock(&self.0.engine).calculations.entries().iter().find(|c| c.id == id).cloned();
+        let entry = entry.ok_or("That calculation is gone.")?;
+        match action {
+            "expression" => windows::set_clipboard_text(&entry.expression).map(|_| Outcome::Close),
+            "delete" => {
+                lock(&self.0.engine).calculations.remove(id);
+                self.0.save_memory();
+                Ok(Outcome::Refresh)
+            }
+            "delete-all" if first_press => {
+                *lock(&self.0.clearing) = Some(Instant::now());
+                Ok(Outcome::Status("Press again to delete all. This can't be undone.".into()))
+            }
+            "delete-all" => {
+                lock(&self.0.engine).calculations.clear();
+                self.0.save_memory();
+                Ok(Outcome::Refresh)
+            }
+            _ => windows::set_clipboard_text(&entry.copy_text).map(|_| Outcome::Close),
+        }
+    }
+
+    /// Past its neighbour on screen, so a favorite that isn't shown keeps its place.
+    fn move_favorite(&self, features: &Features, key: &str, up: bool) {
+        let commands = features.commands();
+        let shown = lock(&self.0.engine).favorite_rows();
+        let shown: Vec<String> = shown.into_iter().filter(|f| self.row(f.hit.clone(), &commands).is_some()).map(|f| f.key).collect();
+        let at = shown.iter().position(|k| k == key);
+        let other = at.and_then(|at| if up { at.checked_sub(1) } else { Some(at + 1) }).and_then(|to| shown.get(to));
+        if let Some(other) = other {
+            lock(&self.0.engine).favorites.swap(key, other);
+            self.0.save_memory();
+        }
+    }
+
+    /// Everything "Use … with" can offer, in its order, to switch and move.
+    fn fallback_choices(&self, features: &Features, query: &str) -> Vec<Row> {
+        let mut engine = lock(&self.0.engine);
+        engine.builtin_fallbacks = builtins(features);
+        let (all, query) = (engine.all_fallbacks(), query.trim().to_lowercase());
+        let last = all.len().saturating_sub(1);
+        let row = |(at, f): (usize, Fallback)| {
+            let on = f.is_enabled;
+            let mut actions = vec![Action::new("toggle", if on { "Turn Off" } else { "Turn On" }, "Enter")];
+            actions.extend((at > 0).then(|| Action::new("move-up", "Move Up", "Alt+ArrowUp")));
+            actions.extend((at < last).then(|| Action::new("move-down", "Move Down", "Alt+ArrowDown")));
+            let shown = fallback_row(f, "Shown below every search as “Use … with”");
+            Row { id: format!("choice:{}", &shown.id["fallback:".len()..]), accessory: if on { "On" } else { "Off" }.into(), actions, ..shown }
+        };
+        all.into_iter().enumerate().filter(|(_, f)| f.title.to_lowercase().contains(&query)).map(row).collect()
+    }
+
+    fn change_fallback(&self, id: &str, action: &str) -> Result<Outcome, String> {
+        {
+            let mut engine = lock(&self.0.engine);
+            let all = engine.all_fallbacks();
+            let at = all.iter().position(|f| f.id == id).ok_or("That is no longer available.")?;
+            let other = if action == "move-up" { at.checked_sub(1) } else { Some(at + 1) };
+            match (action, other.and_then(|to| all.get(to))) {
+                ("move-up" | "move-down", Some(other)) => engine.swap_fallbacks(id, &other.id),
+                ("move-up" | "move-down", None) => {}
+                _ => engine.fallback_settings.set_enabled(id, !all[at].is_enabled),
+            }
+        }
+        self.0.save_memory();
+        Ok(Outcome::Refresh)
+    }
+
     /// Downloads rates in the background when the engine wants newer ones, then redraws the answer.
-    fn refresh_rates(&self, feeds: &[Feed]) {
-        let wanted = lock(&self.0.engine).rate_downloads(feeds, now(), false);
+    fn refresh_rates(&self, feeds: &[Feed], force: bool) {
+        let wanted = lock(&self.0.engine).rate_downloads(feeds, now(), force);
         if wanted.is_empty() {
             return;
         }
@@ -529,7 +623,9 @@ impl Results {
                 }
             }
             shared.save_memory();
-            let _ = shared.app.emit("results-changed", "root");
+            for view in ["root", "calculator"] {
+                let _ = shared.app.emit("results-changed", view);
+            }
         });
     }
 
@@ -579,6 +675,10 @@ impl Results {
 
     pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
         let (kind, rest) = id.split_once(':').unwrap_or((id, ""));
+        if let ("move-up" | "move-down", Some(key)) = (action, favorite_key(id)) {
+            self.move_favorite(&app.state::<App>().features, key, action == "move-up");
+            return Ok(Outcome::Refresh);
+        }
         if let ("favorite", Some(key)) = (action, favorite_key(id)) {
             lock(&self.0.engine).favorites.toggle(key);
             self.0.save_memory();
@@ -617,6 +717,19 @@ impl Results {
                 Ok(Outcome::Close)
             }
             ("link", _) => self.open_quicklink(rest, action, query),
+            ("fallback", "configure") => Ok(Outcome::View("fallbacks".into())),
+            ("fallback", _) if rest.starts_with("fallback:") => {
+                let features = &app.state::<App>().features;
+                let query = query.trim();
+                match Builtin::ALL.into_iter().find(|b| b.id() == rest).ok_or("That is no longer available.")? {
+                    Builtin::QuickAi => features.run("ai/ask", "open", query),
+                    // The panel puts the text in that view's search field.
+                    Builtin::SearchFiles => features.run("files-system/search-files", "open", ""),
+                    Builtin::RunShellCommand => features.run("files-system/shell", "open", query),
+                    Builtin::Define => features.run(&format!("notes-snippets/define:{query}"), "open", ""),
+                }
+            }
+            ("choice", _) => self.change_fallback(rest, action),
             ("fallback", _) => self.open_link(rest, "open", query, query),
             ("web", _) => windows::open_url(rest).map(|_| Outcome::Close),
             ("color", _) => {
@@ -624,16 +737,8 @@ impl Results {
                 let wanted = formats.iter().find(|f| f.title == action).or(formats.first()).ok_or("No colour.")?;
                 windows::set_clipboard_text(&wanted.text).map(|_| Outcome::Close)
             }
-            ("calc", _) => {
-                windows::set_clipboard_text(rest)?;
-                let mut engine = lock(&self.0.engine);
-                if let Some(result) = calculate(query.trim(), &engine.settings, now()) {
-                    engine.calculations.record(&result, now());
-                }
-                drop(engine);
-                self.0.save_memory();
-                Ok(Outcome::Close)
-            }
+            ("calc" | "calc-error", _) => self.use_answer(action, query),
+            ("past", _) => self.use_past(rest, action),
             ("emoji", "pin") => {
                 lock(&self.0.engine).emoji_pins.toggle(rest);
                 self.0.save_memory();
@@ -804,7 +909,7 @@ impl Results {
     fn command(&self, app: &AppHandle, name: &str) -> Result<Outcome, String> {
         let state = app.state::<App>();
         match name {
-            "clipboard" | "emoji" => Ok(Outcome::View(name.into())),
+            "clipboard" | "emoji" | "calculator" | "fallbacks" => Ok(Outcome::View(name.into())),
             "paste-next" => {
                 let history = self.0.history().ok_or("Clipboard history is off.")?;
                 let open = state.visible.load(Ordering::SeqCst);
@@ -820,6 +925,39 @@ impl Results {
             }
             _ => Err("Unknown command.".into()),
         }
+    }
+}
+
+/// The built-in fallbacks whose feature is there and on. Hiding Define Word in Settings hides it here too.
+fn builtins(features: &Features) -> Vec<Builtin> {
+    let commands = features.commands();
+    let has = |id: &str| commands.iter().any(|(known, _)| known == id);
+    let hidden = features.settings_window().is_some_and(|w| w.is_hidden("notes-snippets:define"));
+    let offered = |b: &Builtin| match b {
+        Builtin::QuickAi => has("f:ai/quick-ai"),
+        Builtin::SearchFiles => has("f:files-system/search-files"),
+        Builtin::RunShellCommand => has("f:files-system/uninstall"),
+        Builtin::Define => has("f:notes-snippets/define") && !hidden,
+    };
+    Builtin::ALL.into_iter().filter(offered).collect()
+}
+
+fn fallback_row(f: Fallback, section: &str) -> Row {
+    let (symbol, action) = match f.builtin {
+        Some(Builtin::QuickAi) => ("chat".into(), "ask-ai"),
+        Some(Builtin::SearchFiles) => ("search".into(), "find-files"),
+        Some(Builtin::RunShellCommand) => ("code".into(), "shell"),
+        Some(Builtin::Define) => ("text".into(), "define"),
+        None => (f.icon.unwrap_or("link".into()), "link"),
+    };
+    Row {
+        id: format!("fallback:{}", f.id),
+        title: f.title,
+        accessory: if f.builtin.is_some() { "Command" } else { "Quicklink" }.into(),
+        section: section.into(),
+        symbol,
+        actions: vec![act(action), act("configure")],
+        ..Row::default()
     }
 }
 
