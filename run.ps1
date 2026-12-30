@@ -18,7 +18,8 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 }
 
 # Only the copy built in this folder is stopped, because Windows locks a running .exe.
-Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+$helper = Join-Path $root 'target\release\niwcast-dictation-helper.exe'
+Get-Process niwcast, niwcast-dictation-helper -ErrorAction SilentlyContinue | Where-Object { $_.Path -in $exe, $helper } | Stop-Process -Force
 
 function Cargo-Logged([string]$arguments) {
     # cmd merges the output, so Windows PowerShell does not treat progress lines as errors.
@@ -29,7 +30,7 @@ function Cargo-Logged([string]$arguments) {
 Push-Location $root
 try {
     if ($Test) { Cargo-Logged 'test --workspace --locked' }
-    Cargo-Logged 'build --release --locked -p niwcast'
+    Cargo-Logged 'build --release --locked -p niwcast -p niwcast-dictation-helper'
     if ($Installer) {
         # Tauri's own packaging tool, kept inside this folder.
         $version = '2.13.1'
@@ -39,7 +40,13 @@ try {
             Cargo-Logged "install tauri-cli --version $version --locked --root `"$tools`""
             Set-Content (Join-Path $tools "$version.txt") $version
         }
-        Cargo-Logged 'tauri build --bundles nsis -- --locked'
+        # The speech program goes in beside niwcast.exe. It is copied first, as packaging writes to target\release.
+        $speech = Join-Path $root 'target\speech'
+        New-Item -ItemType Directory -Force $speech | Out-Null
+        foreach ($file in 'niwcast-dictation-helper.exe', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll') {
+            Copy-Item (Join-Path $root "target\release\$file") $speech -Force
+        }
+        Cargo-Logged 'tauri build --bundles nsis --config src-tauri/installer.conf.json -- --locked'
         $made = Get-ChildItem (Join-Path $root 'target\release\bundle\nsis\*-setup.exe') | Sort-Object LastWriteTime | Select-Object -Last 1
         New-Item -ItemType Directory -Force (Join-Path $root 'installer') | Out-Null
         Copy-Item $made.FullName (Join-Path $root 'installer') -Force

@@ -27,6 +27,7 @@ const AREAS: &[(&str, Create)] = &[
     ("files-system", niwcast_files_system::create),
     ("notes-snippets", niwcast_notes_snippets::create),
     ("quicklinks", niwcast_quicklinks::create),
+    ("dictation", niwcast_dictation::create),
     ("extensions", niwcast_extensions::create),
     ("ai", niwcast_ai::create),
     ("calendar-widgets", niwcast_calendar_widgets::create),

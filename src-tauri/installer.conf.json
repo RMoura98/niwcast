@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "../target/speech/niwcast-dictation-helper.exe": "niwcast-dictation-helper.exe",
+      "../target/speech/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
+      "../target/speech/onnxruntime.dll": "onnxruntime.dll"
+    }
+  }
+}
