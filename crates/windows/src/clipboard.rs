@@ -152,6 +152,7 @@ impl ClipboardHistory {
         let (sequence, seen) = (Mutex::new(None), AtomicU32::new(0));
         let this = Self(Arc::new(Shared { dir, state: Mutex::new(state), sequence, seen }));
         this.delete_stray_images();
+        let _ = fs::remove_dir_all(this.shown_dir());
         Ok(this)
     }
 
@@ -176,6 +177,11 @@ impl ClipboardHistory {
     pub fn copy(&self, id: &str) -> Result<(), String> {
         self.write(&self.item(id)?)?;
         self.promote(id)
+    }
+
+    /// As `copy`, but the entry keeps its place in the list.
+    pub fn copy_in_place(&self, id: &str) -> Result<(), String> {
+        self.write(&self.item(id)?)
     }
 
     /// As `copy`, but a file becomes its path. An image has no text, so it is copied as it is.
@@ -290,6 +296,16 @@ impl ClipboardHistory {
         secret::unprotect(&fs::read(self.image_path(id)).ok()?).ok()
     }
 
+    /// Writes a copied image to a file of its own, because the person wants to see it in its folder or drag it
+    /// into another program. Entries are encrypted and this file is not, so it goes when the entry does, and
+    /// otherwise the next time the history is opened.
+    pub fn image_file(&self, id: &str) -> Result<PathBuf, String> {
+        let png = self.image_png(id).ok_or("that image is no longer available")?;
+        let path = self.shown_path(id);
+        fs::create_dir_all(self.shown_dir()).and_then(|()| fs::write(&path, png)).map_err(|e| format!("couldn't save the image: {e}"))?;
+        Ok(path)
+    }
+
     pub fn toggle_pin(&self, id: &str) -> Result<(), String> {
         self.change(|h| {
             h.toggle_pin(id, now());
@@ -329,6 +345,14 @@ impl ClipboardHistory {
 
     fn image_path(&self, id: &str) -> PathBuf {
         self.0.dir.join("images").join(format!("{id}.bin"))
+    }
+
+    fn shown_dir(&self) -> PathBuf {
+        self.0.dir.join("shown")
+    }
+
+    fn shown_path(&self, id: &str) -> PathBuf {
+        self.shown_dir().join(format!("Image {id}.png"))
     }
 
     fn item(&self, id: &str) -> Result<ClipItem, String> {
@@ -396,6 +420,7 @@ impl ClipboardHistory {
     fn save(&self, state: &mut State, gone: Vec<String>) -> Result<(), String> {
         for id in gone {
             let _ = fs::remove_file(self.image_path(&id));
+            let _ = fs::remove_file(self.shown_path(&id));
         }
         // What was read inside an entry goes with the entry.
         let State { history, recognised, failed, .. } = state;

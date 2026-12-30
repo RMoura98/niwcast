@@ -7,6 +7,7 @@ mod apps;
 mod classify;
 mod clipboard;
 mod history;
+mod programs;
 mod sequence;
 mod settings_pages;
 
@@ -21,6 +22,7 @@ pub use classify::TextForm;
 pub use clipboard::{ClipboardHistory, ClipboardWatcher};
 pub use history::{ClipFilter, ClipItem, ClipKind, DEFAULT_IGNORED_APPS, DEFAULT_RETENTION_DAYS};
 
+pub use programs::OpenWindow;
 pub use settings_pages::SettingsPage;
 
 /// Pages of the Windows Settings app that exist on this version of Windows, in display order.
@@ -111,6 +113,50 @@ pub fn focused_window() -> isize {
 /// Blocks for about a tenth of a second.
 pub fn paste_into(window: isize) -> Result<(), String> {
     win::paste::paste_into(window)
+}
+
+/// The windows of open programs, front to back, without Niwcast's own.
+pub fn open_windows() -> Vec<OpenWindow> {
+    win::programs::open_windows()
+}
+
+/// The program behind a window, such as the one that will be pasted into.
+pub fn window_owner(window: isize) -> Option<OpenWindow> {
+    win::programs::owner(window)
+}
+
+/// The name a program gives itself, such as `Google Chrome` for `chrome.exe`.
+pub fn program_name(path: &str) -> Option<String> {
+    win::programs::description(path)
+}
+
+/// Quits a program the way its close button does, so it can still ask to save.
+pub fn close_windows(windows: &[OpenWindow]) -> Result<(), String> {
+    win::programs::close(windows)
+}
+
+/// `close_windows`, then waits for the programs to end. False if one is still running after `limit`.
+pub fn close_and_wait(windows: &[OpenWindow], limit: std::time::Duration) -> Result<bool, String> {
+    win::programs::close_and_wait(windows, limit)
+}
+
+/// Ends the programs at once, and anything not saved is lost. Never Explorer, which is also the desktop.
+pub fn force_quit(windows: &[OpenWindow]) -> Result<(), String> {
+    win::programs::end(windows)
+}
+
+/// What `drag_out` carries.
+pub enum Dragged {
+    File(String),
+    Text(String),
+    /// Browsers take it as an address, and everything else as text.
+    Link(String),
+}
+
+/// Follows the mouse until the button is let go. True if it was dropped somewhere.
+/// Only on the thread that owns the windows, with the button down.
+pub fn drag_out(what: &Dragged) -> Result<bool, String> {
+    win::drag::drag_out(what)
 }
 
 /// Encrypts for the signed-in Windows user, as clipboard history does. Used for API keys.

@@ -58,12 +58,19 @@ struct Inner {
     chosen: Mutex<Option<String>>,
     installed: Mutex<Vec<Installed>>,
     leftovers: Mutex<Option<(String, Vec<Leftover>)>>,
-    /// The file in the Quick Look window, while that is open.
-    looking: Mutex<Option<String>>,
+    /// What the Quick Look window shows, while that is open.
+    looking: Mutex<Option<Looking>>,
     /// What the volume box shows, and how often it was asked for.
     volume_box: Mutex<(u64, Value)>,
     microphone_busy: AtomicBool,
     stopping: AtomicBool,
+}
+
+/// What Quick Look shows.
+enum Looking {
+    File(String),
+    /// A copied picture, which has no file. Holds the whole answer for the page.
+    Picture(Value),
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -243,20 +250,40 @@ impl Feature for FilesSystem {
             "preview" => inner.preview(&text("path")?, false),
             "pdfPage" => {
                 let number = |key: &str| args[key].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("Which page?");
-                let png = inner.ops.pdf_page(inner.known_file(&text("path")?)?, number("page")?, number("width")?);
+                let png = inner.ops.pdf_page(inner.shown_file(&text("path")?)?, number("page")?, number("width")?);
                 Ok(png.map_or(Value::Null, |p| json!(preview::data_url(&p))))
             }
             "quickLook" => {
                 let path = text("path")?;
-                inner.quick_look(&path, args["toggle"] == json!(true))
+                inner.known_file(&path)?;
+                inner.quick_look(Looking::File(path), args["toggle"] == json!(true))
+            }
+            // For clipboard history, so also with file search off.
+            "quickLookCopied" => {
+                let what = match args["path"].as_str() {
+                    Some(path) => Looking::File(local_file(path)?.into()),
+                    None => Looking::Picture(json!({ "name": "Image", "type": text("type")?, "image": text("image")? })),
+                };
+                inner.quick_look(what, args["toggle"] == json!(true))
+            }
+            // The list entry for an app the launcher found, or nothing if Windows can't remove it.
+            "installedApp" => {
+                lock(&inner.installed).clear();
+                inner.app("");
+                let all = lock(&inner.installed);
+                Ok(json!(uninstall::find(&all, &text("id")?, &text("name")?, args["path"].as_str()).map(|a| &a.id)))
             }
             "closeQuickLook" => {
                 inner.close_quick_look();
                 Ok(Value::Null)
             }
             "quickLookFile" => {
-                let path = lock(&inner.looking).clone().ok_or("Nothing to look at.")?;
-                let mut shown = inner.preview(&path, true)?;
+                let path = match &*lock(&inner.looking) {
+                    None => return Err("Nothing to look at.".into()),
+                    Some(Looking::Picture(shown)) => return Ok(shown.clone()),
+                    Some(Looking::File(path)) => path.clone(),
+                };
+                let mut shown = inner.show_file(local_file(&path)?, true);
                 shown["path"] = json!(path);
                 Ok(shown)
             }
@@ -548,19 +575,21 @@ impl Inner {
     }
 
     fn preview(&self, path: &str, large: bool) -> Result<Value> {
-        let path = self.known_file(path)?;
-        Ok(preview::preview(&*self.ops, path, self.files.home(), large, |p| self.host.file_url(p).ok()))
+        Ok(self.show_file(self.known_file(path)?, large))
     }
 
-    /// Opens the large preview, or shows another file in it. `toggle` closes it if it is open. Says whether it is open now.
-    fn quick_look(&self, path: &str, toggle: bool) -> Result<Value> {
-        let path = self.known_file(path)?;
+    fn show_file(&self, path: &str, large: bool) -> Value {
+        preview::preview(&*self.ops, path, self.files.home(), large, |p| self.host.file_url(p).ok())
+    }
+
+    /// Opens the large preview, or shows something else in it. `toggle` closes it if it is open. Says whether it is open now.
+    fn quick_look(&self, what: Looking, toggle: bool) -> Result<Value> {
         let was = lock(&self.looking).is_some();
         if was && toggle {
             self.close_quick_look();
             return Ok(json!(false));
         }
-        *lock(&self.looking) = Some(path.into());
+        *lock(&self.looking) = Some(what);
         if was {
             self.host.emit("quick-look", Value::Null);
             return Ok(json!(true));
@@ -593,14 +622,16 @@ impl Inner {
 
     /// Paths come back from a web page: only a real one on this PC will do.
     fn known_file<'a>(&self, path: &'a str) -> Result<&'a str> {
-        let local = !files::policy::is_network(path) && !path.contains('\0') && std::path::Path::new(path).is_absolute();
-        if !local || !self.files.is_on() {
-            return Err("That file can't be opened from here.".into());
+        if !self.files.is_on() {
+            return Err(NOT_FROM_HERE.into());
         }
-        match std::fs::symlink_metadata(path) {
-            Ok(_) => Ok(path),
-            Err(_) => Err("That file is no longer there.".into()),
-        }
+        local_file(path)
+    }
+
+    /// As `known_file`. The file in Quick Look may be a copied one, which works with file search off.
+    fn shown_file<'a>(&self, path: &'a str) -> Result<&'a str> {
+        let looking = matches!(&*lock(&self.looking), Some(Looking::File(now)) if now == path);
+        if looking { local_file(path) } else { self.known_file(path) }
     }
 
     fn file_action(&self, path: &str, action: &str) -> Result<Outcome> {
@@ -1156,6 +1187,15 @@ impl Inner {
         }
         Ok(Outcome::Close)
     }
+}
+
+const NOT_FROM_HERE: &str = "That file can't be opened from here.";
+
+fn local_file(path: &str) -> Result<&str> {
+    if files::policy::is_network(path) || path.contains('\0') || !std::path::Path::new(path).is_absolute() {
+        return Err(NOT_FROM_HERE.into());
+    }
+    std::fs::symlink_metadata(path).map(|_| path).map_err(|_| "That file is no longer there.".into())
 }
 
 fn exit_text(code: Option<i32>) -> String {

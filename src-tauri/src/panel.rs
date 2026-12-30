@@ -3,7 +3,7 @@
 use crate::App;
 use serde_json::json;
 use std::{
-    sync::atomic::Ordering,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use tauri::{
@@ -126,12 +126,31 @@ pub fn hide(app: &AppHandle, reason: &str) {
     state.log.write(format!("panel hidden by {reason}"));
 }
 
+/// Set while the panel lets another window have the keyboard for a moment.
+static ASIDE: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the panel open while `work` uses another window, then takes the keyboard back.
+pub fn step_aside<T>(app: &AppHandle, work: impl FnOnce() -> T) -> T {
+    /// Keys just sent must arrive before the panel is in front again, or it would get them itself.
+    const ARRIVE: Duration = Duration::from_millis(120);
+    ASIDE.store(true, Ordering::SeqCst);
+    let done = work();
+    std::thread::sleep(ARRIVE);
+    if let Some(win) = window(app).filter(|_| app.state::<App>().visible.load(Ordering::SeqCst)) {
+        let _ = win.set_focus();
+    }
+    // Windows reports the changes of focus a little later.
+    std::thread::sleep(ARRIVE);
+    ASIDE.store(false, Ordering::SeqCst);
+    done
+}
+
 /// Windows may report the loss from the last closing only after the panel is open again, so a loss
 /// right after opening counts only if another window really has the keyboard a moment later.
 pub fn lost_focus(app: &AppHandle) {
     const SETTLE: Duration = Duration::from_millis(150);
     let state = app.state::<App>();
-    if !state.settings().hide_on_blur {
+    if !state.settings().hide_on_blur || ASIDE.load(Ordering::SeqCst) {
         return;
     }
     let opened = *state.opened_at.lock().unwrap_or_else(|e| e.into_inner());
