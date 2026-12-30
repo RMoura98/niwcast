@@ -385,6 +385,7 @@ impl Host for AppHost {
         if !window.transparent {
             if let Ok(handle) = built.hwnd() {
                 windows::round_corners(handle.0 as isize);
+                windows::set_large_icon(handle.0 as isize);
             }
         }
         if window.decorations && window.resizable {

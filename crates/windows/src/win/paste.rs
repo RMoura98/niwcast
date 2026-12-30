@@ -3,14 +3,18 @@
 
 use std::thread::sleep;
 use std::time::Duration;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, ICON_BIG, IMAGE_ICON, IsWindow, LR_SHARED, LoadImageW, SendMessageW, SetForegroundWindow, WM_SETICON,
+};
+use windows::core::PCWSTR;
 
 pub fn round_corners(window: isize) {
     let round = DWMWCP_ROUND;
@@ -23,6 +27,19 @@ pub fn round_corners(window: isize) {
             size_of_val(&round) as u32,
         )
     };
+}
+
+pub fn set_large_icon(window: isize) {
+    // Tauri's build script gives the program's icon this number.
+    let icon = PCWSTR(32512 as _);
+    // SAFETY: the icon is shared, so Windows frees it. A window that is gone makes the call fail.
+    unsafe {
+        let module = GetModuleHandleW(None).unwrap_or_default();
+        // Larger than any taskbar at usual scales, so Windows only ever makes it smaller.
+        if let Ok(icon) = LoadImageW(Some(module.into()), icon, IMAGE_ICON, 64, 64, LR_SHARED) {
+            SendMessageW(HWND(window as _), WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(icon.0 as isize)));
+        }
+    }
 }
 
 pub fn focused_window() -> isize {

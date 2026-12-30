@@ -85,6 +85,11 @@ pub fn round_corners(window: isize) {
     win::paste::round_corners(window)
 }
 
+/// The program's own icon in full size, for the taskbar and Alt+Tab. Tauri sets only the small one.
+pub fn set_large_icon(window: isize) {
+    win::paste::set_large_icon(window)
+}
+
 /// Lays an invisible button over the maximise button of a window without Windows' own title bar, so that Windows
 /// offers Snap Layouts there. A click maximises or restores. `hover` hears when the mouse comes and goes.
 /// Call it on the window's own thread, then `place_snap_button`. It goes away with the window.
