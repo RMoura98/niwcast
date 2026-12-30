@@ -15,7 +15,9 @@
   window.emitted = (event, payload) => listeners.forEach((fn) => fn({ payload: { area: 'calendar-widgets', event, payload } }));
   window.__TAURI__ = {
     core: {
-      async invoke(_, { method, args }) {
+      async invoke(command, { method, args, height } = {}) {
+        if (command === 'info') return { appearance: new URLSearchParams(location.search).get('look') ?? 'dark' };
+        if (command === 'fit_window') { window.fitted = height; return null; }
         window.asked.push([method, args]);
         if (window.fake[method]) return window.fake[method](args);
         const r = await fetch('/call', { method: 'POST', body: JSON.stringify({ method, args }) });
@@ -24,6 +26,6 @@
       },
     },
     event: { async listen(_, fn) { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); } },
-    window: { getCurrentWindow: () => ({ label: 'panel', close: () => { window.windowClosed = true; } }) },
+    window: { getCurrentWindow: () => ({ label: 'f-preview', close: () => { window.windowClosed = true; } }) },
   };
 }

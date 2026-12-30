@@ -1,5 +1,6 @@
 // The strip on the empty search, and the views that need more than a list of rows.
-import { Strip, KINDS, h, svg, draw, clock, progressBar } from './cards.js';
+import { Strip, KINDS, share, h, svg, draw, clock, progressBar } from './cards.js';
+import { samples } from './samples.js';
 import land from './land.js';
 
 const AREA = 'calendar-widgets';
@@ -32,67 +33,128 @@ Strip.prototype.use = function (data) {
 
 const failed = (root, icon, error) => root.replaceChildren(h('div', 'cw-empty', draw(icon, 'large'), h('p', '', String(error))));
 
-// Manage Widgets: a live preview over the gallery.
+// Manage Widgets: the strip itself over a gallery with a sample of each card.
+// Follows Tinycast (AGPL-3.0): Tinycast/Features/Widgets/Settings/WidgetsSettingsView.swift
 const manage = (() => {
-  let preview, list, ctx, at = 0, shown = [];
-  const added = (id) => preview.home.cards.findIndex((c) => c.id === id);
-  const change = (what, id, by) => preview.act(async () => { await preview.layout(what, id, by); render(); });
-  const toggle = (id) => change(added(id) < 0 ? 'add' : 'remove', id);
+  const COLUMNS = 3, LIMIT = 4;
+  // `joining` is the card that waits for the person to choose which one it replaces, and `leaving` that one's place.
+  let preview, gallery, hint, sample, ctx, at = 0, shown = [], joining = null, leaving = 0;
+  const cards = () => preview.home?.cards ?? [];
+  const placed = (id) => cards().findIndex((c) => c.id === id);
+  const title = (id) => KINDS[id].title;
+  const change = (work) => preview.act(async () => { joining = null; await work(); render(); });
+  const replace = (i) => {
+    const args = [cards()[i].id, { with: joining }]; // Before `change` forgets who was waiting.
+    return change(() => preview.layout('replace', ...args));
+  };
+  const undo = () => change(() => preview.layout('undo', ''));
+  function toggle(id) {
+    if (placed(id) >= 0) return change(() => preview.layout('remove', id));
+    if (cards().length < LIMIT) return change(() => preview.layout('add', id));
+    joining = id;
+    leaving = 0;
+    render();
+  }
+  function tile(id, i) {
+    const on = placed(id), picture = h('div', 'cw-card', sample.content({ id, span: 3 }));
+    const node = h('div', 'cw-tile', picture,
+      h('div', 'cw-tile-title', h('b', '', title(id)), on < 0 ? null : h('small', '', `✓ ${share(cards()[on].span)}`)), h('p', '', KINDS[id].about));
+    picture.setAttribute('aria-hidden', 'true');
+    picture.querySelectorAll('[title]').forEach((n) => n.removeAttribute('title'));
+    node.setAttribute('role', 'option');
+    node.setAttribute('aria-selected', String(i === at));
+    node.setAttribute('aria-label', `${title(id)}. ${KINDS[id].about}${on < 0 ? '' : ' Added.'}`);
+    node.onclick = () => { at = i; toggle(id); };
+    return node;
+  }
   function render() {
     if (!preview.home) return;
-    preview.row.hidden = !preview.home.cards.length;
-    list.replaceChildren(...shown.map((id, i) => {
-      const on = added(id) >= 0;
-      const node = h('div', 'cw-row', draw(KINDS[id].icon), h('span', '', KINDS[id].title), h('small', '', KINDS[id].about),
-        h('small', 'right', on ? `${Math.round((preview.home.cards[added(id)].span / 12) * 100)}%  ✓` : ''));
-      node.setAttribute('role', 'option');
-      node.setAttribute('aria-selected', String(i === at));
-      node.onclick = () => { at = i; toggle(id); };
-      return node;
-    }));
-    if (!shown.length) list.append(h('p', 'cw-none', 'No widget by that name'));
-    list.children[at]?.scrollIntoView({ block: 'nearest' });
+    sample.data.home = { ...sample.data.home, h24: preview.home.h24, fahrenheit: preview.home.fahrenheit };
+    if (joining && placed(joining) >= 0) joining = null;
+    preview.row.hidden = !cards().length;
+    preview.row.classList.toggle('choosing', Boolean(joining));
+    preview.select(joining ? leaving : placed(shown[at]));
+    gallery.classList.toggle('waiting', Boolean(joining));
+    const top = gallery.scrollTop;
+    gallery.replaceChildren(...shown.map(tile));
+    if (!shown.length) gallery.append(h('p', 'cw-none', 'No widget by that name'));
+    gallery.scrollTop = top;
+    gallery.children[at]?.scrollIntoView({ block: 'nearest' });
+    for (const n of gallery.children) n.querySelector('.cw-card')?.firstChild.fit?.();
+    hint.textContent = joining ? `Which widget should ${title(joining)} replace? Pick it above with ← and →, then press Enter. Esc keeps them all.`
+      : 'Choose up to four widgets. With the search empty, press ↑ for widgets.';
     offer();
   }
   function offer() {
-    const id = shown[at];
-    if (!id) return ctx.actions([]);
-    const on = added(id) >= 0, card = preview.home.cards[added(id)];
-    const act = (label, keys, run) => ({ id: label.toLowerCase().replace(/ /g, '-'), label, keys: keys ? keys.split('+') : [], run });
-    ctx.actions([act(on ? 'Remove Widget' : 'Add Widget', 'Enter', () => toggle(id)),
-      ...(on ? preview.arrange(card).map(([label, keys, run]) => act(label, keys, () => preview.act(async () => { await run(); render(); }))) : []),
-      act('Set Weather City', '', () => ctx.open('weather-city')), act('Change Clocks', '', () => ctx.open('clocks')),
-      act('Track Flight', '', () => ctx.open('flight-number'))]);
+    const act = (id, label, symbol, keys, run, divider = false) => ({ id, label, symbol, divider, keys: keys ? keys.split('+') : [], run });
+    const id = shown[at], card = cards()[placed(id)], first = [];
+    if (joining) {
+      const others = cards().map((_, i) => i).filter((i) => i !== leaving);
+      return ctx.actions([leaving, ...others].map((i, n) => act(`replace${i}`, `Replace ${title(cards()[i].id)}`, 'refresh', n ? '' : 'Enter', () => replace(i))), { title: title(joining) });
+    }
+    if (id) first.push(card ? act('remove', 'Remove Widget', 'delete', 'Enter', () => toggle(id)) : act('add', cards().length < LIMIT ? 'Add Widget' : 'Replace a Widget…', 'plus', 'Enter', () => toggle(id)));
+    const more = card ? preview.arrange(card).map((a, i) => act(`arrange${i}`, a.label, a.symbol, a.keys, () => change(a.run))) : [];
+    ctx.actions([...first, ...more, ...(preview.home.undo ? [act('undo', 'Undo Last Change', 'back', 'Ctrl+Z', undo)] : []),
+      act('city', 'Set Weather City', 'search', '', () => ctx.open('weather-city'), true), act('clocks', 'World Clocks', 'clock', '', () => ctx.open('clocks')),
+      act('flight', 'Track Flight', 'plane', '', () => ctx.open('flight-number'))], id ? { title: title(id) } : {});
   }
   return {
     placeholder: 'Search widgets...',
     mount(root, c) {
       ctx = c;
+      joining = null;
       root.classList.add('cw-manage');
       preview = new Strip(root, ctx, { interactive: false });
-      list = h('div', 'cw-list');
-      list.setAttribute('role', 'listbox');
-      root.append(list, h('p', 'cw-hint', 'Choose up to four widgets. With the search empty, press ↑ for widgets.'));
+      sample = new Strip(h('div'), { on() {} }, { interactive: false, data: samples(true, false) });
+      gallery = h('div', 'cw-gallery');
+      gallery.setAttribute('role', 'listbox');
+      gallery.setAttribute('aria-label', 'Widgets to choose from');
+      hint = h('p', 'cw-hint');
+      root.append(gallery, hint);
+      preview.picked = (id) => {
+        if (joining) return void replace(placed(id));
+        if (shown.includes(id)) { at = shown.indexOf(id); render(); }
+      };
       const draws = preview.use;
       preview.use = function (data) { draws.call(this, data); render(); };
       preview.start();
     },
     query(text) {
       const q = text.trim().toLowerCase();
-      shown = Object.keys(KINDS).filter((id) => KINDS[id].title.toLowerCase().includes(q));
+      shown = Object.keys(KINDS).filter((id) => title(id).toLowerCase().includes(q));
       at = 0;
+      joining = null;
       render();
     },
+    back() {
+      if (!joining) return false;
+      joining = null;
+      render();
+      return true;
+    },
     key(e) {
-      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (step && !e.ctrlKey) { if (shown.length) at = (at + step + shown.length) % shown.length; render(); return true; }
-      if (!e.ctrlKey || !shown[at] || added(shown[at]) < 0) return false;
-      const pressed = ['Ctrl', e.shiftKey && 'Shift', e.key === '+' ? '=' : e.key].filter(Boolean).join('+').replace('Ctrl+Shift+=', 'Ctrl+=');
-      const found = preview.arrange(preview.home.cards[added(shown[at])]).find(([, keys]) => keys === pressed);
-      if (found) preview.act(async () => { await found[2](); render(); });
+      if (e.altKey) return false;
+      const pressed = [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.key === '+' ? '=' : e.key.length === 1 ? e.key.toLowerCase() : e.key].filter(Boolean).join('+').replace('Ctrl+Shift+=', 'Ctrl+=');
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -COLUMNS, ArrowDown: COLUMNS }[pressed];
+      if (joining && step) {
+        leaving = Math.max(0, Math.min(cards().length - 1, leaving + Math.sign(step)));
+        render();
+        return true;
+      }
+      if (step) {
+        // From a full row into a shorter last one, the end of it is near enough.
+        const last = shown.length - 1, to = at + step;
+        if (to >= 0 && to <= last) at = to;
+        else if (step === COLUMNS && Math.floor(at / COLUMNS) < Math.floor(last / COLUMNS)) at = last;
+        render();
+        return true;
+      }
+      if (pressed === 'Ctrl+z' && preview.home?.undo) { undo(); return true; }
+      const card = cards()[placed(shown[at])], found = card && !joining && preview.arrange(card).find((a) => a.keys === pressed);
+      if (found) change(found.run);
       return Boolean(found);
     },
-    unmount() { preview.stop(); },
+    unmount() { preview.stop(); sample.stop(); },
   };
 })();
 
@@ -173,32 +235,36 @@ const flight = {
   mount(root, ctx) {
     this.root = root;
     root.classList.add('cw-page', 'cw-flight-page');
-    const change = { id: 'change', label: 'Change Flight', keys: [], run: () => ctx.open('flight-number') };
+    ctx.searchVisible(false);
+    failed(root, 'plane', 'Looking up flight…');
+    const settings = { id: 'settings', label: 'Flight Settings', symbol: 'settings', keys: [], run: async () => {
+      try { await ctx.call('settings', { tab: 'widgets' }); } catch (e) { ctx.status(String(e), true); }
+    } };
+    const change = { id: 'change', label: 'Change Flight', symbol: 'edit', keys: [], run: () => ctx.open('flight-number') };
     const load = async (refresh) => {
       clearTimeout(this.timer);
       let answer;
       try { answer = await ctx.call('flight', { refresh }); } catch (e) { return failed(root, 'plane', e); }
       if (this.gone) return;
-      const again = { id: 'refresh', label: 'Refresh', keys: ['Ctrl', 'R'], run: () => load(true) };
+      const again = { id: 'refresh', label: 'Refresh', symbol: 'refresh', keys: ['Ctrl', 'R'], run: () => load(true) };
       if (answer.state !== 'found') {
         failed(root, 'plane', { none: 'No flight added', key: 'Add your flight data key in Settings', missing: `${answer.number} was not found. Check the flight number.`,
           limited: 'The flight service asked to wait. Try again later.', error: answer.error }[answer.state]);
-        return ctx.actions(answer.state === 'none' || answer.state === 'missing' ? [change] : [again, change]);
+        return ctx.actions({ none: [change], missing: [change], key: [settings, change] }[answer.state] ?? [again, change, settings]);
       }
       const x = answer.flight;
       const end = (s, side) => h('div', `cw-stop ${side}`, h('b', '', s.code), h('span', '', s.name ?? ''), h('small', '', s.facilities ?? ''));
       const field = (label, value) => (value ? h('div', 'cw-field', h('small', '', label), h('span', '', value)) : null);
-      const late = ['cancelled', 'delayed'].includes(x.phase);
       const info = h('div', 'cw-info',
-        h('div', 'cw-line', h('b', 'cw-big', x.number), h('span', `cw-badge ${late ? 'alert' : ''}`, x.phaseTitle), x.delay ? h('span', 'cw-badge alert', x.delay) : null),
+        h('div', 'cw-line', h('b', 'cw-big', x.number), h('span', `cw-badge phase ${x.phase}`, x.phaseTitle), x.delay ? h('span', 'cw-badge alert', x.delay) : null),
         h('div', 'cw-stops', end(x.from, ''), draw('plane', 'turn'), end(x.to, 'right')),
         x.progress == null ? null : h('div', 'cw-line', progressBar(x.progress), h('span', '', x.remaining ?? '')),
         field('Departure', x.from.stamp), field('Arrival', x.to.stamp),
         h('div', 'cw-pair', field('Duration', x.duration), field('Distance', x.distance)), field('Aircraft', x.aircraft),
         h('small', '', x.updated ? `Updated ${clock(x.updated, undefined, true)}. ` : '', 'Flight data: AeroDataBox'));
       root.replaceChildren(...[x.path && map(x.path), info].filter(Boolean));
-      const copy = (id, label, keys, text) => ({ id, label, keys, run: async () => { await ctx.call('copy', { text }); ctx.status('Copied'); } });
-      ctx.actions([copy('copy', 'Copy Flight Code', ['Enter'], x.number), x.to.stamp && copy('arrival', 'Copy Arrival Time', ['Ctrl', 'Shift', 'C'], x.to.stamp), again, change].filter(Boolean));
+      const copy = (id, label, keys, text) => ({ id, label, symbol: 'copy', keys, run: async () => { try { await ctx.call('copy', { text }); } catch (e) { ctx.status(String(e), true); } } });
+      ctx.actions([copy('copy', 'Copy Flight Code', ['Enter'], x.number), x.to.stamp && copy('arrival', 'Copy Arrival Time', ['Ctrl', 'Shift', 'C'], x.to.stamp), again, change, settings].filter(Boolean));
       if (x.phase === 'inFlight') this.timer = setTimeout(load, 60_000);
     };
     this.gone = false;
@@ -214,14 +280,16 @@ const create = (() => {
     { name: 'Starts', key: 'offset', values: [0, 15, 30, 60], label: (m) => (m ? `In ${m === 60 ? '1 hr' : `${m} min`}` : 'Now') },
     { name: 'Lasts', key: 'length', values: [15, 30, 45, 60], label: (m) => (m === 60 ? '1 hr' : `${m} min`) },
   ];
-  let ctx, body, title, at, draft;
+  const EMPTY = { title: '', offset: 0, length: 30 };
+  // An unfinished event outlives the launcher closing. Esc and Back drop it.
+  let ctx, body, at, draft = { ...EMPTY };
   const save = async () => {
-    if (!title.trim()) return ctx.status('Type a title for the event first.', true);
-    try { await ctx.call('create', { title, ...draft }); } catch (e) { ctx.status(String(e), true); }
+    if (!draft.title.trim()) return ctx.status('Type a title for the event first.', true);
+    try { await ctx.call('create', draft); draft = { ...EMPTY }; } catch (e) { ctx.status(String(e), true); }
   };
   function render() {
     body.replaceChildren(
-      h('div', `cw-field-row ${at < 0 ? 'on' : ''}`, h('span', '', 'Title'), h('b', title.trim() ? '' : 'faint', title.trim() || 'Type it in the field above')),
+      h('div', `cw-field-row ${at < 0 ? 'on' : ''}`, h('span', '', 'Title'), h('b', draft.title.trim() ? '' : 'faint', draft.title.trim() || 'Type it in the field above')),
       ...FIELDS.map((f, i) => h('div', `cw-field-row ${at === i ? 'on' : ''}`, h('span', '', f.name), h('div', 'cw-options', ...f.values.map((v) => {
         const b = h('button', '', f.label(v));
         b.type = 'button'; b.tabIndex = -1;
@@ -235,11 +303,13 @@ const create = (() => {
   return {
     placeholder: 'Event title',
     mount(root, c) {
-      ctx = c; body = root; title = ''; at = -1; draft = { offset: 0, length: 30 };
+      ctx = c; body = root; at = -1;
       root.classList.add('cw-page', 'cw-create');
       render();
+      if (draft.title) ctx.setQuery(draft.title);
     },
-    query(text) { title = text; at = -1; render(); },
+    query(text) { draft.title = text; at = -1; render(); },
+    back() { draft = { ...EMPTY }; return false; },
     key(e) {
       const step = e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (step) { at = ((at + 1 + step + 3) % 3) - 1; render(); return true; }

@@ -1,5 +1,5 @@
 //! What comes from Windows. The stubs let the crate build and test elsewhere.
-pub use niwcast_tray::{MenuItem, Picture, Tray, TrayHandler};
+pub use niwcast_tray::{MenuItem, Picture, Sign, Tray, TrayHandler};
 use serde::Serialize;
 
 pub mod icon;
