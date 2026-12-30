@@ -1,6 +1,7 @@
 # Builds Niwcast, starts it, and saves everything to logs\. Run it from any folder:
 #   powershell -ExecutionPolicy Bypass -File run.ps1
-param([switch]$NoStart, [switch]$Test)
+# -Installer also makes the setup file and copies it to installer\.
+param([switch]$NoStart, [switch]$Test, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $logs = Join-Path $root 'logs'
@@ -29,6 +30,21 @@ Push-Location $root
 try {
     if ($Test) { Cargo-Logged 'test --workspace --locked' }
     Cargo-Logged 'build --release --locked -p niwcast'
+    if ($Installer) {
+        # Tauri's own packaging tool, kept inside this folder.
+        $version = '2.13.1'
+        $tools = Join-Path $root 'target\tools'
+        $env:PATH = "$(Join-Path $tools 'bin');$env:PATH"
+        if (-not (Test-Path (Join-Path $tools "$version.txt"))) {
+            Cargo-Logged "install tauri-cli --version $version --locked --root `"$tools`""
+            Set-Content (Join-Path $tools "$version.txt") $version
+        }
+        Cargo-Logged 'tauri build --bundles nsis -- --locked'
+        $made = Get-ChildItem (Join-Path $root 'target\release\bundle\nsis\*-setup.exe') | Sort-Object LastWriteTime | Select-Object -Last 1
+        New-Item -ItemType Directory -Force (Join-Path $root 'installer') | Out-Null
+        Copy-Item $made.FullName (Join-Path $root 'installer') -Force
+        Say "Setup file: $(Join-Path $root "installer\$($made.Name)")"
+    }
 } finally { Pop-Location }
 
 Say "Built $exe"

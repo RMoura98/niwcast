@@ -10,6 +10,7 @@ mod paths;
 mod region;
 mod results;
 mod settings;
+mod startup;
 
 use crate::{features::Features, log::Log, results::Results, settings::Settings};
 use niwcast_feature::{Outcome, Row};
@@ -19,7 +20,7 @@ use std::{
     sync::{atomic::AtomicBool, Mutex},
 };
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, RunEvent, State, WindowEvent,
 };
@@ -138,6 +139,7 @@ fn settings_get(app: AppHandle, state: State<App>) -> Value {
             "windowMode": settings.window_mode,
             "interfaceSize": settings.interface_size,
             "followCursor": settings.follow_cursor,
+            "startWithWindows": startup::is_on(),
         },
         "commands": commands,
         "features": state.features.describe(&app),
@@ -152,6 +154,9 @@ fn settings_set(app: AppHandle, state: State<App>, area: String, values: Value) 
     }
     let text = |key: &str| values.get(key).and_then(Value::as_str).map(str::to_string);
     let flag = |key: &str| values.get(key).and_then(Value::as_bool);
+    if let Some(on) = flag("startWithWindows") {
+        startup::set(on)?;
+    }
     state.change_settings(|s| {
         s.hotkey = text("hotkey").unwrap_or_else(|| s.hotkey.clone());
         s.hide_on_blur = flag("hideOnBlur").unwrap_or(s.hide_on_blur);
@@ -224,12 +229,19 @@ fn main() {
 
             let open = MenuItem::with_id(app, "open", "Open Niwcast", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let startup = CheckMenuItem::with_id(app, "startup", "Start with Windows", true, startup::is_on(), None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &startup, &quit])?;
             let mut tray = TrayIconBuilder::with_id("tray")
                 .tooltip("Niwcast")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "startup" => {
+                        if let Err(e) = startup::set(!startup::is_on()) {
+                            app.state::<App>().log.write(format!("start with Windows failed: {e}"));
+                        }
+                        let _ = startup.set_checked(startup::is_on());
+                    }
                     "open" => panel::show(app, "tray"),
                     "quit" => app.exit(0),
                     _ => {}

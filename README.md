@@ -10,6 +10,9 @@ You need [Rust](https://rustup.rs) (MSVC toolchain), the Visual Studio C++ Build
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
 
+Add `-Installer` to make a setup file in `installer\`. It installs for the current user without admin rights,
+and adds WebView2 if it is missing. `scripts\prove-installer.ps1` tests installing, updating and uninstalling.
+
 This builds Niwcast, starts it, and saves the output in `logs\build.log`. Press **Alt+Shift+Space** to open the panel.
 
 | Key | Does |
