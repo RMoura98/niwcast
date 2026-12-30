@@ -84,7 +84,7 @@ const NIWCAST_PAGES = [
     { id: 'fallbacks', title: 'Fallbacks', icon: 'fallback', tint: 'gray', area: /fallback/, key: /fallback/i, words: 'no results empty search web order', groups: [
       { title: 'Fallbacks', rows: [['Fallback order', 'Shown below every search as “Use … with”. Includes quicklinks that take text.', 'button:Change…', '', ['Configure Fallbacks', 'Change Fallbacks']]] },
     ] },
-    { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock/i, words: 'weather clocks agenda memory network cpu now playing flight', groups: [
+    { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock|flight|temperature|sample/i, words: 'weather clocks agenda memory network cpu now playing flight', groups: [
       { title: 'Launcher', footer: 'With search empty, press ↑ for widgets or ↓ for results.', rows: [
         ['Show Widgets', 'Choose up to four widgets.', 'toggle', ''],
         ['Hide note and chat titles', '', 'toggle', 'privacy'],
@@ -158,7 +158,7 @@ const NIWCAST_PAGES = [
       ] },
       { title: 'Commands', custom: 'commands' },
     ] },
-    { id: 'calendar', title: 'Calendar', icon: 'calendar', tint: 'red', area: /calendar/, key: /calendar|meeting|event|schedule|join|agenda/i, words: 'meetings events zoom join schedule', groups: [
+    { id: 'calendar', title: 'Calendar', icon: 'calendar', tint: 'red', area: /calendar/, key: /calendar|meeting|event|schedule|join|agenda|camera|tray|days|launcher|hide|create/i, words: 'meetings events zoom join schedule', groups: [
       { title: 'Calendar', rows: [
         ['Join meetings from Niwcast', "Reads events for join links. Nothing leaves this PC.", 'toggle', 'zoom meet teams'],
         ['Upcoming meetings in launcher', '', '3 next', 'count limit events'],
