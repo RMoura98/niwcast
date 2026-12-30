@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/panel.png" alt="Niwcast converting 12 euros to Norwegian kroner">
+  <img src="docs/images/panel.png" alt="The Niwcast panel, suggesting apps and commands">
 </p>
 
 Press **Alt+Space**, type a few letters, press **Enter**. Your hands stay on the keyboard.
@@ -70,8 +70,10 @@ A feature is marked as working once its main job has passed a test in the real a
 | ✅ | **Quicklinks** | `g rust traits` searches Google. Add your own |
 
 <p align="center">
+  <img src="docs/images/calculator.png" alt="12 euros converted to Norwegian kroner" width="49%">
   <img src="docs/images/clipboard.png" alt="Clipboard history, with a preview of a copied color" width="49%">
   <img src="docs/images/emoji.png" alt="The emoji page, with its categories" width="49%">
+  <img src="docs/images/light.png" alt="A search in the light look" width="49%">
 </p>
 
 **Coming:** notes and snippets, file search and system commands, calendar and widgets, AI chat, dictation, and full
