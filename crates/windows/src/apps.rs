@@ -69,8 +69,17 @@ pub(crate) fn is_app(name: &str, target: Option<&str>, id: &str) -> bool {
     if DOCUMENTS.contains(&ext.as_str()) {
         return false;
     }
-    let numbered = stem.strip_prefix("unins").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    !(numbered || ["uninstall", "uninst", "uninstaller", "msiexec"].contains(&stem.as_str()))
+    // Whole words only: `foo-uninst` and `Uninstall Foo` remove something, `UninstallTool` is an app.
+    let removes = |word: &str| {
+        ["uninstall", "uninst", "uninstaller"].contains(&word)
+            || word.strip_prefix("unins").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let folder = target.rsplit(['\\', '/']).nth(1).unwrap_or("").to_lowercase();
+    let name = fold(name);
+    !(stem == "msiexec"
+        || stem.split(|c: char| !c.is_alphanumeric()).any(removes)
+        || removes(&folder)
+        || ["uninstall", "desinstalar"].contains(&name.as_str()))
 }
 
 /// Fills in keywords, drops repeats, tells namesakes apart and sorts.
@@ -140,6 +149,12 @@ mod tests {
         assert!(is_app("Calculator", None, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(!is_app("Remove Foo", Some(r"C:\Foo\unins000.exe"), "f"));
         assert!(!is_app("Desinstalar Foo", None, "f"));
+        assert!(!is_app("Uninstall Foo", Some(r"C:\Foo\foo-uninst.exe"), "f"));
+        assert!(!is_app("Uninstall Foo", Some(r"C:\Foo\uninstall-foo.exe"), "f"));
+        assert!(!is_app("Uninstall Foo", Some(r"C:\Foo\Uninstall Foo.exe"), "f"));
+        assert!(!is_app("Uninstall Foo", Some(r"C:\Foo\Uninstall\Installer.exe"), "f"));
+        assert!(!is_app("Uninstall", Some(r"C:\Foo\setup.exe"), "f"));
+        assert!(is_app("Foo Installer", Some(r"C:\Foo\Installer.exe"), "f"));
         assert!(!is_app("Remove Foo", Some(r"C:\Windows\System32\msiexec.exe"), "f"));
         assert!(!is_app("Manual", Some(r"C:\Foo\manual.PDF"), "f"));
         assert!(!is_app("Foo website", None, "https://foo.example"));
