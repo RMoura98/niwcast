@@ -212,16 +212,7 @@ impl Engine {
             .map(|l| (l, Profile::new(&l.name, &[], None, &[])))
             .collect();
         let items = self.items.iter().map(|entry| (&entry.1, self.item_signals(entry, now)));
-        let entries = items.chain(links.iter().map(|(link, profile)| {
-            let signals = Signals {
-                alias: alias_text(link.alias.as_deref()),
-                usage: self.usage.usage(&link.id, now),
-                priority: QUICKLINK_PRIORITY,
-                title: link.name.clone(),
-                boosted_terms: vec![],
-            };
-            (profile, signals)
-        }));
+        let entries = items.chain(links.iter().map(|(link, profile)| (profile, self.quicklink_signals(link, now))));
         for index in ranked(entries, &Query::new(input), self.sensitivity, limit) {
             hits.push(match self.items.get(index) {
                 Some((item, ..)) => item_hit(item),
@@ -272,6 +263,28 @@ impl Engine {
             Some((key.clone(), hit))
         });
         found.enumerate().map(|(i, (key, hit))| Favorite { key, digit: favorite_digit(i), hit }).collect()
+    }
+
+    /// The quicklinks that search can find and that aren't favorites, the most used first.
+    pub fn quicklink_rows(&self, now: f64) -> Vec<Hit> {
+        let links: Vec<&Quicklink> = self
+            .quicklinks
+            .links()
+            .iter()
+            .filter(|l| l.is_enabled && l.shows_in_root_search && !self.favorites.contains(&l.id))
+            .collect();
+        let order = by_usage(links.iter().map(|link| self.quicklink_signals(link, now)));
+        order.into_iter().map(|i| quicklink_hit(links[i], "")).collect()
+    }
+
+    fn quicklink_signals(&self, link: &Quicklink, now: f64) -> Signals {
+        Signals {
+            alias: alias_text(link.alias.as_deref()),
+            usage: self.usage.usage(&link.id, now),
+            priority: QUICKLINK_PRIORITY,
+            title: link.name.clone(),
+            boosted_terms: vec![],
+        }
     }
 
     /// Every fallback there is, in the user's order, for the list in Settings.

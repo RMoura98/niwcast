@@ -2,6 +2,7 @@
 // Niwcast's own drawings, on an 18 x 18 grid. A command's `symbol` is one of these names, or an emoji.
 (() => {
 const SHAPES = {
+  heart: 'M9 15S2.500 11 2.500 6.500A3.200 3.200 0 0 1 9 5a3.200 3.200 0 0 1 6.500 1.500C15.500 11 9 15 9 15z',
   back: 'M11 4 6 9l5 5', menu: 'M3 7h12M3 11h7',
   clipboard: 'M6 4H4.5v11h9V4H12M6 2.5h6v3H6z',
   emoji: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M6 11c1.5 2 4.5 2 6 0M6.5 7v.01M11.5 7v.01',

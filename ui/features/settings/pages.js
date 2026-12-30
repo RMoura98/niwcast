@@ -30,6 +30,12 @@ const NIWCAST_PAGES = [
         ['Follow the cursor across displays', '', 'toggle', 'monitor screen'],
         ['Drag to move the launcher', 'Move the launcher by dragging the search bar.', 'toggle', 'position'],
       ] },
+      { title: 'Compact Bar', rows: [
+        ['Compact bar, first button', 'Beside the search field while the window mode is Compact.', 'Clipboard History', 'shortcut slot'],
+        ['Compact bar, second button', '', 'Search Emoji & Symbols', 'shortcut slot'],
+        ['Compact bar, third button', '', 'Search Files', 'shortcut slot'],
+        ['Compact bar, fourth button', '', 'Search Quicklinks', 'shortcut slot'],
+      ] },
       { title: 'Hyper Key', custom: 'hyper', find: [['Hyper Key', 'modifier remap caps lock capslock'], ['Quick Press', 'tap escape'], ['Include Shift', 'modifier chord']] },
       { title: 'Calculator', rows: [['Number format', 'With a decimal comma, use ; to separate arguments.', 'System', 'decimal comma separator thousands']] },
       { title: 'Search', rows: [
