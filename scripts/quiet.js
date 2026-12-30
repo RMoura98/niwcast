@@ -147,21 +147,10 @@ globalThis.quiet = (() => {
       check('its page opens', await page('ai/quick', 'pretend'));
       check('its settings page opens', await page('ai/settings', 'Pretend'));
     },
-    async Extensions(check) {
-      check('off until turned on', (await call('extensions', 'search', { query: '' })).enabled === false);
-      check('the page asks first', await page('extensions/store', 'Enable Extensions'));
-      await call('extensions', 'enable', { on: true });
-      const found = await call('extensions', 'search', { query: 'color' });
-      check('the store finds extensions', found.rows.length > 0, `${found.rows.length} of ${found.total}`);
-      check('its page lists them', (await open('extensions/store'), await until(() => document.querySelectorAll('#list [role=option]').length > 5)));
-      await call('extensions', 'install', { kind: 'folder', value: TEST.extension });
-      check('one from a folder is installed', await until(async () => JSON.stringify(await call('extensions', 'installed')).includes('"probe"'), 20000));
-      await call('extensions', 'setPreference', { name: 'probe', scope: '', key: 'token', value: 'made-up' });
-      const row = await until(async () => (await root('probe list')).find((r) => r.title === 'Probe List'));
-      check('its command is in the search', row);
-      const done = await invoke('run', { id: row.id, action: 'open', query: '' });
-      check('it opens a page', done.kind === 'view', done.kind);
-      check('and draws its list', await page(done.value, 'count 0', 15000));
+    // Not in this version, as in Tinycast's: the settings page says so, and nothing offers one.
+    async 'Extensions are out'(check) {
+      const found = (await root('')).concat(await root('extension'), await root('store')).filter((r) => r.id.startsWith('f:extensions/'));
+      check('no extension command appears', found.length === 0, found.length || '');
     },
     async Dictation(check) {
       const { models } = await call('dictation', 'models');

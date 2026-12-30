@@ -3,74 +3,28 @@
 # ended by a second program after four minutes at most. It pictures only Niwcast's windows there, and the whole screen on the cloud machine.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$exe = Join-Path $root 'target\release\niwcast.exe'
-$out = Join-Path $root 'logs\windows'
-$data = Join-Path $root 'logs\windows-data'
+$exe = if ($env:NIWCAST_EXE) { $env:NIWCAST_EXE } else { Join-Path $root 'target\release\niwcast.exe' }
+$out = Join-Path $root 'logs/windows'
+$data = Join-Path $root 'logs/windows-data'
 Remove-Item $out, $data -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force $out, "$data\features\settings" | Out-Null
-$report = Join-Path $out 'report.txt'
-Set-Content $report "Niwcast windows $(Get-Date -Format s), Windows $([Environment]::OSVersion.Version)" -Encoding utf8
-. (Join-Path $PSScriptRoot 'keys.ps1')
-$script:failed = 0
+New-Item -ItemType Directory -Force $out, "$data/features/settings" | Out-Null
 $others = Join-Path $data 'others.txt'
+$script:about = 'windows'
+. (Join-Path $PSScriptRoot 'common.ps1')
 $script:settings = $null
 
-function Note($t) { Write-Host $t; Add-Content $report $t -Encoding utf8 }
-function Check($name, [bool]$ok, $extra = '') {
-    if (-not $ok) { $script:failed++ }
-    Note ("{0}  {1} {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $extra)
-}
-function Wait-For([scriptblock]$test, $ms = 4000) {
-    $w = [Diagnostics.Stopwatch]::StartNew()
-    while ($w.ElapsedMilliseconds -lt $ms) { if (& $test) { return $true }; Start-Sleep -Milliseconds 15 }
-    return $false
-}
-function Shot($name) {
-    $s = [Windows.Forms.SystemInformation]::VirtualScreen
-    if (-not $env:GITHUB_ACTIONS) {
-        $h = 'Open a link in Niwcast', 'Niwcast Settings', 'Welcome to Niwcast', 'Niwcast', 'Niwcast message' | ForEach-Object { Named $_ } | Where-Object { $_ -ne [IntPtr]::Zero } | Select-Object -First 1
-        if (-not $h) { Note "      no window to picture for $name"; return }
-        $r = [Win]::Frame($h); $s = New-Object Drawing.Rectangle $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T)
-    }
-    $b = New-Object Drawing.Bitmap $s.Width, $s.Height
-    $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($s.Left, $s.Top, 0, 0, $b.Size); $g.Dispose()
-    $b.Save((Join-Path $out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
-}
-# Apart from Niwcast's own shortcuts, keys go only to its windows.
-function Press {
-    if ("$args" -notin 'Alt Shift Space', 'Alt Space', 'Ctrl Alt F9') { [Win]::OursInFront() }
-    [Win]::Chord([uint16[]]@($args | ForEach-Object { $VK[$_] })); Start-Sleep -Milliseconds 120
-}
-function Close-Panel { if (Shows 'Niwcast') { Press Esc; [void](Wait-For { -not (Shows 'Niwcast') }) } }
-function Named($title) { [Win]::Named([uint32]$script:proc.Id, $title) }
-function Shows($title) { (Named $title) -ne [IntPtr]::Zero }
 function Click($x, $y) { [Win]::Move($x, $y); Start-Sleep -Milliseconds 150; [Win]::Button($true); Start-Sleep -Milliseconds 40; [Win]::Button($false); Start-Sleep -Milliseconds 500 }
-function Size($r) { "$($r.R - $r.L)x$($r.B - $r.T) at $($r.L),$($r.T)" }
 function Start-App($settings, $local = '{"onboarded":true}') {
     if ($script:proc) { $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 700 }
-    Remove-Item "$data\settings.json" -ErrorAction SilentlyContinue
-    if ($settings) { [IO.File]::WriteAllText("$data\settings.json", $settings) }
-    [IO.File]::WriteAllText("$data\features\settings\local.json", $local)
-    $script:proc = Start-Process $exe -PassThru; [Win]::Tested = $script:proc.Id
-    Start-Sleep -Seconds 4
+    Remove-Item "$data/settings.json" -ErrorAction SilentlyContinue
+    if ($settings) { [IO.File]::WriteAllText("$data/settings.json", $settings) }
+    [IO.File]::WriteAllText("$data/features/settings/local.json", $local)
+    Start-Copy
 }
-function Finish {
-    $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-ChildItem "$data\logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 200 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
-    Note "`n$($script:failed) failed"
-    exit $script:failed
-}
+# Only apps every Windows PC has, so the pictures show nothing about this one.
+[IO.File]::WriteAllText("$data/apps.txt", "Calculator`nNotepad`nPaint`nSettings")
 trap { $script:failed++; Note "STOP  $_"; Finish }
 function Open-Link($address) { Start-Process $exe -ArgumentList $address; Start-Sleep -Milliseconds 300 }
-# Each part goes on when an earlier one breaks, so one run tells as much as it can.
-function Part($name, [scriptblock]$do) {
-    Note "`n$name"
-    try { & $do } catch {
-        if ("$_" -match 'SOMEONE') { Note 'STOP  Someone started to use the PC, so the test ended.'; $script:failed++; Finish }
-        Check $name $false "$_ line $($_.InvocationInfo.ScriptLineNumber)"; Shot "broke-$($name -replace '\W+', '-')"
-    }
-}
-
 Start-Watched 240 $exe $others
 $env:NIWCAST_DATA = $data
 
@@ -133,7 +87,7 @@ Part 'Quick reopening' {
 # From here on, no shortcut is needed.
 Part 'The old default moves' {
     Start-App '{"hotkey":"Alt+Shift+Space"}'
-    $now = Get-Content "$data\settings.json" -Raw | ConvertFrom-Json
+    $now = Get-Content "$data/settings.json" -Raw | ConvertFrom-Json
     Check 'the old default hotkey becomes Alt+Space' ($now.hotkey -eq 'Alt+Space' -and $now.defaults -eq 2) $now.hotkey
 }
 
@@ -149,7 +103,7 @@ Part 'Title bar' {
     [Win]::Drag($r.L + 420, $r.T + 14, $r.L + 460, $r.T + 44)
     $n = & $frame; Check 'dragging the bar moves the window' ($n.L -eq $r.L + 40 -and $n.T -eq $r.T + 30) (Size $n)
     $twice = { $r = & $frame; [Win]::Move($r.L + 420, $r.T + 14); Start-Sleep -Milliseconds 700; 1..2 | ForEach-Object { [Win]::Button($true); [Win]::Button($false); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 700 }
-    & $twice; $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $r = & $frame
+    & $twice; $area = Work-Area; $r = & $frame
     Check 'a double click on the bar maximises' ([Win]::IsZoomed($h)) (Size $r)
     Check 'it fills the screen beside the taskbar' ([Math]::Abs($r.R - $area.Right) -le 1 -and [Math]::Abs($r.B - $area.Bottom) -le 1 -and $r.T -ge -1) "work area $($area.Width)x$($area.Height)"
     Shot '2-maximised'
