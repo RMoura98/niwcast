@@ -133,7 +133,7 @@ function listRows({ area, field }, kind, help, more) {
   const rows = items.map((item, i) => el('div', { class: 's-row item' }, el('div', { class: 's-text' }, raw(item)),
     el('button', { type: 'button', class: 's-remove', 'aria-label': `Remove ${item}`, onclick: () => save(items.filter((_, n) => n !== i)) }, drawing('close'))));
   if (kind === 'text') {
-    const box = el('input', { type: 'text', placeholder: 'Add a pattern', 'aria-label': `Add to ${field.label}`, 'data-key': key, spellcheck: false, autocomplete: 'off' });
+    const box = el('input', { type: 'text', placeholder: 'Add…', 'aria-label': `Add to ${field.label}`, 'data-key': key, spellcheck: false, autocomplete: 'off' });
     onDone(box, () => { const fresh = box.value.split(';').map((t) => t.trim()).filter((t) => t && !items.includes(t)); box.defaultValue = box.value; if (fresh.length) save([...items, ...fresh]); });
     rows.push(el('div', { class: 's-row item' }, box));
   }
