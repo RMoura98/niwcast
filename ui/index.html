@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Niwcast</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="panel">
+  <header data-tauri-drag-region>
+    <button id="back" type="button" aria-label="Back" hidden></button>
+    <img id="logo" src="logo.svg" alt="" data-tauri-drag-region>
+    <input id="query" type="text" autocomplete="off" spellcheck="false" role="combobox"
+      aria-expanded="true" aria-controls="list" aria-label="Search" placeholder="Search for apps or commands...">
+  </header>
+  <section id="list" role="listbox" aria-label="Results"></section>
+  <footer>
+    <button id="menu-button" type="button" aria-label="Niwcast menu" aria-haspopup="menu"></button>
+    <p id="status" role="status"></p>
+    <button id="primary" type="button"><span></span><kbd>↵</kbd></button>
+    <i class="rule"></i>
+    <button id="actions-button" type="button" aria-haspopup="menu">Actions <kbd>Ctrl</kbd><kbd>K</kbd></button>
+  </footer>
+  <div id="menu" role="dialog" aria-label="Menu" hidden>
+    <div id="menu-list" role="listbox"></div>
+    <input id="menu-query" type="text" autocomplete="off" spellcheck="false" aria-label="Search for actions" placeholder="Search for actions...">
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
