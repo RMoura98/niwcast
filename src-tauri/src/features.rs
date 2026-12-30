@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Window};
+use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Values, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -175,8 +175,16 @@ impl Features {
     }
 
     pub fn run(&self, path: &str, action: &str, query: &str) -> Result<Outcome> {
+        self.run_with(path, action, query, &Values::new())
+    }
+
+    pub fn run_with(&self, path: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
         let (feature, id) = self.route(path)?;
-        Ok(match feature.run(id, action, query)? {
+        let done = if values.is_empty() { feature.run(id, action, query) } else { feature.run_with(id, action, query, values) };
+        Ok(match done? {
+            // The main search has quicklinks as rows of their own.
+            Outcome::Ask { id, values } if feature.id() == "quicklinks" => Outcome::Ask { id: format!("link:{id}"), values },
+            Outcome::Ask { id, values } => Outcome::Ask { id: format!("f:{}/{id}", feature.id()), values },
             Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
             other => other,
         })
