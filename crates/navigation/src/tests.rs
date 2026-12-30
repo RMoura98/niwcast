@@ -96,7 +96,7 @@ fn start() -> (Arc<TestHost>, Arc<Fake>, Navigation) {
     let host = TestHost::new(std::env::temp_dir(), json!({}));
     let desk = Arc::new(Fake::default());
     *desk.open.lock().unwrap() = vec![window(1, "Edge", "News", false), window(2, "Mail", "Inbox", false), window(3, "Edge", "Shop", false)];
-    let feature = Navigation::new(host.clone(), desk.clone());
+    let feature = Navigation::new(host.clone(), desk.clone(), Arc::new(crate::menus::pretend::Pretend::default()));
     (host, desk, feature)
 }
 fn press(f: &Navigation, id: &str) -> Outcome {
@@ -221,7 +221,7 @@ fn a_closed_window_leaves_the_list() {
 #[test]
 fn turned_off_it_offers_nothing() {
     let (host, _, f) = start();
-    assert_eq!(f.commands().len(), 2);
+    assert_eq!(f.commands().len(), 3);
     f.settings_changed(&json!({ "navigationEnabled": false }));
     assert!(f.commands().is_empty() && f.run("switch-windows", "open", "").is_err());
     f.settings_changed(&json!({ "navigationEnabled": false }));

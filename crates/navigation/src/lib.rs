@@ -1,9 +1,10 @@
-//! Switch Windows for Niwcast. See README.md.
+//! Switch Windows and Search Menu Bar Items for Niwcast. See README.md.
 //!
 //! Ported from Tinycast (https://github.com/abue-ammar/tinycast), Copyright (C) 2026 Abue Ammar, AGPL-3.0:
 //! Features/WindowSwitcher/UI/{WindowSwitchCoordinator,WindowSwitchScreen}.swift and Service/WindowSwitchSession.swift.
 
 pub mod desk;
+pub mod menus;
 mod order;
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,7 @@ mod win;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use desk::{Desk, Open};
+use menus::{system::System, Menus};
 use niwcast_feature::{json, Command, Control, Feature, Field, HostRef, Outcome, Result, Value};
 use std::{
     sync::{
@@ -29,10 +31,13 @@ const OPENING: Duration = Duration::from_secs(2);
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
     #[cfg(windows)]
-    let desk = Arc::new(win::Windows::default());
+    let (desk, menus) = {
+        let desk = Arc::new(win::Windows::default());
+        (desk.clone(), Arc::new(menus::win::Windows(desk)))
+    };
     #[cfg(not(windows))]
-    let desk = Arc::new(desk::Nowhere);
-    Ok(Box::new(Navigation::new(host, desk)))
+    let (desk, menus) = (Arc::new(desk::Nowhere), Arc::new(menus::system::Nowhere));
+    Ok(Box::new(Navigation::new(host, desk, menus)))
 }
 
 #[derive(Default)]
@@ -74,11 +79,12 @@ struct Inner {
     session: Mutex<Session>,
 }
 
-pub struct Navigation(Arc<Inner>);
+pub struct Navigation(Arc<Inner>, Menus);
 
 impl Navigation {
-    pub fn new(host: HostRef, desk: Arc<dyn Desk>) -> Self {
-        Self(Arc::new(Inner { host, desk, enabled: AtomicBool::new(true), session: Mutex::default() }))
+    pub fn new(host: HostRef, desk: Arc<dyn Desk>, menus: Arc<dyn System>) -> Self {
+        let menus = Menus::new(host.clone(), menus);
+        Self(Arc::new(Inner { host, desk, enabled: AtomicBool::new(true), session: Mutex::default() }), menus)
     }
 }
 
@@ -95,6 +101,7 @@ impl Feature for Navigation {
         vec![
             Command::new("switch-windows", "Switch Windows", "window").keywords(words),
             Command::new("switch-windows-backwards", "Switch Windows Backwards", "window").keywords(words),
+            Command::new(menus::COMMAND, "Search Menu Bar Items", "menu").keywords(["app menu", "menu search", "commands", "file edit view"]),
         ]
     }
 
@@ -102,10 +109,14 @@ impl Feature for Navigation {
         let offset = match id {
             "switch-windows" => 1,
             "switch-windows-backwards" => -1,
+            menus::COMMAND => 0,
             _ => return Err("Unknown command.".into()),
         };
         if !self.0.enabled.load(Ordering::SeqCst) {
             return Err("Navigation is turned off in Settings.".into());
+        }
+        if offset == 0 {
+            return Ok(Outcome::View(menus::VIEW.into()));
         }
         Ok(self.0.press(offset))
     }
@@ -133,21 +144,32 @@ impl Feature for Navigation {
                 let png = known.then(|| inner.desk.icon(key)).flatten();
                 Ok(png.map_or(Value::Null, |p| json!(format!("data:image/png;base64,{}", STANDARD.encode(p)))))
             }
-            _ => Err(format!("Unknown call {method}.")),
+            _ => match method.strip_prefix("menus.") {
+                Some(method) => self.1.call(method, &args),
+                None => Err(format!("Unknown call {method}.")),
+            },
         }
     }
 
     fn default_settings(&self) -> Value {
-        json!({ ENABLED: true })
+        json!({ ENABLED: true, menus::EXCLUDED: "" })
     }
 
     fn settings_schema(&self) -> Vec<Field> {
-        vec![Field {
-            key: ENABLED.into(),
-            label: "Enable navigation".into(),
-            help: "Switch windows from the launcher.".into(),
-            control: Control::Toggle,
-        }]
+        vec![
+            Field {
+                key: ENABLED.into(),
+                label: "Enable navigation".into(),
+                help: "Switch windows and search menu bar items.".into(),
+                control: Control::Toggle,
+            },
+            Field {
+                key: menus::EXCLUDED.into(),
+                label: "Excluded Applications".into(),
+                help: "Search Menu Bar Items never reads their menus. File names such as notepad.exe, separated by semicolons.".into(),
+                control: Control::Text,
+            },
+        ]
     }
 
     fn settings_changed(&self, settings: &Value) {
@@ -159,6 +181,7 @@ impl Feature for Navigation {
 
     fn stop(&self) {
         *self.0.session() = Session::default();
+        self.1.stop();
     }
 }
 
