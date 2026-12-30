@@ -133,6 +133,8 @@ New-Item -ItemType Directory -Force $data | Out-Null
 # The welcome guide would open over the checks.
 New-Item -ItemType Directory -Force "$data\features\settings" | Out-Null
 [IO.File]::WriteAllText("$data\features\settings\local.json", '{"onboarded":true}')
+# Alt+Space may belong to another app on this PC.
+[IO.File]::WriteAllText("$data\settings.json", '{"hotkey":"Alt+Shift+Space","defaults":2}')
 $env:NIWCAST_DATA = $data
 Start-Sleep -Milliseconds 500
 $script:proc = Start-Process $exe -PassThru
