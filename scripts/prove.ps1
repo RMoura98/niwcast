@@ -103,6 +103,8 @@ function Shot($name) {
 }
 function Open-Panel {
     if (Is-Open) { return }
+    # As slow as a person. Reopening within about 30 ms has its own check below.
+    Start-Sleep -Milliseconds 300
     Press Alt Shift Space
     if (-not (Wait-For { Is-Open })) { Check 'hotkey opens the panel with the keyboard in it' $false; Finish }
     Start-Sleep -Milliseconds 350
