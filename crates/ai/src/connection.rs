@@ -78,6 +78,8 @@ pub struct Connection {
     pub name: String,
     pub provider: Kind,
     pub base_url: String,
+    /// Turned off: it keeps its key, and no picker or chat uses it.
+    pub off: bool,
     pub models: Vec<String>,
     /// Models a catalog marked as taking images. Only OpenRouter's says, so only it is limited by this.
     pub vision_models: Vec<String>,

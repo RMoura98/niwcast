@@ -291,9 +291,14 @@ impl Host for AppHost {
     }
 
     fn emit(&self, event: &str, payload: Value) {
-        let _ = self.app.emit("feature", json!({ "area": self.area, "event": event, "payload": payload }));
+        let _ = self.app.emit("feature", json!({ "area": self.area, "event": event, "payload": &payload }));
         if event == "home" {
             let _ = self.app.emit("results-changed", "root");
+        }
+        if let ("command-gone", Some(id)) = (event, payload.as_str()) {
+            if let Some(window) = self.app.state::<App>().features.settings_window() {
+                window.forget(&format!("{}:{id}", self.area));
+            }
         }
     }
 
@@ -401,7 +406,12 @@ impl Host for AppHost {
             });
             return Ok(());
         }
-        built.show().map_err(|e| e.to_string())
+        built.show().map_err(|e| e.to_string())?;
+        // One that opens after the panel has closed is not in front by itself, and would miss the keyboard.
+        if window.focus {
+            let _ = built.set_focus();
+        }
+        Ok(())
     }
 
     fn close_window(&self, name: &str) {
@@ -530,6 +540,8 @@ fn toast_window(app: &AppHandle) -> Option<WebviewWindow> {
         })
         .build()
         .ok()?;
+    // Linux, where the tests run, stops the whole app when a window that was never shown is asked this.
+    #[cfg(windows)]
     let _ = window.set_ignore_cursor_events(true);
     let _ = window.set_size(LogicalSize::new(460.0, 56.0));
     let _ = loaded.recv_timeout(Duration::from_secs(5));

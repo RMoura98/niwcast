@@ -64,6 +64,18 @@ impl Setup {
         self.engine.host.commands_changed();
     }
 
+    /// Such as `Claude, 2 API connections`, or empty.
+    pub fn summary(&self) -> String {
+        let config = lock(&self.engine.config).now.clone();
+        let mut on: Vec<String> = App::ALL.iter().filter(|a| config.is_on(a.id())).map(|a| a.title().into()).collect();
+        match config.connections.iter().filter(|c| !c.off).count() {
+            0 => {}
+            1 => on.push("1 API connection".into()),
+            n => on.push(format!("{n} API connections")),
+        }
+        on.join(", ")
+    }
+
     pub fn view(&self) -> Value {
         let e = &self.engine;
         let config = lock(&e.config).now.clone();
@@ -85,7 +97,7 @@ impl Setup {
             "apps": App::ALL.iter().map(|a| {
                 let i = config.installed.get(a.id()).cloned().unwrap_or_default();
                 json!({
-                    "id": a.id(), "title": a.title(), "enabled": i.enabled, "path": i.path, "status": e.status(*a),
+                    "id": a.id(), "title": a.title(), "enabled": i.enabled, "path": i.path, "shown": i.shown, "status": e.status(*a),
                     "signIn": a.sign_in(), "install": a.install_url(),
                     "environment": e.map_secret(&format!("env.{}", a.id())).into_keys().collect::<Vec<_>>(),
                 })
@@ -97,7 +109,7 @@ impl Setup {
             "builtIn": quick::actions(&config, &prefs.target_language).iter().filter(|a| !a.id.starts_with("custom-")).map(|a| {
                 let choice = config.built_in.get(&a.id).cloned().unwrap_or_default();
                 json!({
-                    "id": a.id, "title": a.title, "preview": a.preview, "alwaysPreviews": a.always_previews, "model": choice.model,
+                    "id": a.id, "title": a.title, "symbol": a.symbol, "preview": a.preview, "alwaysPreviews": a.always_previews, "model": choice.model,
                     "instructions": choice.instructions, "defaultInstructions": quick::default_instructions(&a.id),
                     "editable": a.id != "translate",
                 })
@@ -158,6 +170,7 @@ impl Setup {
             "savePreset" => {
                 let mut p: Preset = part(args)?;
                 (p.name, p.instructions) = named(&p.name, &p.instructions, "preset")?;
+                p.symbol = symbol(&p.symbol);
                 answer = json!(self.put(|c| &mut c.presets, p, |p| &mut p.id)?);
             }
             "removePreset" => {
@@ -167,11 +180,14 @@ impl Setup {
             "saveAction" => {
                 let mut a: CustomAction = part(args)?;
                 (a.name, a.instructions) = named(&a.name, &a.instructions, "action")?;
+                a.symbol = symbol(&a.symbol);
                 answer = json!(self.put(|c| &mut c.actions, a, |a| &mut a.id)?);
             }
             "removeAction" => {
                 let id = id()?;
                 self.edit(|c| Ok(c.actions.retain(|a| a.id != id)))?;
+                // Its hotkey and alias go with it.
+                e.host.emit("command-gone", json!(format!("act.custom-{id}")));
             }
             "saveBuiltIn" => {
                 let id = quick::BUILT_IN.iter().map(|b| b.0).find(|b| args["id"] == *b).ok_or("Niwcast doesn't know that action.")?;

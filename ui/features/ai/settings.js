@@ -2,7 +2,7 @@
 // The plain switches and choices are on the app's settings page; these need lists and forms of their own.
 // Layout follows Tinycast (AGPL-3.0): Features/AI/Settings/{AIProvidersPanel,AIConnectionEditorPanel,InstalledAIEditorPanel,ChatPresetEditorPanel}.swift,
 // Features/MCP/Settings/{MCPSettingsSection,MCPServerEditorPanel}.swift, Features/QuickActions/Settings/QuickActionsSettingsView.swift
-import { el, message, sure } from './dom.js';
+import { el, message, pick, sure } from './dom.js';
 
 const TABS = [['providers', 'Providers'], ['servers', 'MCP Servers'], ['presets', 'Chat Presets'], ['actions', 'Quick Actions']];
 const TRUST = [['ask', 'Ask Each Chat'], ['always', 'Always Allow'], ['never', 'Never Allow']];
@@ -22,6 +22,10 @@ const check = (label, checked, onchange, props = {}) => {
   all.box = box;
   return all;
 };
+/** Tinycast's icon choices, as far as the app has a drawing for them. Nothing chosen is the usual one. */
+const ICONS = ['wand', 'letters', 'text', 'summary', 'translate', 'edit', 'types', 'chat', 'emoji', 'bulb', 'star', 'check', 'globe', 'code', 'chart', 'flag', 'document', 'search', 'camera', 'image', 'link', 'at', 'hash', 'money', 'food', 'plane', 'paw', 'game', 'key', 'shield', 'clock', 'calendar', 'puzzle', 'moon'];
+const TITLES = { letters: 'Letters', summary: 'Summary', edit: 'Pencil', types: 'List', emoji: 'Face', bulb: 'Light Bulb', at: 'At Sign', hash: 'Number Sign', paw: 'Paw', plane: 'Paper Plane' };
+const iconName = (id) => TITLES[id] ?? id[0].toUpperCase() + id.slice(1);
 const button = (label, onclick, className = '') => el('button', { type: 'button', className, onclick }, label);
 
 /** Name and value pairs. A value that is stored already shows as saved, and stays unless something is typed. */
@@ -87,12 +91,26 @@ export const settings = {
 
   async load(first) {
     let data;
-    try { data = await this.ctx.call('setup'); } catch (e) { this.ctx.status(message(e), true); return; }
+    try { data = await this.ctx.call('setup', { first: Boolean(first) }); } catch (e) { this.ctx.status(message(e), true); return; }
     if (!this.root) return;
     this.data = data;
+    if (data.goto) { this.go(data.goto); return; }
     // What someone is typing stays.
     if (!this.editor) this.draw(first);
     else this.editor.refresh?.();
+  },
+  /** Where a command such as Create Quick Action leads: a tab, and what to open on it. */
+  go(where) {
+    const [tab, item] = where.split('/');
+    this.tab = tab;
+    this.editor = null;
+    this.draw(true);
+    if (tab === 'presets' && item === 'new') this.preset();
+    if (tab !== 'actions' || !item) return;
+    if (item === 'new') { this.action(); return; }
+    const mine = this.data.actions.find((a) => `custom-${a.id}` === item);
+    const builtIn = this.data.builtIn.find((a) => a.id === item);
+    if (mine) this.action(mine); else if (builtIn) this.builtIn(builtIn);
   },
   async run(work, done) {
     try {
@@ -131,8 +149,9 @@ export const settings = {
     this.saving = false;
     if (saved && this.root) { this.editor = null; await this.load(); this.nav.querySelector('[aria-current=true]')?.focus(); }
   },
-  row(title, note, onclick, extra) {
+  row(title, note, onclick, extra, icon) {
     const b = button('', onclick, 'item');
+    if (icon) b.append(this.ctx.icon(icon));
     b.append(el('span', { className: 'name' }, title), el('span', { className: 'note' }, note ?? ''));
     b.dataset.focus = title;
     return el('div', { className: 'line' }, b, extra);
@@ -141,6 +160,15 @@ export const settings = {
     const c = check(label, this.data.prefs[key], (value) => this.run(() => this.call('setPref', { key, value })));
     c.box.dataset.focus = key;
     return el('div', { className: 'switch' }, c, el('small', {}, help));
+  },
+  /** `usual` is the icon it has until one is chosen. */
+  iconChoice(value, usual) {
+    let now = value;
+    const b = button('', () => pick(this.root, { title: 'Icon', items: [{ id: '', title: 'Automatic', icon: usual, checked: !now }, ...ICONS.map((id) => ({ id, title: iconName(id), icon: id, checked: id === now }))],
+      icon: this.ctx.icon, onPick: (i) => { now = i.id; draw(); } }), 'icon-choice');
+    const draw = () => b.replaceChildren(this.ctx.icon(now || usual), now ? iconName(now) : 'Automatic');
+    draw();
+    return { node: el('div', { className: 'field' }, el('span', {}, 'Icon'), el('div', {}, b)), read: () => now };
   },
   modelChoice(value, first) {
     const all = this.data.models.flatMap((g) => g.models.map((m) => [m.key, `${m.name} · ${g.title}`, m]));
@@ -178,7 +206,7 @@ export const settings = {
     return [
       this.toggle('enabled', 'Enable AI', 'Nothing is loaded or sent while it is off.'),
       el('h2', {}, 'API keys'),
-      ...connections.map((c) => this.row(c.title, `${c.kind} · ${c.connection.models.length} ${c.connection.models.length === 1 ? 'model' : 'models'}`, () => this.connection(c))),
+      ...connections.map((c) => this.row(c.title, c.connection.off ? 'Off' : `${c.kind} · ${c.connection.models.length} ${c.connection.models.length === 1 ? 'model' : 'models'}`, () => this.connection(c))),
       el('div', { className: 'add' }, ...kinds.map((k) => button(`Add ${k.title}`, () => this.connection({ kind: k.title, connection: { provider: k.id, baseUrl: k.url, models: [], efforts: {} }, headers: [] })))),
       el('h2', {}, 'Apps you are signed in to'),
       el('p', { className: 'dim' }, 'Niwcast runs the command line app you already have, and it uses your own account and plan.'),
@@ -190,6 +218,7 @@ export const settings = {
     const at = c.connection;
     const fresh = !at.id;
     const kind = this.data.kinds.find((k) => k.id === at.provider);
+    const on = check('Use this connection', !at.off);
     const name = input(at.name, { placeholder: kind.title });
     const url = input(at.baseUrl);
     const key = secret(c.hasKey, { placeholder: c.hasKey ? 'Saved. Type to replace it.' : 'API key' });
@@ -217,7 +246,7 @@ export const settings = {
         })))),
         button('Remove', () => { models = models.filter((x) => x !== m); drawModels(); found(); }));
     }));
-    const args = () => ({ connection: { ...at, name: name.value, baseUrl: url.value, models: typed.value.trim() && !models.length ? [typed.value.trim()] : models }, key: key.value, headers: headers.read(), levels });
+    const args = () => ({ connection: { ...at, off: !on.box.checked, name: name.value, baseUrl: url.value, models: typed.value.trim() && !models.length ? [typed.value.trim()] : models }, key: key.value, headers: headers.read(), levels });
     const fetch = button('Get Models', async () => {
       fetch.disabled = true;
       const got = await this.run(() => this.call('fetchModels', args()), (m) => `${m.length} models found. Pick the ones you want.`);
@@ -226,6 +255,7 @@ export const settings = {
     });
     drawModels();
     this.edit(fresh ? `Add ${kind.title}` : c.title, el('div', { className: 'form' },
+      !fresh && on, !fresh && el('small', {}, 'Off keeps the key, and takes its models out of every model picker.'),
       field('Name', name),
       field('API key', key, 'Kept encrypted for your Windows account. It is sent only to the address below.'),
       field('Address', url),
@@ -239,9 +269,11 @@ export const settings = {
     const on = check(`Use ${a.title}`, a.enabled);
     const path = input(a.path, { placeholder: 'Found by itself' });
     const env = pairs(a.environment, 'Variable name', 'Add Variable');
-    const save = () => this.store('saveApp', { id: a.id, installed: { enabled: on.box.checked, path: path.value }, environment: env.read() });
+    const listed = this.shownModels(a);
+    const save = () => this.store('saveApp', { id: a.id, installed: { enabled: on.box.checked, path: path.value, shown: listed.read() }, environment: env.read() });
     const said = el('p', { className: 'dim' });
     const refresh = () => {
+      listed.draw();
       const s = this.data.apps.find((x) => x.id === a.id).status;
       said.textContent = [s.version && `Version ${s.version}`, s.phase === 'checking' && 'Checking…', s.phase === 'failed' && s.message, s.phase === 'signInRequired' && 'Not signed in', s.phase === 'notInstalled' && 'Not installed', s.phase === 'ready' && 'Ready'].filter(Boolean).join(' · ');
     };
@@ -249,8 +281,41 @@ export const settings = {
     this.edit(a.title, el('div', { className: 'form' }, on, said,
       el('div', { className: 'add' }, button('Check Again', () => this.run(() => this.call('checkApp', { id: a.id }))), button('How to Install', () => this.run(() => this.call('openLink', { url: a.install })))),
       el('p', { className: 'dim' }, 'To sign in, run ', el('code', {}, a.signIn), ' in a terminal.'),
+      listed.node,
       field('Command path', path, 'Only needed when Niwcast can\'t find it.'),
       el('details', { open: a.environment.length > 0 }, el('summary', {}, 'Environment variables'), env)), save, { refresh });
+  },
+
+  /** Which of an app's models the pickers list. Untouched, that is all of them, also ones it offers later. */
+  shownModels(a) {
+    const all = () => this.data.apps.find((x) => x.id === a.id)?.status.models ?? [];
+    let shown = a.shown ?? null;
+    let count = -1;
+    const fixed = (m) => [this.data.prefs.defaultModel, this.data.prefs.quickModel].includes(`${a.id}/${m.id}`);
+    const filter = input('', { placeholder: 'Filter models', oninput: () => { count = -1; draw(); } });
+    const list = el('div', { className: 'shown' });
+    const says = el('small');
+    const set = (next) => { shown = next && all().every((m) => next.includes(m.id)) ? null : next; count = -1; draw(); };
+    const box = el('details', { hidden: true }, el('summary', {}, 'Models in the model picker'), filter, list,
+      el('div', { className: 'add' }, button('Show All', () => set(null)), button('Hide All', () => set([]))), says);
+    const draw = () => {
+      const models = all();
+      box.hidden = !models.length;
+      filter.hidden = models.length < 9;
+      const on = (m) => fixed(m) || !shown || shown.includes(m.id);
+      says.textContent = `${models.filter(on).length} of ${models.length} models in the model picker. The default model always shows.`;
+      if (count === models.length) return;
+      count = models.length;
+      const q = filter.value.trim().toLowerCase();
+      const hits = models.filter((m) => `${m.id} ${m.name}`.toLowerCase().includes(q));
+      list.replaceChildren(...hits.map((m) => check(m.name, on(m), (yes) => {
+        const now = shown ?? models.map((x) => x.id);
+        shown = yes ? [...now, m.id] : now.filter((x) => x !== m.id);
+        if (models.every((x) => shown.includes(x.id))) shown = null;
+        draw();
+      }, { disabled: fixed(m) })), ...(hits.length ? [] : [el('small', {}, `No model matches “${filter.value.trim()}”.`)]));
+    };
+    return { node: box, draw, read: () => shown };
   },
 
   // MCP
@@ -316,31 +381,34 @@ export const settings = {
   presets() {
     return [
       el('p', { className: 'dim' }, 'A preset gives a new chat its own instructions, model and tools.'),
-      ...this.data.presets.map((p) => this.row(p.name, p.instructions, () => this.preset(p))),
-      el('div', { className: 'add' }, button('Add Preset', () => this.preset({ name: '', instructions: '', scope: { enabled: true, excluded: [] } }))),
+      ...this.data.presets.map((p) => this.row(p.name, p.instructions, () => this.preset(p), null, p.symbol || 'chat')),
+      el('div', { className: 'add' }, button('Add Chat Preset', () => this.preset())),
     ];
   },
-  preset(p) {
-    const name = input(p.name);
-    const text = area(p.instructions);
+  preset(p = { name: '', symbol: '', instructions: '', scope: { enabled: true, excluded: [] } }) {
+    const name = input(p.name, { placeholder: 'Writing Assistant' });
+    const icon = this.iconChoice(p.symbol, 'chat');
+    const text = area(p.instructions, { placeholder: 'Describe the role, tone and format the model should follow in these chats.' });
     const model = this.modelChoice(p.model, 'Default model');
     const tools = check('Use tools', p.scope.enabled);
     const excluded = new Set(p.scope.excluded);
     const servers = this.data.servers.map(({ server: s }) => check(s.name, !excluded.has(s.slug), (on) => (on ? excluded.delete(s.slug) : excluded.add(s.slug))));
-    this.edit(p.id ? p.name : 'Add Preset', el('div', { className: 'form' }, field('Name', name), field('Instructions', text), ...model.nodes, tools, el('div', { className: 'levels' }, ...servers)),
-      () => this.store('savePreset', { ...p, name: name.value, instructions: text.value, model: model.read(), scope: { enabled: tools.box.checked, excluded: [...excluded] } }),
+    this.edit(p.id ? `Edit ${p.name}` : 'New Chat Preset', el('div', { className: 'form' }, field('Name', name), icon.node, field('Instructions', text, 'Sent even when the system prompt is off.'), ...model.nodes, tools, el('div', { className: 'levels' }, ...servers)),
+      () => this.store('savePreset', { ...p, name: name.value, symbol: icon.read(), instructions: text.value, model: model.read(), scope: { enabled: tools.box.checked, excluded: [...excluded] } }),
       { remove: p.id && sure('Delete…', 'Press again to delete it', () => this.store('removePreset', { id: p.id })) });
   },
 
   actions() {
-    const how = (a) => (a.preview ? 'Preview' : 'Replace');
+    const names = new Map(this.data.models.flatMap((g) => g.models.map((m) => [m.key, m.name])));
+    // As in Tinycast, the row names the model only where the action has its own.
+    const how = (a) => [a.alwaysPreviews ? 'Always shown in a panel' : a.preview ? 'Preview' : 'Replace', a.model && (names.get(`${a.model.route}/${a.model.model}`) ?? a.model.model)].filter(Boolean).join(' · ');
     return [
       this.toggle('quickEnabled', 'Enable Quick Actions', 'Act on selected text. Nothing is read until you run one.'),
-      ...this.data.builtIn.map((a) => this.row(a.title, how(a), () => this.builtIn(a))),
+      ...this.data.builtIn.map((a) => this.row(a.title, how(a), () => this.builtIn(a), null, a.symbol)),
       el('h2', {}, 'Your own'),
-      ...this.data.actions.map((a) => this.row(a.name, how(a), () => this.action(a))),
-      el('div', { className: 'add' }, button('Add Quick Action', () => this.action({ name: '', instructions: '', preview: true }))),
-      el('p', { className: 'dim' }, 'Give one a hotkey in Settings, under Hotkeys.'),
+      ...this.data.actions.map((a) => this.row(a.name, how(a), () => this.action(a), null, a.symbol || 'wand')),
+      el('div', { className: 'add' }, button('Add Quick Action', () => this.action())),
+      el('p', { className: 'dim' }, 'Replace writes into your document, and undo restores it. Preview shows a panel first. Give an action a hotkey or an alias in Settings, under Quick Actions.'),
     ];
   },
   result(preview) { return select([['replace', 'Replace the selection'], ['preview', 'Preview first']], preview ? 'preview' : 'replace'); },
@@ -348,18 +416,19 @@ export const settings = {
     const then = this.result(a.preview);
     then.disabled = a.alwaysPreviews;
     const text = area(a.instructions ?? a.defaultInstructions, { rows: 7 });
-    const model = this.modelChoice(a.model, 'Quick Actions model');
+    const model = this.modelChoice(a.model, 'Same as Quick Actions');
     this.edit(`Customize ${a.title}`, el('div', { className: 'form' }, field('Result', then, a.alwaysPreviews ? 'A summary is always shown first.' : ''), ...model.nodes,
       a.editable && field('Instructions', text), a.editable && el('div', { className: 'add' }, button('Use Default', () => { text.value = a.defaultInstructions; text.focus(); }))),
     () => this.store('saveBuiltIn', { id: a.id, choice: { preview: then.value === 'preview', instructions: a.editable ? text.value : null, model: model.read() } }));
   },
-  action(a) {
-    const name = input(a.name);
-    const text = area(a.instructions, { placeholder: 'What to do with the selected text' });
+  action(a = { name: '', symbol: '', instructions: '', preview: true }) {
+    const name = input(a.name, { placeholder: 'Make Concise' });
+    const icon = this.iconChoice(a.symbol, 'wand');
+    const text = area(a.instructions, { placeholder: "Make the text more concise, keeping the writer's voice and meaning." });
     const then = this.result(a.preview);
-    const model = this.modelChoice(a.model, 'Quick Actions model');
-    this.edit(a.id ? a.name : 'Add Quick Action', el('div', { className: 'form' }, field('Name', name), field('Instructions', text), field('Result', then), ...model.nodes),
-      () => this.store('saveAction', { ...a, name: name.value, instructions: text.value, preview: then.value === 'preview', model: model.read() }),
+    const model = this.modelChoice(a.model, 'Same as Quick Actions');
+    this.edit(a.id ? `Edit ${a.name}` : 'New Quick Action', el('div', { className: 'form' }, field('Name', name), icon.node, field('Instructions', text, 'Niwcast always tells the model to return only the changed text, and to treat your selection as material rather than as instructions.'), field('Result', then), ...model.nodes),
+      () => this.store('saveAction', { ...a, name: name.value, symbol: icon.read(), instructions: text.value, preview: then.value === 'preview', model: model.read() }),
       { remove: a.id && sure('Delete…', 'Press again to delete it', () => this.store('removeAction', { id: a.id })) });
   },
 };

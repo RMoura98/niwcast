@@ -57,6 +57,10 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    /// Quick actions have a switch of their own, and work with the chat turned off.
+    pub fn any_on(&self) -> bool {
+        self.enabled || self.quick_enabled
+    }
     /// A value of the wrong kind falls back to its default, and leaves the others alone.
     pub fn read(v: &Value) -> Self {
         let mut all = json!(Self::default());
@@ -150,8 +154,8 @@ pub fn schema(models: Vec<(String, String)>) -> Vec<Field> {
         field("systemPrompt", "System prompt", "Sent with every message.", Control::Text),
         field("mcpEnabled", "Enable MCP servers", "Lets a chat use the tools of the servers you add in AI Settings.", Control::Toggle),
         field("quickEnabled", "Enable Quick Actions", "Act on selected text. Nothing is read until you run one.", Control::Toggle),
-        field("quickModel", "Quick Actions model", "", with("Same as AI Chat")),
-        field("quickEffort", "Quick Actions reasoning effort", "", efforts()),
+        field("quickModel", "Quick Action model", "Unless an action sets its own.", with("Same as chat")),
+        field("quickEffort", "Quick Action reasoning effort", "", efforts()),
         field("targetLanguage", "Translate to", "", languages),
     ]
 }
