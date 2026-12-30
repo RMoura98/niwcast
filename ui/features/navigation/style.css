@@ -4,3 +4,14 @@
 .f-navigation .accessory { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .f-navigation .minimized .icon { opacity: .5; }
 .f-navigation .minimized .title { color: var(--dim); }
+
+/* Features/MenuSearch/UI/MenuSearchList.swift */
+.f-navigation .menu-items { height: 100%; overflow-y: auto; scrollbar-gutter: stable; padding: 6px 0 8px 8px; }
+/* An app can have thousands of entries. The ones out of sight aren't laid out. */
+.f-navigation .menu-items .row { content-visibility: auto; contain-intrinsic-height: 38px; }
+.f-navigation .path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-weight: 400; font-size: 12px; }
+.f-navigation .menu-items .title { flex: none; max-width: 65%; }
+.f-navigation .menu-items .keys { margin-left: auto; }
+.f-navigation .note { padding: 6px 8px 2px; color: var(--dim); font-weight: 400; }
+.f-navigation .empty { gap: 4px; padding: 0 60px; }
+.f-navigation .empty small { font-size: 12px; color: var(--faint); }
