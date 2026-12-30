@@ -1,12 +1,7 @@
 //! What the settings window asks of the app.
 use crate::{features, general, panel, results, App};
-<<<<<<< Updated upstream
-use niwcast_feature::{Collection, Outcome, Result, Row, Value};
+use niwcast_feature::{Collection, Outcome, Result, Row, Value, Values};
 use niwcast_settings::shell::{Area, Fallback, InstalledApp, Shell};
-=======
-use niwcast_feature::{Outcome, Result, Value, Values};
-use niwcast_settings::shell::{Area, InstalledApp, Shell};
->>>>>>> Stashed changes
 use serde_json::json;
 use std::{collections::BTreeMap, sync::atomic::Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
