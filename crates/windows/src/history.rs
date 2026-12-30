@@ -1,7 +1,7 @@
 //! The rules of clipboard history, with no Windows calls.
 //! Ported from Tinycast's `Features/Clipboard/Model/ClipboardStore.swift` (AGPL-3.0).
 //! Different here: everything is held in memory and saved as one encrypted file, not SQLite,
-//! and unpinned history stops at `MAX_ITEMS`.
+//! so unpinned history also stops at `MAX_ITEMS` entries and `MAX_TOTAL` bytes of text.
 
 use crate::classify::{classify, TextForm};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,9 @@ use std::collections::HashMap;
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
 /// A longer copy is skipped, because cutting it would lose its end.
 pub(crate) const MAX_TEXT_CHARS: usize = 32_000;
-pub(crate) const MAX_ITEMS: usize = 1000;
+/// Far more than people copy in the longest time offered. Every change writes the whole file again.
+pub(crate) const MAX_ITEMS: usize = 10_000;
+const MAX_TOTAL: usize = 16 << 20;
 /// Selecting a whole folder must not push everything else out of history.
 pub(crate) const MAX_FILES: usize = 32;
 const SEARCH_LIMIT: usize = 200;
@@ -140,14 +142,15 @@ impl History {
     }
 
     pub fn prune(&mut self, now: u64) -> Vec<String> {
-        let cutoff = self.retention_days.map_or(0, |d| now.saturating_sub(u64::from(d) * DAY_MS));
-        let mut unpinned = 0;
+        let cutoff = self.cutoff(now);
+        let (mut unpinned, mut bytes) = (0, 0);
         self.drop_where(|item| {
             if item.pinned_at.is_some() {
                 return false;
             }
             unpinned += 1;
-            unpinned > MAX_ITEMS || item.created_at < cutoff
+            bytes += item.text.len();
+            unpinned > MAX_ITEMS || bytes > MAX_TOTAL || item.created_at < cutoff
         })
     }
 
@@ -170,6 +173,40 @@ impl History {
             !gone
         });
         images
+    }
+
+    /// Puts in an entry from a backup, another PC or another program, at the place its date gives it. Text that is
+    /// already here is not added twice. Then `replace` says whether it takes over the pin, and otherwise a pin only
+    /// ever comes. After Tinycast's `importStoredItems` and `ClipboardSyncSource.swift`.
+    pub fn restore(&mut self, mut item: ClipItem, replace: bool, now: u64) -> Result<Vec<String>, String> {
+        if item.kind == ClipKind::Text {
+            if item.text.trim().is_empty() || item.text.chars().count() > MAX_TEXT_CHARS {
+                return Err("Some entries are empty or too long.".into());
+            }
+            item.form = Some(classify(&item.text));
+        }
+        // A clock that is ahead elsewhere must not keep an entry on top for good.
+        item.created_at = item.created_at.min(now);
+        let same = |i: &ClipItem| i.kind == item.kind && if i.kind == ClipKind::Text { i.text == item.text } else { i.id == item.id };
+        let known = self.items.iter().position(|i| same(i) && i.pinned_at.is_some()).or_else(|| self.items.iter().position(same));
+        if let Some(at) = known {
+            let old = self.items.remove(at);
+            item.id = old.id;
+            item.created_at = item.created_at.max(old.created_at);
+            item.pinned_at = if replace { item.pinned_at } else { old.pinned_at.or(item.pinned_at) };
+            item.source_app = item.source_app.or(old.source_app);
+        } else if item.pinned_at.is_none() && item.created_at < self.cutoff(now) {
+            return Err("Some entries are older than Clipboard History keeps them.".into());
+        } else if item.id.is_empty() {
+            item.id = self.new_id(now);
+        }
+        let at = self.items.iter().position(|i| i.created_at <= item.created_at).unwrap_or(self.items.len());
+        self.items.insert(at, item);
+        Ok(self.prune(now))
+    }
+
+    fn cutoff(&self, now: u64) -> u64 {
+        self.retention_days.map_or(0, |d| now.saturating_sub(u64::from(d) * DAY_MS))
     }
 
     pub fn get(&self, id: &str) -> Option<&ClipItem> {
@@ -344,5 +381,48 @@ mod tests {
         let file = h.items[0].id.clone();
         assert!(h.set_text(&file, "x".into()).is_err());
         assert_eq!(h.items[2].text, "https://example.com");
+    }
+
+    fn text_entry(text: &str, created_at: u64, pinned_at: Option<u64>) -> ClipItem {
+        ClipItem { id: String::new(), kind: ClipKind::Text, text: text.into(), form: None, size: None, created_at, pinned_at, source_app: None }
+    }
+
+    #[test]
+    fn restored_entries_find_their_place() {
+        let now = 100 * DAY_MS;
+        let mut h = History { retention_days: Some(30), ..History::new(vec![]) };
+        for (text, at) in [("old", now - 9000), ("new", now - 1000)] {
+            h.restore(text_entry(text, at, None), true, now).unwrap();
+        }
+        h.restore(text_entry("https://a.example", now - 5000, None), true, now).unwrap();
+        let texts = |h: &History| h.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&h), ["new", "https://a.example", "old"]);
+        assert_eq!(h.items[1].form, Some(TextForm::Link));
+        assert!(h.items.iter().all(|i| !i.id.is_empty()) && h.items[0].id != h.items[1].id);
+        // Again, later and pinned: no second one, and the id stays.
+        let id = h.items[2].id.clone();
+        h.restore(text_entry("old", now, Some(now)), true, now).unwrap();
+        assert_eq!((texts(&h).len(), h.items[0].id.clone(), h.items[0].pinned_at), (3, id, Some(now)));
+        // Raycast's copy never unpins, and another PC's does.
+        h.restore(text_entry("old", 5, None), false, now).unwrap();
+        assert!(h.items[0].pinned_at.is_some() && h.items[0].created_at == now);
+        h.restore(text_entry("old", 5, None), true, now).unwrap();
+        assert_eq!(h.items[0].pinned_at, None);
+        // Too old, unless pinned. Empty never.
+        assert!(h.restore(text_entry("ancient", 5, None), true, now).is_err());
+        assert!(h.restore(text_entry("ancient", 5, Some(6)), true, now).is_ok());
+        assert!(h.restore(text_entry(" ", now, None), true, now).is_err());
+        // A clock that runs ahead.
+        h.restore(text_entry("future", now + DAY_MS, None), true, now).unwrap();
+        assert_eq!(h.items[0].created_at, now);
+    }
+
+    #[test]
+    fn long_texts_together_have_a_limit() {
+        let mut h = History::new(vec![]);
+        for i in 0..700 {
+            h.restore(text_entry(&format!("{i}{}", "x".repeat(MAX_TEXT_CHARS - 5)), 1000 + i, None), true, 5000).unwrap();
+        }
+        assert!(h.items.len() < 600 && h.items[0].text.starts_with("699"), "{}", h.items.len());
     }
 }

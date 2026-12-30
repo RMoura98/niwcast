@@ -62,6 +62,8 @@ struct Inner {
     leftovers: Mutex<Option<(String, Vec<Leftover>)>>,
     /// What the Quick Look window shows, while that is open.
     looking: Mutex<Option<Looking>>,
+    /// The copied file beside the clipboard list, whose pages may be drawn.
+    copied: Mutex<Option<String>>,
     /// What the volume box shows, and how often it was asked for.
     volume_box: Mutex<(u64, Value)>,
     microphone_busy: AtomicBool,
@@ -94,6 +96,7 @@ impl FilesSystem {
             library,
             confirm: Confirm::default(),
             looking: Mutex::default(),
+            copied: Mutex::default(),
             volume_box: Mutex::default(),
             run: Mutex::default(),
             line: Mutex::default(),
@@ -279,6 +282,12 @@ impl Feature for FilesSystem {
                     None => Looking::Picture(json!({ "name": "Image", "type": text("type")?, "image": text("image")? })),
                 };
                 inner.quick_look(what, args["toggle"] == json!(true))
+            }
+            "previewCopied" => {
+                let path = text("path")?;
+                let shown = inner.show_file(local_file(&path)?, false);
+                *lock(&inner.copied) = Some(path);
+                Ok(shown)
             }
             "closeQuickLook" => {
                 inner.close_quick_look();
@@ -649,9 +658,10 @@ impl Inner {
         local_file(path)
     }
 
-    /// As `known_file`. The file in Quick Look may be a copied one, which works with file search off.
+    /// As `known_file`. The file in Quick Look or beside the clipboard list may be a copied one, which works with file search off.
     fn shown_file<'a>(&self, path: &'a str) -> Result<&'a str> {
         let looking = matches!(&*lock(&self.looking), Some(Looking::File(now)) if now == path);
+        let looking = looking || lock(&self.copied).as_deref() == Some(path);
         if looking { local_file(path) } else { self.known_file(path) }
     }
 
@@ -1143,7 +1153,10 @@ impl Inner {
             if matches!(app.removal, Removal::Store(_)) {
                 let done = inner.ops.uninstall(&app);
                 return match done {
-                    Ok(()) => inner.host.toast(&format!("{} was uninstalled", app.name)),
+                    Ok(()) => {
+                        inner.host.emit("app-uninstalled", Value::Null);
+                        inner.host.toast(&format!("{} was uninstalled", app.name));
+                    }
                     Err(e) => {
                         inner.failed(&format!("Couldn’t Uninstall {}", app.name), e, None);
                         inner.host.show_view("confirm");
@@ -1162,6 +1175,7 @@ impl Inner {
             // It may still be deleting its own folders.
             std::thread::sleep(Duration::from_millis(pause));
             lock(&inner.installed).clear();
+            inner.host.emit("app-uninstalled", Value::Null);
             let left = uninstall::leftovers(&app, &others, &inner.ops.leftover_roots());
             inner.host.toast(&if left.is_empty() {
                 format!("{} was uninstalled", app.name)

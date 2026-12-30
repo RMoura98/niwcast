@@ -3,9 +3,10 @@
 
 use super::{image, on_shell_thread, take_string, wide};
 use crate::apps::{fold, is_app, uninstalls, App, AppKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 use windows::core::{w, Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, PROPERTYKEY, SIZE};
 use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
@@ -68,8 +69,7 @@ fn apps_folder() -> windows::core::Result<Vec<App>> {
                 id,
                 name,
                 path,
-                subtitle: None,
-                keywords: vec![],
+                ..App::default()
             });
         }
     }
@@ -86,6 +86,8 @@ fn add_shortcuts(apps: &mut Vec<App>) {
             collect_shortcuts(Path::new(&dir), 0, &mut files);
         }
     }
+    // By name and by program: when the shortcut arrived, the oldest first. An update may add another.
+    let mut arrived: HashMap<String, u64> = HashMap::new();
     for file in files {
         let Some(shortcut) = file.to_str().map(str::to_owned) else { continue };
         let Some(name) = display_name(&shortcut) else { continue };
@@ -94,6 +96,12 @@ fn add_shortcuts(apps: &mut Vec<App>) {
         } else {
             link_target(&shortcut).unwrap_or_default()
         };
+        let created = fs::metadata(&file).and_then(|m| m.created()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        if let Some(created) = created.map(|t| t.as_secs()) {
+            for key in [Some(fold(&name)), target.as_deref().map(fold)].into_iter().flatten() {
+                arrived.entry(key).and_modify(|t| *t = created.min(*t)).or_insert(created);
+            }
+        }
         // Arguments can make one program do different things, so only a plain repeat is dropped.
         let repeat = arguments.is_empty() && target.as_deref().is_some_and(|t| paths.contains(&fold(t)));
         if repeat || names.contains(&fold(&name)) || !is_app(&name, target.as_deref(), &shortcut) || uninstalls(&arguments)
@@ -107,10 +115,12 @@ fn add_shortcuts(apps: &mut Vec<App>) {
             name,
             kind: AppKind::Desktop,
             path: target,
-            subtitle: None,
-            keywords: vec![],
             shell_target: shortcut,
+            ..App::default()
         });
+    }
+    for app in apps {
+        app.installed_at = arrived.get(&fold(&app.name)).or_else(|| arrived.get(&fold(app.path.as_deref()?))).copied();
     }
 }
 
@@ -193,6 +203,21 @@ pub fn icon_png(app: &App, size: u32) -> Option<Vec<u8>> {
             }
         }
         image::encode(&icon.0, icon.1)
+    })?
+}
+
+pub fn file_png(path: &str, size: u32) -> Option<Vec<u8>> {
+    let path = wide(path);
+    on_shell_thread(|| {
+        let size = SIZE { cx: size as i32, cy: size as i32 };
+        // SAFETY: `path` outlives the call, and `Bitmap` frees the bitmap we now own.
+        let bitmap = unsafe {
+            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None).ok()?;
+            image::Bitmap(factory.GetImage(size, SIIGBF_BIGGERSIZEOK).ok()?)
+        };
+        let (mut rgba, size) = image::pixels(bitmap.0)?;
+        image::restore_alpha(&mut rgba);
+        image::encode(&rgba, size)
     })?
 }
 

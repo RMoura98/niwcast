@@ -16,6 +16,7 @@ serde_json = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
+sha2 = "0.10"
 ureq = "3"
 niwcast-calendar-widgets = { path = "../crates/calendar-widgets" }
 niwcast-ai = { path = "../crates/ai" }

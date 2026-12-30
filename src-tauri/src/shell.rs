@@ -1,7 +1,8 @@
 //! What the settings window asks of the app.
-use crate::{features, general, panel, results, App};
+use crate::{clip_backup, features, general, panel, results, App};
 use niwcast_feature::{Outcome, Result, Value};
 use niwcast_settings::shell::{Area, InstalledApp, Shell};
+use niwcast_windows::ClipboardHistory;
 use serde_json::json;
 use std::{collections::BTreeMap, sync::atomic::Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -16,6 +17,10 @@ impl AppShell {
     fn state(&self) -> State<'_, App> {
         self.0.state()
     }
+
+    fn clipboard(&self) -> Result<ClipboardHistory> {
+        self.state().results.clipboard().ok_or_else(|| "Clipboard history is off.".into())
+    }
 }
 
 impl Shell for AppShell {
@@ -26,6 +31,7 @@ impl Shell for AppShell {
             Area { schema: general::schema(), settings: general::values(&state.settings()), ..area(GENERAL, "General") },
             Area {
                 commands: state.results.own_commands(),
+                collections: if state.results.clipboard().is_some() { clip_backup::collections() } else { vec![] },
                 ..area(OWN, "Niwcast")
             },
             Area { commands: state.results.windows_settings(), ..area("windows-settings", "Windows Settings") },
@@ -58,16 +64,28 @@ impl Shell for AppShell {
     }
 
     fn export(&self, area: &str, collection: &str) -> Result<BTreeMap<String, Value>> {
+        if area == OWN {
+            return clip_backup::export(&self.clipboard()?, collection);
+        }
         self.state().features.export(area, collection)
     }
 
     fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result {
+        if area == OWN {
+            clip_backup::import(&self.clipboard()?, collection, key, value)?;
+            let _ = self.0.emit("results-changed", "clipboard");
+            return Ok(());
+        }
         self.state().features.import(area, collection, key, value)
     }
 
     fn run(&self, command: &str, query: &str) -> Result {
         let state = self.state();
-        match state.results.run(&self.0, &results::row_of(command), "open", query) {
+        let row = results::row_of(command);
+        if state.results.put_away(&row) {
+            return Ok(());
+        }
+        match state.results.run(&self.0, &row, "open", query) {
             Ok(Outcome::View(view)) => panel::show_view(&self.0, &view, "command hotkey"),
             Ok(Outcome::Fill(text)) => panel::show_with(&self.0, &text, "command hotkey"),
             Ok(Outcome::Status(text)) => features::toast(&self.0, &text),
