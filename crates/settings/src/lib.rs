@@ -580,7 +580,11 @@ impl Inner {
             // The address holds a code that works once, so it goes nowhere else, and never into the log.
             // The extensions area takes it only while the person is signing in, and only with the state it sent.
             Link::SignIn if !self.shell.areas().iter().any(|a| a.id == "extensions") => return Err(UNKNOWN_LINK.into()),
-            Link::SignIn => return self.host.ask("extensions", "signInReturned", json!({ "url": address })).map(drop),
+            // What went wrong while signing in is the extensions area's to say.
+            Link::SignIn => {
+                let handed = self.host.ask("extensions", "signInReturned", json!({ "url": address }));
+                return handed.map(drop).map_err(|_| UNKNOWN_LINK.into());
+            }
             Link::Chat(id) => {
                 self.available(links::AI_CHAT)?;
                 return self.host.ask("ai", "openChat", json!({ "id": id })).map(drop);
