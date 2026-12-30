@@ -21,7 +21,7 @@
   <img src="docs/images/panel.png" alt="Niwcast converting 12 euros to Norwegian kroner">
 </p>
 
-Press **Alt+Shift+Space**, type a few letters, press **Enter**. Your hands stay on the keyboard.
+Press **Alt+Space**, type a few letters, press **Enter**. Your hands stay on the keyboard.
 
 - **Quick to appear.** The panel is ready to type in about 55 ms after the hotkey, measured on a Windows PC.
 - **No account, no telemetry.** There is nothing to sign up for.
@@ -96,14 +96,15 @@ This builds Niwcast and starts it.
 
 | Key | Does |
 |---|---|
-| Alt+Shift+Space | Open or close Niwcast |
+| Alt+Space | Open or close Niwcast |
 | ↑ ↓ | Move |
 | Enter | Run the main action |
 | Ctrl+K | Show all actions |
 | Ctrl+, | Open settings |
 | Esc | Clear the text, go back, then close |
 
-You can change the hotkey in the [settings file](docs/development.md#settings-and-log).
+If another app, such as Raycast, already uses Alt+Space, Niwcast opens with **Alt+Shift+Space** instead. You can change
+the hotkey in the [settings file](docs/development.md#settings-and-log).
 
 ## License
 
