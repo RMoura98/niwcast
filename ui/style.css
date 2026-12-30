@@ -20,24 +20,32 @@ button, input { font: inherit; color: inherit; background: none; border: 0; outl
 [hidden] { display: none !important; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
-#panel { height: 100%; display: grid; grid-template: 64px minmax(0, 1fr) 40px / minmax(0, 1fr); position: relative; }
-header { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+/* The search field and the buttons at the bottom float over the list, which fades out beneath them. */
+#panel { --head: 56px; --foot: 52px; height: 100%; position: relative; }
+#panel > header { position: absolute; inset: 0 0 auto; z-index: 2; height: var(--head); display: flex; align-items: center; gap: 10px; padding: 0 16px; }
 #glass { width: 24px; display: grid; place-items: center; color: var(--dim); }
 #glass svg { pointer-events: none; }
 #back { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--select); }
 #query { flex: 1; min-width: 0; font-size: 20px; font-weight: 400; height: 36px; user-select: text; }
 ::placeholder { color: var(--faint); opacity: 1; }
 
-#body { min-height: 0; display: flex; flex-direction: column; }
+#body { height: 100%; display: flex; flex-direction: column; }
+#strips:not(:empty) { flex: none; margin-top: var(--head); }
 /* The scrollbar takes the place of the right padding. */
-#list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 0 8px 8px; }
+#list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: calc(var(--head) + 4px) 0 calc(var(--foot) + 8px) 8px; scroll-padding: calc(var(--head) + 4px) 0 calc(var(--foot) + 4px);
+  --over: calc(var(--head) + 32px); --under: calc(var(--foot) + 28px); }
+#strips:not(:empty) + #list { padding-top: 4px; scroll-padding-top: 4px; --over: 24px; }
+/* app.js sets how far each end has faded. Ported from Tinycast (AGPL-3.0): Tinycast/DesignSystem/Scrolling/EdgeDissolve.swift */
+#list.fades { mask-image: linear-gradient(transparent, rgb(0 0 0 / var(--top-ink, 1)) calc(var(--over) / 2), #000 var(--over), #000 calc(100% - var(--under)),
+  rgb(0 0 0 / var(--low-ink, 1)) calc(100% - var(--under) / 2), transparent); }
+#list::-webkit-scrollbar-track { margin: var(--head) 0 var(--foot); }
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: rgb(var(--ink) / .16); border-radius: 4px; border: 1px solid transparent; background-clip: padding-box; }
 h2 { font-size: 11px; font-weight: 500; line-height: 16px; color: var(--dim); padding: 12px 8px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 small { font: inherit; color: var(--faint); margin-left: 6px; font-variant-numeric: tabular-nums; }
 h2:first-child { padding-top: 4px; }
 .row { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px; border-radius: 10px; }
-.row:hover { background: var(--hover); }
+.row:hover { background: var(--hover); transition: background .12s ease-out; }
 .row[aria-selected=true] { background: var(--select); }
 .icon { flex: none; width: 26px; height: 26px; display: grid; place-items: center; font-size: 19px; line-height: 24px; }
 .icon img { max-width: 24px; max-height: 24px; }
@@ -83,7 +91,7 @@ h2:first-child { padding-top: 4px; }
 /* Clipboard: the list, a line, then the selected entry. */
 body.split #body { flex-direction: row; }
 body.split #list { flex: 0 0 291px; border-right: 1px solid var(--line); }
-#preview { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px 6px; }
+#preview { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: var(--head) 12px var(--foot); }
 #preview .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #preview .stage > svg { width: 48px; height: 48px; stroke-width: 1; margin: auto; color: var(--faint); }
 #preview .stage img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); }
@@ -109,33 +117,53 @@ body.split #list { flex: 0 0 291px; border-right: 1px solid var(--line); }
 body.digits .digit { display: block; }
 body.digits .digit { margin-left: auto; }
 body.digits .accessory:has(+ .digit) { display: none; }
-.empty { height: 100%; display: grid; place-content: center; text-align: center; color: var(--dim); font-weight: 400; }
+.empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: var(--dim); font-weight: 400; }
+/* The same magnifier for a feature's page that has only the words. */
+#list.custom .empty:not(:has(svg))::before { content: ''; width: 30px; height: 30px; background: rgb(var(--ink) / .28);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.3' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4.500'/%3E%3Cpath d='m11.300 11.300 3.700 3.700'/%3E%3C/svg%3E") center / contain no-repeat; }
+.empty svg { width: 30px; height: 30px; stroke-width: 1.3; color: rgb(var(--ink) / .28); }
 
-footer { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--bar); }
-footer button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
-#primary[hidden] + .rule { display: none; }
-footer button:hover, footer button[aria-expanded=true] { background: var(--select); }
-#menu-button { width: 28px; padding: 0; justify-content: center; }
+#panel > footer { position: absolute; inset: auto 0 0; z-index: 2; height: var(--foot); display: flex; align-items: center; gap: 8px; padding: 0 8px; pointer-events: none; }
+#panel > footer button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; white-space: nowrap; pointer-events: auto; transition: background .12s ease-out; }
+#panel > footer button:hover, #panel > footer button[aria-expanded=true] { background: var(--select); }
+/* What floats over the list is a little lighter than the panel and blurs the rows beneath. */
+#menu-button, #group, #status:not(:empty), body.slim #slots button { background: rgb(var(--ink) / .07); backdrop-filter: blur(16px); box-shadow: inset 0 0 0 1px rgb(var(--ink) / .09); }
+#group { flex: none; margin-left: auto; display: flex; gap: 2px; height: 36px; padding: 4px; border-radius: 18px; pointer-events: auto; }
+#group:not(:has(button:not([hidden]))) { display: none; }
+#panel #menu-button { flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; justify-content: center; color: var(--dim); }
+#panel #menu-button:hover, #panel #menu-button[aria-expanded=true] { background: rgb(var(--ink) / .14); color: var(--text); }
 #actions-button { color: var(--dim); }
-#status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-weight: 400; }
+#status { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 12px; line-height: 28px; border-radius: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-weight: 400; }
 #status.error { color: #fca5a5; }
-.rule { width: 1px; height: 14px; background: rgb(var(--ink) / .2); }
 kbd { font: 500 11px/16px Inter, "Segoe UI", sans-serif; min-width: 18px; height: 18px; padding: 0 4px; text-align: center; color: var(--dim); border: 1px solid rgb(var(--ink) / .2); border-radius: 4px; }
 
-#menu { position: absolute; bottom: 46px; width: 350px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / .5); overflow: hidden; }
-#menu.top { top: 54px; right: 12px; bottom: auto; width: 220px; }
+#menu { position: absolute; z-index: 3; bottom: 50px; width: 320px; background: var(--raised); border: 1px solid rgb(var(--ink) / .14); border-radius: 16px; overflow: hidden; transform-origin: bottom right; }
+#menu.left { width: 276px; transform-origin: bottom left; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) #panel.enter { animation: panel-in .18s cubic-bezier(.2, 0, 0, 1); }
+  :root:not([data-still]) #menu { animation: menu-in .12s ease-out; }
+  :root:not([data-still]) #menu.leave { animation: menu-out .1s ease-in forwards; pointer-events: none; }
+}
+@keyframes panel-in { from { opacity: 0; transform: scale(.98); } }
+@keyframes menu-in { from { opacity: 0; transform: scale(.95); } }
+@keyframes menu-out { to { opacity: 0; transform: scale(.97); } }
+#menu.top { top: 50px; right: 12px; bottom: auto; width: 220px; transform-origin: top right; }
 #menu.top #menu-query { position: fixed; top: 0; opacity: 0; pointer-events: none; }
 #menu .keys svg { width: 14px; height: 14px; }
 #menu.left { left: 8px; } #menu.right { right: 8px; }
-#menu-list { padding: 6px 7px; max-height: 290px; overflow-y: auto; }
+#menu-list { padding: 6px; max-height: 292px; overflow-y: auto; }
 #menu h2 { padding: 5px 8px; }
-#menu .row { height: 32px; gap: 8px; border-radius: 6px; }
+#menu .row { height: 36px; gap: 8px; border-radius: 10px; margin-top: 1px; }
+#menu hr { height: 1px; margin: 6px 8px; border: 0; background: var(--line); }
+#menu .destructive { color: #ff6961; }
+[data-theme=light] #menu .destructive { color: #d70015; }
 #menu .row svg { width: 16px; height: 16px; }
 #menu .keys { margin-left: auto; display: flex; gap: 3px; }
 #menu-query { width: 100%; height: 38px; padding: 0 15px; border-top: 1px solid var(--line); font-weight: 400; user-select: text; }
-#menu .empty { height: 48px; }
+#menu .empty { height: 36px; }
 .icon.waiting svg { visibility: hidden; }
-#list.custom { padding: 0; }
+#list.custom { flex: none; height: calc(100% - var(--head) - var(--foot)); margin: var(--head) 0 var(--foot); padding: 0; scroll-padding: 0; }
+#list.custom::-webkit-scrollbar-track { margin: 0; }
 #list.custom > div { height: 100%; }
 body.toast { background: transparent; display: grid; place-items: center; }
 #toast { max-width: 440px; padding: 9px 16px; border-radius: 10px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -144,11 +172,10 @@ body.toast { background: transparent; display: grid; place-items: center; }
 .card.error div:last-child { font-size: 13px; font-weight: 400; white-space: normal; line-height: 18px; color: var(--dim); }
 /* The slim bar: only the header, with a few shortcuts beside the search field. */
 body.slim #body, body.slim footer { visibility: hidden; }
-body.slim header { border-color: transparent; }
 #slots { display: none; gap: 6px; }
 body.slim #slots { display: flex; }
-#slots button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); }
-#slots button:hover, #slots button:focus { background: var(--select); color: var(--text); }
+#slots button { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); }
+body.slim #slots button:hover, body.slim #slots button:focus { background: var(--select); color: var(--text); }
 
 /* The title bar of a window. bridge.js draws it, and features.rs knows its height and the width of a button.
    A page with `data-under-bar` on its html element fills the whole window and keeps clear of the buttons itself. */

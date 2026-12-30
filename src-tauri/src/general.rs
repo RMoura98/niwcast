@@ -13,6 +13,19 @@ const TONES: &[(&str, &str)] = &[
     ("dark", "👋🏿"),
 ];
 
+/// What the compact bar's buttons can open, in Tinycast's order (AGPL-3.0): Tinycast/Features/Launcher/Model/CommandID.swift
+const BAR: &[(&str, &str)] = &[
+    ("", "None"),
+    ("cmd:clipboard", "Clipboard History"),
+    ("cmd:emoji", "Search Emoji & Symbols"),
+    ("f:files-system/search-files", "Search Files"),
+    ("f:quicklinks/search", "Search Quicklinks"),
+    ("f:notes-snippets/snippets.search", "Search Snippets"),
+    ("f:notes-snippets/notes.show", "Show Notes"),
+    ("f:calendar-widgets/my-schedule", "My Schedule"),
+    ("f:ai/quick-ai", "Quick AI"),
+];
+
 /// Each key is a key of settings.json.
 pub fn schema() -> Vec<Field> {
     let choice = |options: &[(&str, &str)]| Control::Choice {
@@ -32,8 +45,13 @@ pub fn schema() -> Vec<Field> {
         ("hideOnBlur", "Close when another window is clicked", "", on()),
         ("appearance", "Appearance", "", choice(&[("system", "System"), ("light", "Light"), ("dark", "Dark")])),
         ("glass", "Glass background", "Lets the desktop show through the launcher, blurred.", on()),
+        ("animations", "Show animations", "", on()),
         ("interfaceSize", "Interface size", "", choice(&[("1.0", "Default"), ("1.1", "Large"), ("1.2", "Larger")])),
         ("windowMode", "Window mode", "", choice(&[("expanded", "Expanded"), ("compact", "Compact")])),
+        ("barButton1", "Compact bar, first button", "", choice(BAR)),
+        ("barButton2", "Compact bar, second button", "", choice(BAR)),
+        ("barButton3", "Compact bar, third button", "", choice(BAR)),
+        ("barButton4", "Compact bar, fourth button", "", choice(BAR)),
         ("followCursor", "Follow the cursor across displays", "", on()),
         ("numberFormat", "Number format", "", choice(&[("system", "System"), ("english", "English")])),
         ("showSuggestions", "Show suggestions", "", on()),

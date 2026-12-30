@@ -11,9 +11,9 @@ const el = (tag, cls, text) => {
 const { SHAPES, drawing } = window.niwcast;
 
 const VIEWS = {
-  root: 'Search for apps and commands...',
-  clipboard: 'Type to filter entries...',
-  emoji: 'Search emoji and symbols...',
+  root: 'Search for apps and commands…',
+  clipboard: 'Type to filter entries…',
+  emoji: 'Search emoji and symbols…',
 };
 let COLUMNS = 8;
 // The menu at the top right of a page. Titles and order from Tinycast (AGPL-3.0):
@@ -47,7 +47,7 @@ let custom = null, strips = []; // A feature's own view, and what features show 
 let pointer = null; // Ignore hover until the mouse really moves, so rows appearing under it are not picked.
 
 const status = (text = '', error = false) => {
-  $('status').textContent = text;
+  $('status').textContent = text ?? '';
   $('status').classList.toggle('error', error);
 };
 
@@ -198,9 +198,26 @@ function draw() {
   home = list;
   drawMore();
   if (!rows.length) {
-    list.append(el('p', 'empty', !$('query').value && filterNow()?.[3] || (view === 'emoji' ? 'No emoji found' : 'No results')));
+    const none = !$('query').value && filterNow()?.[3] || { emoji: 'No emoji found', clipboard: 'No matching entries', root: 'No results' }[view] || 'No results';
+    list.append(nothing(none, view === 'clipboard' && !$('query').value ? 'clipboard' : 'search'));
   }
   select(Math.min(selected, Math.max(rows.length - 1, 0)));
+  edges();
+}
+
+function nothing(text, symbol) {
+  const node = el('div', 'empty');
+  node.append(drawing(symbol), el('p', '', text));
+  return node;
+}
+
+// How far the rows at each end have faded, from how much is hidden there.
+function edges() {
+  const list = $('list'), hidden = list.scrollHeight - list.clientHeight, fades = !custom && hidden > 1;
+  list.classList.toggle('fades', fades);
+  if (!fades) return;
+  list.style.setProperty('--top-ink', 1 - .85 * Math.min(list.scrollTop / 88, 1));
+  list.style.setProperty('--low-ink', 1 - .75 * Math.min((hidden - list.scrollTop) / 80, 1));
 }
 
 function moved(e) {
@@ -293,12 +310,25 @@ function look() {
   const theme = info.appearance === 'system' ? (light.matches ? 'light' : 'dark') : info.appearance;
   document.documentElement.dataset.theme = theme;
   document.documentElement.toggleAttribute('data-glass', !!info.glass);
-  $('slot-clipboard').hidden = !info.clipboardHistory;
-  $('slot-emoji').hidden = !info.emojiSearch;
+  document.documentElement.toggleAttribute('data-still', !info.animations);
+  drawSlots();
   COLUMNS = info.emojiColumns || 8;
   document.documentElement.style.setProperty('--columns', COLUMNS);
 }
 light.addEventListener('change', look);
+
+// The compact bar's buttons. A command that is turned off has none.
+function drawSlots() {
+  $('slots').replaceChildren(...info.bar.map(({ id, title, symbol }) => {
+    const button = el('button');
+    button.type = 'button';
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.append(drawing(symbol));
+    button.onclick = () => act('open', id);
+    return button;
+  }));
+}
 
 const actionsNow = () => custom || stripFocus
   ? (custom ?? stripFocus).actions
@@ -334,7 +364,7 @@ function open(next, query = '') {
   invoke('slim', { on: small });
   $('back').hidden = view === 'root';
   $('glass').hidden = view !== 'root';
-  $('query').placeholder = VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search...';
+  $('query').placeholder = VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search…';
   $('query').value = query;
   status(view === 'root' ? info.problems[0] : '', view === 'root' && info.problems.length > 0);
   closeMenu();
@@ -351,6 +381,8 @@ function guard(work) {
 }
 function context(area, onActions) {
   const base = niwcast.feature(area), stops = [];
+  // Pages may write keys as `Ctrl+N` too.
+  const listed = (actions) => onActions(actions.map((a) => (typeof a.keys === 'string' ? { ...a, keys: a.keys.split('+').filter(Boolean) } : a)));
   return {
     ...base,
     on(event, fn) { stops.push(base.on(event, fn)); },
@@ -360,7 +392,7 @@ function context(area, onActions) {
     setQuery(text) { $('query').value = text; return search(); },
     status,
     placeholder(text) { $('query').placeholder = text; },
-    actions: onActions,
+    actions: listed,
     searchVisible(show) { $('query').hidden = !show; if (show) $('query').focus(); },
     release() { stops.forEach((stop) => stop()); },
   };
@@ -443,15 +475,16 @@ async function act(action, id) {
 }
 
 // Menus: the Niwcast menu at the bottom left, and the actions for the selected row.
+// Check for Updates and Changelog join it with the first release: until then there is nothing for them to show.
 const APP_MENU = () => [
-  info.clipboardHistory && { label: 'Clipboard History', symbol: 'clipboard', run: () => open('clipboard') },
-  info.emojiSearch && { label: 'Search Emoji & Symbols', symbol: 'emoji', run: () => open('emoji') },
-  { label: 'Search Quicklinks', symbol: 'link', run: () => act('open', 'f:quicklinks/search') },
-  { label: 'Show Log', symbol: 'log', run: () => act('open', 'cmd:log') },
   { label: 'About Niwcast', symbol: 'about', run: () => act('open', 'f:settings/about') },
+  { label: 'Support Niwcast', symbol: 'heart', run: () => { closeMenu(); invoke('feature_call', { area: 'settings', method: 'sponsor', args: {} }).then(() => invoke('hide'), (e) => status(String(e), true)); } },
   { label: 'Settings', symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'f:settings/open') },
-  { label: 'Quit Niwcast', symbol: 'quit', run: () => act('open', 'cmd:quit') },
-].filter(Boolean);
+  { label: 'Quit Niwcast', symbol: 'quit', destructive: true, run: () => act('open', 'cmd:quit') },
+];
+// Actions that take something away are red. They and what changes the row itself start a new group.
+const DESTRUCTIVE = /^(delete|remove|trash|uninstall|clear|force-quit)/, GROUPS = /^(favorite|pin)$/;
+const grouped = (items) => items.map((item, i) => ({ ...item, divider: i > 0 && (item.divider || GROUPS.test(item.id) || (item.destructive && !items[i - 1].destructive)) }));
 function toggleMenu(kind) {
   if (slim) setSlim(false);
   if (menu?.kind === kind) return closeMenu();
@@ -459,10 +492,10 @@ function toggleMenu(kind) {
   if ((kind === 'actions' && !actions.length) || (kind === 'filter' && !filters())) return;
   closeMenu();
   menu = kind === 'filter'
-    ? { kind, all: filters().map(([id, label, symbol]) => ({ label, symbol, on: id === filter, run: () => setFilter(id) })) }
+    ? { kind, all: filters().map(([id, label, symbol], i, [first]) => ({ label, symbol, on: id === filter, divider: i === 1 && first[0] === 'all', run: () => setFilter(id) })) }
     : kind === 'app'
-    ? { kind, heading: `Niwcast v${info.version}`, all: APP_MENU() }
-    : { kind, heading: custom || stripFocus ? 'Actions' : rows[selected].title, all: actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => { closeMenu(); a.run(); } })) };
+    ? { kind, heading: `Niwcast v${info.version}`, all: grouped(APP_MENU()) }
+    : { kind, heading: custom || stripFocus ? 'Actions' : rows[selected].title, all: grouped(actions.map((a) => ({ id: a.id, label: a.label, symbol: a.id, keys: a.keys, divider: a.divider, destructive: DESTRUCTIVE.test(a.id), run: () => { closeMenu(); a.run(); } }))) };
   $('menu').className = { app: 'left', actions: 'right', filter: 'top' }[kind];
   $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind]).setAttribute('aria-expanded', 'true');
   $('menu').hidden = false;
@@ -470,10 +503,17 @@ function toggleMenu(kind) {
   if (kind === 'filter') pick(Math.max(0, menu.all.findIndex((item) => item.on)));
   $('menu-query').focus();
 }
+function leaveMenu() {
+  const node = $('menu');
+  if (!info.animations || reduced.matches) { node.hidden = true; return; }
+  node.classList.add('leave');
+  node.onanimationend = () => { if (!menu) node.hidden = true; };
+}
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 function closeMenu() {
   if (!menu) return;
   menu = null;
-  $('menu').hidden = true;
+  leaveMenu();
   $('menu-query').value = '';
   $('menu-button').removeAttribute('aria-expanded');
   $('actions-button').removeAttribute('aria-expanded');
@@ -485,7 +525,8 @@ function drawMenu() {
   menu.items = menu.all.filter((item) => item.label.toLowerCase().includes(q));
   $('menu-list').replaceChildren(...(menu.heading ? [el('h2', '', menu.heading)] : []));
   menu.items.forEach((item, i) => {
-    const node = el('div', 'row');
+    if (i && !q && item.divider) $('menu-list').append(el('hr'));
+    const node = el('div', item.destructive ? 'row destructive' : 'row');
     node.setAttribute('role', 'option');
     const keys = el('span', 'keys');
     (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', k === 'Enter' ? '↵' : k)));
@@ -530,8 +571,8 @@ document.addEventListener('keydown', (e) => {
   if (key === 'Ctrl+,') { stop(); return void act('open', 'f:settings/open'); }
   if (menu) {
     const n = menu.items.length;
-    if (key === 'ArrowDown' || key === 'Tab') { stop(); if (n) pick((menu.at + 1) % n); }
-    else if (key === 'ArrowUp' || key === 'Shift+Tab') { stop(); if (n) pick((menu.at + n - 1) % n); }
+    if (key === 'ArrowDown' || key === 'Tab') { stop(); if (n) pick(Math.min(menu.at + 1, n - 1)); }
+    else if (key === 'ArrowUp' || key === 'Shift+Tab') { stop(); if (n) pick(Math.max(menu.at - 1, 0)); }
     else if (key === 'Enter') { stop(); menu.items[menu.at]?.run(); }
     return;
   }
@@ -574,13 +615,14 @@ document.addEventListener('keydown', (e) => {
   const n = rows.length, step = view === 'emoji' ? COLUMNS : 1;
   const go = (to) => { stop(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
   if (view === 'emoji' && (key === 'ArrowDown' || key === 'ArrowUp')) go(gridMove(key === 'ArrowDown'));
-  else if (key === 'ArrowDown') go(step === 1 && selected === n - 1 ? 0 : selected + step);
-  else if (key === 'ArrowUp') go(step === 1 && selected === 0 ? n - 1 : selected - step);
+  else if (key === 'ArrowDown') go(selected + step);
+  else if (key === 'ArrowUp') go(selected - step);
   else if (view === 'emoji' && key === 'ArrowRight') go(selected + 1);
   else if (view === 'emoji' && key === 'ArrowLeft') go(selected - 1);
   else if (key === 'PageDown') go(selected + step * 8);
   else if (key === 'PageUp') go(selected - step * 8);
   else if (key === 'Tab' && view === 'root' && info.asksAi) { stop(); act('open', $('query').value.trim() ? 'f:ai/ask' : 'f:ai/quick-ai'); }
+  else if (key === 'Tab' && (view !== 'root' || info.clipboardHistory)) { stop(); open(view === 'root' ? 'clipboard' : 'root', $('query').value); }
   else if (key === 'Tab' || key === 'Shift+Tab') stop();
   else if (key === 'Enter') { stop(); enter(); }
   else if (key === 'Backspace' && view !== 'root' && !$('query').value) { stop(); open('root'); }
@@ -611,6 +653,7 @@ let pending = null;
 async function enter() { await pending; act(); }
 $('list').addEventListener('scroll', () => {
   const list = $('list');
+  edges();
   if (!custom && drawn < rows.length && list.scrollTop + list.clientHeight * 2 > list.scrollHeight) drawMore();
 });
 $('query').addEventListener('input', () => { if ($('query').value) setSlim(false); closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
@@ -638,25 +681,23 @@ $('back').append(drawing('back'));
 $('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
+let closed = true; // The panel opens with an animation, but not when it only changes its page.
+new ResizeObserver(edges).observe($('list'));
 listen('panel-reset', async ({ payload }) => {
   const { view: next, query, keep } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
+  if (closed) {
+    closed = false;
+    $('panel').classList.remove('enter');
+    void $('panel').offsetWidth; // Starts the animation again.
+    $('panel').classList.add('enter');
+  }
   if (!keep) return open(next, query);
   const at = selected;
   await open(view, $('query').value);
   if (!custom && rows.length) select(Math.min(at, rows.length - 1));
 });
-for (const [name, label] of [['clipboard', 'Clipboard History'], ['emoji', 'Search Emoji & Symbols']]) {
-  const button = el('button');
-  button.type = 'button';
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.append(drawing(name));
-  button.onclick = () => open(name);
-  button.id = `slot-${name}`;
-  $('slots').append(button);
-}
 listen('look-changed', async () => { info = await invoke('info'); look(); if (!custom && !menu) search(true); });
-listen('panel-hidden', closeCustom);
+listen('panel-hidden', () => { closed = true; $('menu').hidden = true; closeCustom(); });
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
 invoke('info').then(async (i) => { info = i; look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));

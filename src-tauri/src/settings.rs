@@ -21,8 +21,14 @@ pub struct Settings {
     pub appearance: String,
     /// Lets the desktop show through, blurred.
     pub glass: bool,
+    pub animations: bool,
     /// `expanded` or `compact`, a slim bar that grows while typing.
     pub window_mode: String,
+    /// The buttons beside the compact bar, each a row's id or empty.
+    pub bar_button1: String,
+    pub bar_button2: String,
+    pub bar_button3: String,
+    pub bar_button4: String,
     /// 1.0, 1.1 or 1.2.
     pub interface_size: f64,
     /// Opens on the display the cursor is on, not always on the main one.
@@ -60,7 +66,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { hotkey: DEFAULT_HOTKEY.into(), hide_on_blur: true, clipboard_history: true,
-            appearance: "dark".into(), glass: false, window_mode: "expanded".into(),
+            appearance: "dark".into(), glass: false, animations: true, window_mode: "expanded".into(),
+            bar_button1: "cmd:clipboard".into(), bar_button2: "cmd:emoji".into(),
+            bar_button3: "f:files-system/search-files".into(), bar_button4: "f:quicklinks/search".into(),
             interface_size: 1.0, follow_cursor: true,
             tray_icon: true, pop_to_root: 0, escape_key: "navigateBackOrClose".into(),
             number_format: "system".into(), show_suggestions: true, search_sensitivity: Sensitivity::default(),
@@ -107,7 +115,7 @@ impl Settings {
     /// The panel's size in logical pixels.
     pub fn panel_size(&self, slim: bool) -> (f64, f64) {
         let scale = self.interface_size.clamp(1.0, 1.2);
-        (750.0 * scale, if slim { 64.0 } else { 475.0 } * scale)
+        (750.0 * scale, if slim { 56.0 } else { 475.0 } * scale)
     }
 
     pub fn is_compact(&self) -> bool {

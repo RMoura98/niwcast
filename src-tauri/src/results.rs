@@ -31,7 +31,6 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-const SUGGESTIONS: usize = 6;
 const RESULTS: usize = 30;
 const RESCAN_AFTER: Duration = Duration::from_secs(300);
 /// Programs without an icon this large give a smaller one, which the panel centres.
@@ -44,6 +43,8 @@ const SINGLE_LINK: &str = "f:quicklinks/link.";
 pub fn act(id: &str) -> Action {
     let (label, keys) = match id {
         "launch" => return Action::new("open", "Open Application", "Enter"),
+        "setting" => return Action::new("open", "Open Windows Setting", "Enter"),
+        "web" => return Action::new("open", "Open in Browser", "Enter"),
         "command" => return Action::new("open", "Run Command", "Enter"),
         "link" => return Action::new("open", "Open Quicklink", "Enter"),
         "edit-link" => return Action::new("edit", "Edit Quicklink", "Ctrl+E"),
@@ -330,39 +331,20 @@ impl Results {
 
     fn root_rows(&self, features: &Features, query: &str) -> Vec<Row> {
         let settings = self.0.app.state::<App>().settings();
-        let blank = query.trim().is_empty();
-        let (favorites, hits, fallbacks) = {
-            let engine = lock(&self.0.engine);
-            if blank {
-                // Until there is some history, the first apps fill the list.
-                let mut hits = engine.suggestions(now());
-                hits.extend(engine.query("", now(), usize::MAX));
-                (engine.favorite_rows(), hits, None)
-            } else {
-                (vec![], engine.query(query, now(), RESULTS), engine.fallbacks(query))
-            }
-        };
         let commands = features.commands();
-        let mut rows: Vec<Row> = hits.into_iter().filter_map(|h| self.row(h, &commands)).collect();
-        if blank {
-            let mut seen = HashSet::new();
-            rows.retain(|r| r.id.starts_with("app:") && seen.insert(r.id.clone()));
-            rows.truncate(if settings.show_suggestions { SUGGESTIONS } else { 0 });
-            rows.iter_mut().for_each(|r| r.section = "Suggestions".into());
-            let favorites = favorites.into_iter().filter_map(|f| self.row(f.hit, &commands));
-            let mut favorites: Vec<Row> = favorites.collect();
-            favorites.iter_mut().for_each(|r| r.section = "Favorites".into());
-            let pinned: HashSet<String> = favorites.iter().map(|r| r.id.clone()).collect();
-            rows.splice(0..0, favorites.into_iter().chain(features.home_rows()));
-            let hidden = |id: &str| features.settings_window().is_some_and(|w| w.is_hidden(&command_key(id)));
-            let own = available(&settings).map(|c| command_row(c.id, c.title, "Commands"));
-            let added = commands.iter().filter(|(id, _)| !id.starts_with(SINGLE_LINK));
-            let added = added.map(|(id, c)| feature_row(id, c, "Commands"));
-            rows.extend(own.chain(added).filter(|r| !pinned.contains(&r.id) && !hidden(&r.id)));
+        let blank = query.trim().is_empty();
+        let (mut rows, fallbacks): (Vec<Row>, _) = if blank {
+            (self.everything(features, &commands, settings.show_suggestions), None)
         } else {
+            let (hits, fallbacks) = {
+                let engine = lock(&self.0.engine);
+                (engine.query(query, now(), RESULTS), engine.fallbacks(query))
+            };
+            let mut rows: Vec<Row> = hits.into_iter().filter_map(|h| self.row(h, &commands)).collect();
             rows.retain(|r| settings.emoji_search || !r.id.starts_with("emoji:"));
             rows.extend(features.search(query));
-        }
+            (rows, fallbacks)
+        };
         {
             let engine = lock(&self.0.engine);
             for row in &mut rows {
@@ -385,6 +367,35 @@ impl Results {
         rows
     }
 
+    /// With nothing typed: favorites, suggestions, then all there is by kind, the most used first.
+    /// Order ported from Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Service/AppIndex.swift
+    fn everything(&self, features: &Features, commands: &[(String, niwcast_feature::Command)], suggest: bool) -> Vec<Row> {
+        let (favorites, mut suggested, hits, links) = {
+            let engine = lock(&self.0.engine);
+            let suggested = if suggest { engine.suggestions(now()) } else { vec![] };
+            (engine.favorite_rows(), suggested, engine.query("", now(), usize::MAX), engine.quicklink_rows(now()))
+        };
+        // AI is never pushed.
+        suggested.retain(|h| !matches!(h, Hit::Item { id, .. } if id.starts_with("f:ai/")));
+        let named = |hits: Vec<Hit>, section: &str| -> Vec<Row> {
+            let rows = hits.into_iter().filter_map(|h| self.row(h, commands));
+            rows.map(|r| Row { section: section.into(), ..r }).collect()
+        };
+        let mut rows = named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites");
+        rows.extend(features.home_rows());
+        rows.extend(named(suggested, "Suggestions"));
+        let shown: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
+        let mut rest = named([hits, links].concat(), "");
+        rest.retain(|r| !shown.contains(&r.id));
+        for row in &mut rest {
+            row.section = kind_section(row).into();
+        }
+        // Stable, so each section keeps its order.
+        rest.sort_by_key(|r| SECTIONS.iter().position(|s| *s == r.section));
+        rows.extend(rest);
+        rows
+    }
+
     fn row(&self, hit: Hit, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
         Some(match hit {
             Hit::Calculation { result } => self.calc_row(result),
@@ -400,7 +411,7 @@ impl Results {
                     accessory: "Windows Setting".into(),
                     section: "Results".into(),
                     symbol: "settings".into(),
-                    actions: vec![act("open")],
+                    actions: vec![act("setting")],
                     id,
                     title,
                     ..Row::default()
@@ -446,7 +457,7 @@ impl Results {
                 accessory: "Open in Browser".into(),
                 section: "Results".into(),
                 symbol: "globe".into(),
-                actions: vec![act("open")],
+                actions: vec![act("web")],
                 ..Row::default()
             },
             Hit::Color { css, formats } => Row {
@@ -827,6 +838,15 @@ fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Comm
         title: title.into(),
         keywords,
         priority: 3,
+        // Shown until the person's own habits fill the suggestions. Tinycast/Features/Launcher/Model/CommandID.swift
+        suggestion_priority: match id {
+            "cmd:clipboard" => Some(80),
+            "f:files-system/search-files" => Some(70),
+            "f:calendar-widgets/my-schedule" => Some(60),
+            "cmd:emoji" => Some(50),
+            "f:quicklinks/create" | "f:notes-snippets/snippets.create" => Some(30),
+            _ => None,
+        },
         ..Item::default()
     };
     let own = available(settings).map(|c| item(c.id, c.title, c.keywords.iter().map(|k| k.to_string()).collect()));
@@ -851,6 +871,24 @@ pub fn row_of(key: &str) -> String {
         Some(("niwcast", id)) => format!("cmd:{id}"),
         Some(("windows-settings", id)) => format!("win:{id}"),
         Some((area, id)) => format!("f:{area}/{id}"),
+    }
+}
+
+const SECTIONS: &[&str] = &[
+    "Applications", "Windows Settings", "Extensions", "Quicklinks", "Snippets", "System Actions", "Custom Commands", "Commands",
+];
+fn kind_section(row: &Row) -> &'static str {
+    if row.id.starts_with("f:extensions/cmd.") {
+        return "Extensions";
+    }
+    match (row.id.split(['/', ':']).next(), row.accessory.as_str()) {
+        (Some("app"), _) => "Applications",
+        (Some("win"), _) => "Windows Settings",
+        (Some("link"), _) => "Quicklinks",
+        (_, "Snippet") => "Snippets",
+        (_, "System Action") => "System Actions",
+        (_, "Custom Command") => "Custom Commands",
+        _ => "Commands",
     }
 }
 
