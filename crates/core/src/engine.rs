@@ -282,6 +282,16 @@ impl Engine {
         self.quicklinks.get(id).map(|link| quicklink_hit(link, ""))
     }
 
+    /// Every item and every quicklink that search can find, favorites included, the most used first.
+    pub fn everything(&self, now: f64) -> Vec<Hit> {
+        let links: Vec<&Quicklink> =
+            self.quicklinks.links().iter().filter(|l| l.is_enabled && l.shows_in_root_search).collect();
+        let items = self.items.iter().map(|entry| self.item_signals(entry, now));
+        let order = by_usage(items.chain(links.iter().map(|link| self.quicklink_signals(link, now))));
+        let hit = |i: usize| self.items.get(i).map_or_else(|| quicklink_hit(links[i - self.items.len()], ""), |(item, ..)| item_hit(item));
+        order.into_iter().map(hit).collect()
+    }
+
     fn quicklink_signals(&self, link: &Quicklink, now: f64) -> Signals {
         Signals {
             alias: alias_text(link.alias.as_deref()),
