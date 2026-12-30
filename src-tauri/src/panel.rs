@@ -22,6 +22,9 @@ pub fn anchor(area: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
 pub fn show(app: &AppHandle, reason: &str) {
     let state = app.state::<App>();
     let Some(win) = window(app) else { return };
+    if !state.visible.load(Ordering::SeqCst) {
+        state.results.opening(app);
+    }
     let monitor = app
         .cursor_position()
         .ok()

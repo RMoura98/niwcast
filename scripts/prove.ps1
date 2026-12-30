@@ -23,6 +23,9 @@ public static class Win {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int size);
+  // Without the invisible border that GetWindowRect counts, so nothing behind the panel is pictured.
+  public static RECT Frame(IntPtr h) { RECT r; if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) GetWindowRect(h, out r); return r; }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
@@ -82,8 +85,7 @@ function Send-Key { Guard; Press @args; Start-Sleep -Milliseconds 350 }
 function Send-Text($t) { Guard; [Win]::Text($t); Start-Sleep -Milliseconds 450 }
 function Shot($name) {
     Guard
-    $r = New-Object Win+RECT
-    [void][Win]::GetWindowRect((Panel), [ref]$r)
+    $r = [Win]::Frame((Panel))
     $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
     $g = [Drawing.Graphics]::FromImage($b)
     $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size)
@@ -120,7 +122,7 @@ Send-Text 'emo'; Shot '2-search'
 Send-Key Esc; Check 'Esc clears the text first' (Is-Open)
 Send-Key Ctrl K; Shot '3-actions'
 Send-Key Esc; Check 'Esc closes the menu first' (Is-Open)
-$r = New-Object Win+RECT; [void][Win]::GetWindowRect((Panel), [ref]$r)
+$r = [Win]::Frame((Panel))
 [Win]::Click($r.L + 22, $r.B - 20); Start-Sleep -Milliseconds 400; Shot '4-menu'
 Send-Key Esc
 $w.Restart(); Guard; Press Esc

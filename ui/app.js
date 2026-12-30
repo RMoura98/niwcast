@@ -19,8 +19,9 @@ const SHAPES = {
   text: 'M4 5h10M4 9h10M4 13h6', app: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
   open: 'M7 4H4v10h10v-3M10 3.5h4.5V8M14 4 8 10', copy: 'M6.5 6.5h8v8h-8zM4 11.5h-.5v-8h8V4',
   folder: 'M2.5 5h5l1.5 2h6.5v7.5h-13z', shield: 'M9 2.5 14.5 5v4c0 3.5-2.5 5.5-5.5 6.5C6 14.5 3.5 12.5 3.5 9V5z',
-  trash: 'M3.5 5h11M7 5V3h4v2M5 5l.7 10h6.6L13 5',
+  image: 'M2.5 3.5h13v11h-13zM3 12.5l3.5-4 3 3 2-2 3.5 3.5M11.5 6.5v.01', trash: 'M3.5 5h11M7 5V3h4v2M5 5l.7 10h6.6L13 5',
 };
+Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
 const drawing = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 18 18');
@@ -44,16 +45,38 @@ const status = (text = '', error = false) => {
   $('status').classList.toggle('error', error);
 };
 
+const icons = new Map(); // id to a data URL, or null when there is none
+const loading = new Map();
+function loadIcon(id) {
+  if (!loading.has(id)) {
+    loading.set(id, invoke('icon', { id }).catch(() => null).then((src) => {
+      if (icons.size > 400) icons.clear();
+      icons.set(id, src);
+      loading.delete(id);
+      return src;
+    }));
+  }
+  return loading.get(id);
+}
+function picture(src) {
+  const img = el('img');
+  img.src = src;
+  img.alt = '';
+  return img;
+}
+
 function icon(row) {
   const box = el('span', 'icon');
-  if (row.icon) {
-    const img = el('img');
-    img.src = row.icon;
-    img.alt = '';
-    box.append(img);
-  } else if (SHAPES[row.symbol]) box.append(drawing(row.symbol));
-  else if (row.symbol) box.textContent = row.symbol;
-  else box.append(drawing('app'));
+  if (SHAPES[row.symbol]) box.append(drawing(row.symbol));
+  else box.textContent = row.symbol;
+  if (row.hasIcon) {
+    const known = icons.get(row.id);
+    if (known) box.replaceChildren(picture(known));
+    else if (known === undefined) {
+      box.classList.add('waiting');
+      loadIcon(row.id).then((src) => { box.classList.remove('waiting'); if (src) box.replaceChildren(picture(src)); });
+    }
+  }
   return box;
 }
 
@@ -162,6 +185,7 @@ async function act(action, id) {
 const APP_MENU = () => [
   { label: 'Clipboard History', symbol: 'clipboard', run: () => open('clipboard') },
   { label: 'Search Emoji', symbol: 'emoji', run: () => open('emoji') },
+  { label: 'Edit Quicklinks', symbol: 'link', run: () => act('open', 'cmd:quicklinks') },
   { label: 'Show Log', symbol: 'log', run: () => act('open', 'cmd:log') },
   { label: 'About Niwcast', symbol: 'about', run: about },
   { label: 'Settings', symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'cmd:settings') },
@@ -280,5 +304,5 @@ window.addEventListener('focus', () => (menu ? $('menu-query') : $('query')).foc
 $('back').append(drawing('back'));
 $('menu-button').append(drawing('menu'));
 listen('panel-reset', () => { pointer = null; open('root'); });
-listen('results-changed', () => { if (!menu) search(true); });
+listen('results-changed', ({ payload }) => { if (!menu && payload === view) search(true); });
 invoke('info').then((i) => { info = i; return open('root'); }).then(() => invoke('ui_ready'));
