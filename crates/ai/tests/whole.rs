@@ -611,7 +611,6 @@ fn links_open_and_fill_but_never_send() {
     rig.connect(&url);
     let id = rig.new_chat();
     rig.ask(&id, "hello");
-    let before = asked.lock().unwrap().len();
 
     assert_eq!(rig.ai.run_from_link("ai-chat", &LinkInput::text("from a link")).unwrap(), Some(Outcome::Close));
     assert_eq!(rig.call("open", json!({ "surface": "window" }))["draft"], "from a link");
@@ -628,5 +627,7 @@ fn links_open_and_fill_but_never_send() {
     rig.call("copyLink", json!({ "id": id }));
     assert!(rig.calls().contains(&format!("copy_text: niwcast://chat/{id}")));
     thread::sleep(Duration::from_millis(100));
-    assert_eq!(asked.lock().unwrap().len(), before, "a link asked the provider something");
+    // The provider is still asked for the first chat's title, at a moment of its own.
+    let asked = json!(*asked.lock().unwrap()).to_string();
+    assert!(asked.contains("hello") && !asked.contains("from a link") && !asked.contains("again"), "a link's text was sent");
 }
