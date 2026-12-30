@@ -1,0 +1,292 @@
+//! The rules of clipboard history, with no Windows calls.
+//! Ported from Tinycast's `Features/Clipboard/Model/ClipboardStore.swift` (AGPL-3.0).
+//! Different here: everything is held in memory and saved as one encrypted file, not SQLite,
+//! and unpinned history stops at `MAX_ITEMS`.
+
+use crate::classify::{classify, TextForm};
+use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_RETENTION_DAYS: u32 = 90;
+/// A longer copy is skipped, because cutting it would lose its end.
+pub(crate) const MAX_TEXT_CHARS: usize = 32_000;
+pub(crate) const MAX_ITEMS: usize = 1000;
+/// Selecting a whole folder must not push everything else out of history.
+pub(crate) const MAX_FILES: usize = 32;
+const SEARCH_LIMIT: usize = 200;
+const DAY_MS: u64 = 86_400_000;
+
+/// Password managers whose copies are never recorded, even if they forget to mark them.
+pub const DEFAULT_IGNORED_APPS: &[&str] = &[
+    "1password.exe",
+    "bitwarden.exe",
+    "dashlane.exe",
+    "enpass.exe",
+    "keepass.exe",
+    "keepassxc.exe",
+    "keeperpasswordmanager.exe",
+    "lastpass.exe",
+    "nordpass.exe",
+    "protonpass.exe",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClipKind {
+    Text,
+    Image,
+    File,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipItem {
+    pub id: String,
+    pub kind: ClipKind,
+    /// The text, or a file's full path. Empty for an image.
+    pub text: String,
+    /// Set for text only.
+    pub form: Option<TextForm>,
+    /// Width and height, set for images only.
+    pub size: Option<(u32, u32)>,
+    /// Milliseconds since 1970.
+    pub created_at: u64,
+    pub pinned_at: Option<u64>,
+    /// File name of the program it was copied from, such as `chrome.exe`.
+    pub source_app: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClipFilter {
+    #[default]
+    All,
+    Text,
+    Image,
+    File,
+    Color,
+    Link,
+    Email,
+}
+
+impl ClipFilter {
+    fn matches(self, item: &ClipItem) -> bool {
+        match self {
+            Self::All => true,
+            Self::Image => item.kind == ClipKind::Image,
+            Self::File => item.kind == ClipKind::File,
+            Self::Text => item.form == Some(TextForm::Plain),
+            Self::Color => item.form == Some(TextForm::Color),
+            Self::Link => item.form == Some(TextForm::Link),
+            Self::Email => item.form == Some(TextForm::Email),
+        }
+    }
+}
+
+/// Something new from the clipboard.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Capture {
+    Text(String),
+    Files(Vec<String>),
+    Image { id: String, size: (u32, u32) },
+}
+
+/// Newest first. Methods that drop images return their ids, so the caller can delete the files.
+pub(crate) struct History {
+    pub items: Vec<ClipItem>,
+    pub retention_days: Option<u32>,
+    last_id: u64,
+}
+
+impl History {
+    pub fn new(items: Vec<ClipItem>) -> Self {
+        Self { items, retention_days: Some(DEFAULT_RETENTION_DAYS), last_id: 0 }
+    }
+
+    pub fn new_id(&mut self, now: u64) -> String {
+        // Never repeats: at least the clock in microseconds, and always above the last one.
+        self.last_id = (now * 1000).max(self.last_id + 1);
+        format!("{:x}", self.last_id)
+    }
+
+    /// Returns whether anything was added, and the images that fell out.
+    pub fn add(&mut self, capture: Capture, source: Option<&str>, now: u64) -> (bool, Vec<String>) {
+        let push = |this: &mut Self, id: Option<String>, kind, text: String, size| {
+            let id = id.unwrap_or_else(|| this.new_id(now));
+            let form = (kind == ClipKind::Text).then(|| classify(&text));
+            let source_app = source.map(Into::into);
+            this.items.insert(0, ClipItem { id, kind, text, form, size, created_at: now, pinned_at: None, source_app });
+        };
+        let repeats = |this: &Self, kind, text: &str| this.items.first().is_some_and(|i| i.kind == kind && i.text == text);
+        match capture {
+            Capture::Text(text) => {
+                if text.trim().is_empty() || text.chars().count() > MAX_TEXT_CHARS || repeats(self, ClipKind::Text, &text) {
+                    return (false, vec![]);
+                }
+                push(self, None, ClipKind::Text, text, None);
+            }
+            Capture::Files(paths) => {
+                if paths.is_empty() || (paths.len() == 1 && repeats(self, ClipKind::File, &paths[0])) {
+                    return (false, vec![]);
+                }
+                // Reversed, so the first file copied ends up on top.
+                for path in paths.into_iter().take(MAX_FILES).rev() {
+                    push(self, None, ClipKind::File, path, None);
+                }
+            }
+            Capture::Image { id, size } => push(self, Some(id), ClipKind::Image, String::new(), Some(size)),
+        }
+        (true, self.prune(now))
+    }
+
+    pub fn prune(&mut self, now: u64) -> Vec<String> {
+        let cutoff = self.retention_days.map_or(0, |d| now.saturating_sub(u64::from(d) * DAY_MS));
+        let mut unpinned = 0;
+        self.drop_where(|item| {
+            if item.pinned_at.is_some() {
+                return false;
+            }
+            unpinned += 1;
+            unpinned > MAX_ITEMS || item.created_at < cutoff
+        })
+    }
+
+    /// Pins survive; `remove` is the way to drop one.
+    pub fn clear(&mut self) -> Vec<String> {
+        self.drop_where(|item| item.pinned_at.is_none())
+    }
+
+    pub fn remove(&mut self, id: &str) -> Vec<String> {
+        self.drop_where(|item| item.id == id)
+    }
+
+    fn drop_where(&mut self, mut unwanted: impl FnMut(&ClipItem) -> bool) -> Vec<String> {
+        let mut images = vec![];
+        self.items.retain(|item| {
+            let gone = unwanted(item);
+            if gone && item.kind == ClipKind::Image {
+                images.push(item.id.clone());
+            }
+            !gone
+        });
+        images
+    }
+
+    pub fn get(&self, id: &str) -> Option<&ClipItem> {
+        self.items.iter().find(|i| i.id == id)
+    }
+
+    /// Using an entry makes it the newest. A pinned one keeps its place.
+    pub fn promote(&mut self, id: &str, now: u64) {
+        if self.get(id).is_some_and(|i| i.pinned_at.is_none()) {
+            self.move_to_top(id, now);
+        }
+    }
+
+    pub fn toggle_pin(&mut self, id: &str, now: u64) -> bool {
+        let last_pin = self.items.iter().filter_map(|i| i.pinned_at).max().unwrap_or(0);
+        let Some(item) = self.items.iter_mut().find(|i| i.id == id) else { return false };
+        if item.pinned_at.is_some() {
+            item.pinned_at = None;
+            self.move_to_top(id, now);
+        } else {
+            item.pinned_at = Some(now.max(last_pin + 1));
+        }
+        true
+    }
+
+    fn move_to_top(&mut self, id: &str, now: u64) {
+        if let Some(at) = self.items.iter().position(|i| i.id == id) {
+            let mut item = self.items.remove(at);
+            item.created_at = now;
+            self.items.insert(0, item);
+        }
+    }
+
+    /// Pinned entries first in the order they were pinned, then the rest newest first.
+    pub fn search(&self, query: &str, filter: ClipFilter) -> Vec<ClipItem> {
+        let query = query.trim().to_lowercase();
+        let hit = |i: &&ClipItem| filter.matches(i) && (query.is_empty() || i.text.to_lowercase().contains(&query));
+        let mut found: Vec<ClipItem> = self.items.iter().filter(|i| i.pinned_at.is_some()).filter(hit).cloned().collect();
+        found.sort_by_key(|i| i.pinned_at);
+        let limit = if query.is_empty() { MAX_ITEMS } else { SEARCH_LIMIT };
+        found.extend(self.items.iter().filter(|i| i.pinned_at.is_none()).filter(hit).take(limit).cloned());
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(h: &mut History, s: &str, now: u64) -> bool {
+        h.add(Capture::Text(s.into()), Some("a.exe"), now).0
+    }
+    fn texts(items: &[ClipItem]) -> Vec<&str> {
+        items.iter().map(|i| i.text.as_str()).collect()
+    }
+
+    #[test]
+    fn skips_blank_long_and_repeated_text() {
+        let mut h = History::new(vec![]);
+        assert!(text(&mut h, "one", 1));
+        assert!(!text(&mut h, "one", 2));
+        assert!(!text(&mut h, " \r\n", 3));
+        assert!(!text(&mut h, &"x".repeat(MAX_TEXT_CHARS + 1), 4));
+        assert!(text(&mut h, &"é".repeat(MAX_TEXT_CHARS), 5));
+        assert_eq!(h.items.len(), 2);
+        assert_ne!(h.items[0].id, h.items[1].id);
+    }
+
+    #[test]
+    fn files_keep_their_order_and_are_capped() {
+        let mut h = History::new(vec![]);
+        h.add(Capture::Files((0..40).map(|n| format!("f{n}")).collect()), None, 1);
+        assert_eq!(h.items.len(), MAX_FILES);
+        assert_eq!(texts(&h.items[..2]), ["f0", "f1"]);
+    }
+
+    #[test]
+    fn pins_lead_and_survive() {
+        let mut h = History::new(vec![]);
+        for (n, s) in ["a", "b", "c"].into_iter().enumerate() {
+            text(&mut h, s, n as u64);
+        }
+        let id = |h: &History, s: &str| h.items.iter().find(|i| i.text == s).unwrap().id.clone();
+        let (a, b) = (id(&h, "a"), id(&h, "b"));
+        // Same millisecond: the pin order still holds.
+        h.toggle_pin(&b, 10);
+        h.toggle_pin(&a, 10);
+        assert_eq!(texts(&h.search("", ClipFilter::All)), ["b", "a", "c"]);
+        h.clear();
+        assert_eq!(texts(&h.search("", ClipFilter::All)), ["b", "a"]);
+        h.prune(400 * DAY_MS);
+        assert_eq!(h.items.len(), 2);
+        h.toggle_pin(&b, 20);
+        assert_eq!(texts(&h.search("", ClipFilter::All)), ["a", "b"]);
+    }
+
+    #[test]
+    fn old_and_excess_entries_go_with_their_images() {
+        let mut h = History::new(vec![]);
+        h.add(Capture::Image { id: "img".into(), size: (1, 1) }, None, 0);
+        let (_, gone) = h.add(Capture::Text("new".into()), None, 91 * DAY_MS);
+        assert_eq!(gone, ["img"]);
+        for n in 0..MAX_ITEMS + 5 {
+            text(&mut h, &n.to_string(), 91 * DAY_MS);
+        }
+        assert_eq!(h.items.len(), MAX_ITEMS);
+    }
+
+    #[test]
+    fn using_an_entry_moves_it_up_and_search_filters() {
+        let mut h = History::new(vec![]);
+        text(&mut h, "Hello", 1);
+        text(&mut h, "https://example.com", 2);
+        let id = h.items[1].id.clone();
+        h.promote(&id, 3);
+        assert_eq!(h.items[0].text, "Hello");
+        assert_eq!(texts(&h.search("HELL", ClipFilter::All)), ["Hello"]);
+        assert_eq!(texts(&h.search("", ClipFilter::Link)), ["https://example.com"]);
+        assert!(h.search("", ClipFilter::Image).is_empty());
+    }
+}

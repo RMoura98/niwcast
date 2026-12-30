@@ -1,0 +1,65 @@
+//! Stand-ins so the workspace checks on other systems. Nothing here works.
+#![allow(dead_code)]
+const NO: &str = "only available on Windows";
+
+pub mod apps {
+    use crate::App;
+    pub fn scan() -> Vec<App> {
+        vec![]
+    }
+    pub fn icon_png(_: &App, _: u32) -> Option<Vec<u8>> {
+        None
+    }
+    pub fn launch(_: &App, _: bool) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+    pub fn open(_: &str) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+}
+pub mod clip {
+    pub enum Payload {
+        Text(String),
+        File(String),
+        Png(Vec<u8>),
+    }
+    pub enum Content {
+        Text(String),
+        Files(Vec<String>),
+        Image { png: Vec<u8>, size: (u32, u32) },
+    }
+    pub struct Read {
+        pub content: Content,
+        pub source: Option<String>,
+    }
+    pub fn read(_: &[String]) -> Option<Read> {
+        None
+    }
+    pub fn write(_: &Payload, _: bool) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+}
+pub mod secret {
+    pub fn protect(_: &[u8]) -> Result<Vec<u8>, String> {
+        Err(super::NO.into())
+    }
+    pub fn unprotect(_: &[u8]) -> Result<Vec<u8>, String> {
+        Err(super::NO.into())
+    }
+}
+pub mod watch {
+    pub struct Watch;
+    impl Watch {
+        pub fn start(_: impl Fn() + Send + 'static) -> Result<Self, String> {
+            Err(super::NO.into())
+        }
+    }
+}
+pub mod paste {
+    pub fn focused_window() -> isize {
+        0
+    }
+    pub fn paste_into(_: isize) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+}

@@ -1,0 +1,205 @@
+//! Finds apps in the shell's own app list (desktop and Store apps together), then adds any
+//! Start menu shortcuts that list doesn't have.
+
+use super::{image, on_shell_thread, take_string, wide};
+use crate::apps::{fold, is_app, App, AppKind};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use windows::core::{w, Interface, GUID, PCWSTR};
+use windows::Win32::Foundation::{ERROR_CANCELLED, PROPERTYKEY, SIZE};
+use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
+use windows::Win32::UI::Shell::{
+    BHID_EnumItems, FOLDERID_AppsFolder, FOLDERID_CommonPrograms, FOLDERID_Programs, IEnumShellItems, IShellItem,
+    IShellItem2, IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SHGetKnownFolderItem,
+    SHGetKnownFolderPath, ShellExecuteExW, ShellLink, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SHELLEXECUTEINFOW, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+/// System.Link.TargetParsingPath
+const LINK_TARGET: PROPERTYKEY =
+    PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+
+const MAX_DEPTH: usize = 6;
+
+pub fn scan() -> Vec<App> {
+    on_shell_thread(|| {
+        let mut apps = apps_folder().unwrap_or_default();
+        add_shortcuts(&mut apps);
+        apps
+    })
+    .unwrap_or_default()
+}
+
+fn apps_folder() -> windows::core::Result<Vec<App>> {
+    let mut apps = vec![];
+    // SAFETY: plain COM calls on an initialised thread; every returned string goes through take_string.
+    unsafe {
+        let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+        let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+        loop {
+            let mut next = [None];
+            let mut got = 0;
+            if items.Next(&mut next, Some(&mut got)).is_err() || got == 0 {
+                break;
+            }
+            let Some(item) = next[0].take() else { break };
+            let name = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok().and_then(take_string);
+            let id = item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING).ok().and_then(take_string);
+            let (Some(name), Some(id)) = (name, id) else { continue };
+            let path = item
+                .cast::<IShellItem2>()
+                .and_then(|i| i.GetString(&LINK_TARGET))
+                .ok()
+                .and_then(take_string)
+                .filter(|p| !p.is_empty());
+            if !is_app(&name, path.as_deref(), &id) {
+                continue;
+            }
+            // Store ids look like `Family_publisherhash!App`, and have no link target.
+            let store = path.is_none() && id.split_once('!').is_some_and(|(family, _)| family.contains('_'));
+            apps.push(App {
+                shell_target: format!("shell:AppsFolder\\{id}"),
+                kind: if store { AppKind::Store } else { AppKind::Desktop },
+                id,
+                name,
+                path,
+                subtitle: None,
+                keywords: vec![],
+            });
+        }
+    }
+    Ok(apps)
+}
+
+fn add_shortcuts(apps: &mut Vec<App>) {
+    let mut names: HashSet<String> = apps.iter().map(|a| fold(&a.name)).collect();
+    let mut paths: HashSet<String> = apps.iter().filter_map(|a| a.path.as_deref()).map(fold).collect();
+    let mut files = vec![];
+    for id in [&FOLDERID_Programs, &FOLDERID_CommonPrograms] {
+        // SAFETY: the returned string is freed by take_string.
+        if let Some(dir) = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }.ok().and_then(take_string) {
+            collect_shortcuts(Path::new(&dir), 0, &mut files);
+        }
+    }
+    for file in files {
+        let Some(shortcut) = file.to_str().map(str::to_owned) else { continue };
+        let Some(name) = display_name(&shortcut) else { continue };
+        let target = if has_ext(&file, "url") { url_target(&file) } else { link_target(&shortcut) };
+        let known = names.contains(&fold(&name)) || target.as_deref().is_some_and(|t| paths.contains(&fold(t)));
+        if known || !is_app(&name, target.as_deref(), &shortcut) {
+            continue;
+        }
+        names.insert(fold(&name));
+        paths.extend(target.as_deref().map(fold));
+        apps.push(App {
+            id: shortcut.clone(),
+            name,
+            kind: AppKind::Desktop,
+            path: target,
+            subtitle: None,
+            keywords: vec![],
+            shell_target: shortcut,
+        });
+    }
+}
+
+fn has_ext(path: &Path, ext: &str) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+fn collect_shortcuts(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(t) if t.is_dir() && depth < MAX_DEPTH => collect_shortcuts(&path, depth + 1, found),
+            Ok(t) if t.is_file() && ["lnk", "url", "appref-ms"].iter().any(|e| has_ext(&path, e)) => found.push(path),
+            _ => {}
+        }
+    }
+}
+
+/// The name Explorer shows, which may be translated and has no extension.
+fn display_name(path: &str) -> Option<String> {
+    let path_w = wide(path);
+    // SAFETY: path_w outlives the call.
+    let shown = unsafe {
+        SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(path_w.as_ptr()), None)
+            .and_then(|i| i.GetDisplayName(SIGDN_NORMALDISPLAY))
+    };
+    let shown = shown.ok().and_then(take_string)?;
+    // Explorer keeps extensions if the user asked it to show them.
+    let cut = [".lnk", ".url", ".appref-ms"]
+        .iter()
+        .find_map(|e| shown.len().checked_sub(e.len()).filter(|&n| shown.is_char_boundary(n) && shown[n..].eq_ignore_ascii_case(e)));
+    Some(cut.map_or(shown.as_str(), |n| &shown[..n]).to_owned())
+}
+
+fn link_target(path: &str) -> Option<String> {
+    let path_w = wide(path);
+    let mut buffer = [0u16; 1024];
+    // SAFETY: path_w and buffer outlive the calls.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>().ok()?.Load(PCWSTR(path_w.as_ptr()), STGM_READ).ok()?;
+        link.GetPath(&mut buffer, std::ptr::null_mut(), 0).ok()?;
+    }
+    let end = buffer.iter().position(|&c| c == 0)?;
+    (end > 0).then(|| String::from_utf16_lossy(&buffer[..end]))
+}
+
+/// Games are often `.url` files with an address such as `steam://rungameid/10`.
+fn url_target(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    text.lines().find_map(|l| l.trim().strip_prefix("URL=")).map(str::to_owned)
+}
+
+pub fn icon_png(app: &App, size: u32) -> Option<Vec<u8>> {
+    let size = size.clamp(16, 256) as i32;
+    let target = wide(&app.shell_target);
+    on_shell_thread(|| {
+        // SAFETY: `target` outlives the calls, and `Bitmap` frees the bitmap we now own.
+        let bitmap = unsafe {
+            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(target.as_ptr()), None).ok()?;
+            image::Bitmap(factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?)
+        };
+        let (mut rgba, size) = image::pixels(bitmap.0)?;
+        image::restore_alpha(&mut rgba);
+        image::encode(&rgba, size)
+    })?
+}
+
+pub fn launch(app: &App, admin: bool) -> Result<(), String> {
+    execute(&app.shell_target, admin).map_err(|e| format!("couldn't open {}: {e}", app.name))
+}
+
+pub fn open(target: &str) -> Result<(), String> {
+    execute(target, false).map_err(|e| format!("couldn't open {target}: {e}"))
+}
+
+fn execute(target: &str, admin: bool) -> Result<(), String> {
+    let target = wide(target);
+    on_shell_thread(|| {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            // NOASYNC because this thread ends right after the call.
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: if admin { w!("runas") } else { PCWSTR::null() },
+            lpFile: PCWSTR(target.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: `info` and the strings it points at outlive the call.
+        unsafe { ShellExecuteExW(&mut info) }.map_err(|e| {
+            if e.code() == ERROR_CANCELLED.to_hresult() {
+                "cancelled".to_owned()
+            } else {
+                e.message()
+            }
+        })
+    })
+    .unwrap_or_else(|| Err("the Windows shell didn't start".into()))
+}
