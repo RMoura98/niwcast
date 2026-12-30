@@ -72,3 +72,4 @@ kbd { font: 600 11px/18px Inter, "Segoe UI Variable Text", "Segoe UI", sans-seri
 body.toast { background: transparent; display: grid; place-items: center; }
 #toast { max-width: 440px; padding: 9px 16px; border-radius: 10px; background: var(--raised); border: 1px solid rgb(255 255 255 / .2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #toast:empty { display: none; }
+.card.error div:last-child { font-size: 13px; font-weight: 400; white-space: normal; line-height: 18px; color: var(--dim); }

@@ -1,0 +1,188 @@
+niwcast-core, 2026-12-30 20:02 UTC, rustc 1.100.1 (20ddd0171 2026-11-25), Linux
+
+$ cargo test
+
+running 35 tests
+test emoji::tests::a_new_use_in_a_full_history_evicts_its_oldest_glyph ... ok
+test emoji::tests::queries_fold_and_match_word_starts_in_any_order ... ok
+test emoji::tests::terms_respect_keyword_boundaries_and_phrase_order ... ok
+test emoji::tests::catalog_names_and_aliases_reach_their_expected_rank ... ok
+test emoji::tests::the_catalog_is_whole_and_takes_skin_tones ... ok
+test order::tests::a_dense_index_finds_what_was_meant ... ok
+test order::tests::a_later_alias_word_helps_only_when_its_score_is_strong_enough ... ok
+test order::tests::a_profile_drops_repeated_names_and_placeholders ... ok
+test order::tests::a_recent_pick_learns_the_typed_query_and_shorter_prefixes ... ok
+test order::tests::alignment_distinguishes_exact_names_missing_letters_and_separators ... ok
+test order::tests::browse_order_prefers_usage_then_alias_then_kind_then_title ... ok
+test order::tests::extending_a_query_narrows_matches_and_keeps_scores_bounded ... ok
+test order::tests::fresh_installs_come_before_frequently_used_apps ... ok
+test order::tests::joining_search_text_preserves_camel_case_word_starts ... ok
+test order::tests::learned_terms_use_the_same_fold_as_matching ... ok
+test order::tests::names_and_alternate_titles_rank_while_keywords_only_find ... ok
+test order::tests::search_text_folds_names ... ok
+test order::tests::sensitivity_filters_the_alignment ... ok
+test order::tests::suggestions_fill_with_defaults_after_frequently_used_apps ... ok
+test order::tests::the_alignment_produces_the_pinned_score ... ok
+test order::tests::the_expected_entry_wins ... ok
+test order::tests::the_newest_three_distinct_terms_stay_until_the_visit_ages_out ... ok
+test order::tests::the_shared_matcher_classifies_each_alignment ... ok
+test order::tests::visits_add_one_hundred_and_decay_with_a_ten_day_half_life ... ok
+test template::tests::an_invalid_placeholder_stays_literal ... ok
+test template::tests::argument_values_are_encoded_by_modifiers ... ok
+test template::tests::clipboard_and_selection_support_modifier_pipelines ... ok
+test emoji::tests::use_breaks_ties_but_never_outranks_a_better_match ... ok
+test template::tests::dates_use_the_requested_style_and_offset ... ok
+test template::tests::declarations_give_names_choices_and_requiredness ... ok
+test template::tests::each_uuid_is_its_own ... ok
+test template::tests::missing_arguments_stay_literal_and_supplied_values_do_not_become_tokens ... ok
+test template::tests::percent_encoding_runs_after_modifiers_and_targets_values ... ok
+test emoji::tests::adding_localized_terms_preserves_the_english_top_five ... ok
+test emoji::tests::other_languages_rank_in_the_first_three ... ok
+
+successes:
+
+successes:
+    emoji::tests::a_new_use_in_a_full_history_evicts_its_oldest_glyph
+    emoji::tests::adding_localized_terms_preserves_the_english_top_five
+    emoji::tests::catalog_names_and_aliases_reach_their_expected_rank
+    emoji::tests::other_languages_rank_in_the_first_three
+    emoji::tests::queries_fold_and_match_word_starts_in_any_order
+    emoji::tests::terms_respect_keyword_boundaries_and_phrase_order
+    emoji::tests::the_catalog_is_whole_and_takes_skin_tones
+    emoji::tests::use_breaks_ties_but_never_outranks_a_better_match
+    order::tests::a_dense_index_finds_what_was_meant
+    order::tests::a_later_alias_word_helps_only_when_its_score_is_strong_enough
+    order::tests::a_profile_drops_repeated_names_and_placeholders
+    order::tests::a_recent_pick_learns_the_typed_query_and_shorter_prefixes
+    order::tests::alignment_distinguishes_exact_names_missing_letters_and_separators
+    order::tests::browse_order_prefers_usage_then_alias_then_kind_then_title
+    order::tests::extending_a_query_narrows_matches_and_keeps_scores_bounded
+    order::tests::fresh_installs_come_before_frequently_used_apps
+    order::tests::joining_search_text_preserves_camel_case_word_starts
+    order::tests::learned_terms_use_the_same_fold_as_matching
+    order::tests::names_and_alternate_titles_rank_while_keywords_only_find
+    order::tests::search_text_folds_names
+    order::tests::sensitivity_filters_the_alignment
+    order::tests::suggestions_fill_with_defaults_after_frequently_used_apps
+    order::tests::the_alignment_produces_the_pinned_score
+    order::tests::the_expected_entry_wins
+    order::tests::the_newest_three_distinct_terms_stay_until_the_visit_ages_out
+    order::tests::the_shared_matcher_classifies_each_alignment
+    order::tests::visits_add_one_hundred_and_decay_with_a_ten_day_half_life
+    template::tests::an_invalid_placeholder_stays_literal
+    template::tests::argument_values_are_encoded_by_modifiers
+    template::tests::clipboard_and_selection_support_modifier_pipelines
+    template::tests::dates_use_the_requested_style_and_offset
+    template::tests::declarations_give_names_choices_and_requiredness
+    template::tests::each_uuid_is_its_own
+    template::tests::missing_arguments_stay_literal_and_supplied_values_do_not_become_tokens
+    template::tests::percent_encoding_runs_after_modifiers_and_targets_values
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
+
+running 2 tests
+test unported_phrases_give_no_answer ... ok
+test tinycast_cases ... ok
+
+successes:
+
+---- tinycast_cases stdout ----
+1418 Tinycast calculator cases passed
+
+successes:
+    tinycast_cases
+    unported_phrases_give_no_answer
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+running 5 tests
+test hits_cross_to_the_ui_as_camel_case_json ... ok
+test a_quicklink_opens_with_its_text_encoded ... ok
+test each_kind_of_result_is_found ... ok
+test opening_something_teaches_the_ranking ... ok
+test hostile_input_is_harmless ... ok
+
+successes:
+
+---- hostile_input_is_harmless stdout ----
+hostile input took 2.542246158s
+
+successes:
+    a_quicklink_opens_with_its_text_encoded
+    each_kind_of_result_is_found
+    hits_cross_to_the_ui_as_camel_case_json
+    hostile_input_is_harmless
+    opening_something_teaches_the_ranking
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.54s
+
+running 9 tests
+test a_link_resolves_to_its_destination ... ok
+test a_link_that_names_no_place_resolves_to_nothing ... ok
+test a_library_survives_being_saved ... ok
+test an_invalid_quicklink_is_rejected ... ok
+test a_merge_adds_only_what_is_new ... ok
+test archives_and_raycast_exports_import ... ok
+test pins_lead_in_pin_order_then_the_rest_sort_by_name ... ok
+test rows_can_be_edited_duplicated_and_removed ... ok
+test only_a_value_going_into_a_url_is_encoded ... ok
+
+successes:
+
+successes:
+    a_library_survives_being_saved
+    a_link_resolves_to_its_destination
+    a_link_that_names_no_place_resolves_to_nothing
+    a_merge_adds_only_what_is_new
+    an_invalid_quicklink_is_rejected
+    archives_and_raycast_exports_import
+    only_a_value_going_into_a_url_is_encoded
+    pins_lead_in_pin_order_then_the_rest_sort_by_name
+    rows_can_be_edited_duplicated_and_removed
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests niwcast_core
+
+running 0 tests
+
+successes:
+
+successes:
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+$ cargo run --release --example try
+vsc                         0.06 ms
+    Visual Studio Code
+chrme                       0.04 ms
+    Google Chrome
+2+2*3                       0.06 ms
+    2+2×3 = 8
+15% of 80                   0.47 ms
+    15% of 80 = 12
+20% off 50                  0.06 ms
+    20% off 50 = 40
+5 km in miles               0.06 ms
+    5 km = 3.106855961 mi
+72 f to c                   0.05 ms
+    72 °F = 22.22222222 °C
+100 usd to eur              0.06 ms
+    100 USD = 92.00 EUR
+255 to hex                  0.05 ms
+    255 = 0xFF
+average of 10, 20 and 30    0.07 ms
+    average of 10, 20 and 30 = 20
+120 split 4                 0.06 ms
+    120 split 4 = 30
+g rust traits               0.07 ms
+    Search Google: rust traits
+yt                          0.07 ms
+    Search YouTube …
+:foguete                    1.38 ms
+    🚀 rocket
+    🧑‍🚀 astronaut
+    👨‍🚀 man astronaut
+qqzzqq                      0.05 ms
+    Search Google: qqzzqq

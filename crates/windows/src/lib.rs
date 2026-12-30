@@ -52,6 +52,15 @@ pub fn open_url(url: &str) -> Result<(), String> {
     win::apps::open(url.trim())
 }
 
+/// Opens a path, share or registered link the way Explorer would, so a program file runs.
+/// Only for targets the person wrote or confirmed, never for one that came from a web page or a file.
+pub fn open_target(target: &str) -> Result<(), String> {
+    if target.trim().is_empty() || target.contains('\0') {
+        return Err("there is nothing to open".into());
+    }
+    win::apps::open(target.trim())
+}
+
 /// Puts text on the clipboard. It enters clipboard history like any other copy.
 pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     win::clip::write(&win::clip::Payload::Text(text.to_owned()), false)
