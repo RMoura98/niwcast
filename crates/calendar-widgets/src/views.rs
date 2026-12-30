@@ -341,6 +341,8 @@ impl Inner {
             "home" => Ok(self.home()),
             "weather" => Ok(self.weather(args["retry"] == true)),
             "flight" => Ok(self.flight(args["refresh"] == true)),
+            "other" => self.other_card(text(args, "card")?),
+            "openOther" => self.open_other(text(args, "what")?, args["id"].as_str().unwrap_or("")),
             "metrics" => {
                 let want = |k: &str| args[k] == true;
                 let (now, at) = (sys::counters(want("cpu"), want("memory"), want("network")), Instant::now());
@@ -457,7 +459,7 @@ impl Inner {
             _ => sys::uses_fahrenheit(),
         };
         json!({
-            "cards": Layout::new(config.cards).0, "kinds": KINDS, "shown": config.show_widgets,
+            "cards": Layout::new(config.cards).0, "kinds": KINDS, "shown": config.show_widgets, "hideTitles": config.hide_titles,
             "h24": h24, "fahrenheit": fahrenheit, "clocks": config.clocks,
             "calendar": calendar, "agenda": agenda,
             "city": config.sample_data || config.weather_place.is_some(),

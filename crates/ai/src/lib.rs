@@ -19,6 +19,7 @@ pub mod runner;
 pub mod setup;
 pub mod stream;
 pub mod tool_loop;
+pub mod tray;
 pub mod types;
 pub mod usage;
 
@@ -30,6 +31,7 @@ use niwcast_notes_snippets::text::TextBridge;
 use prefs::Prefs;
 use runner::Runner;
 use setup::Setup;
+use tray::UsageTray;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -45,8 +47,11 @@ pub struct Ai {
     /// The chat whose Delete was pressed once.
     deleting: Mutex<Option<(String, Instant)>>,
     /// What AI Settings opens on: a tab, or a tab and what to edit, such as `actions/new`.
-    goto: Mutex<Option<String>>,
+    goto: Goto,
+    tray: Arc<UsageTray>,
 }
+
+pub type Goto = Arc<Mutex<Option<String>>>;
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
     Ok(Box::new(Ai::new(host, Box::new(TextBridge::new()), mcp::oauth::PORT)))
@@ -61,7 +66,9 @@ impl Ai {
         let config = Arc::new(Mutex::new(config));
         let mcp = Manager::new(host.clone(), config.clone(), oauth_port);
         let engine = Engine::new(host, config, mcp);
-        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, deleting: Mutex::new(None), goto: Mutex::new(None) }
+        let goto = Goto::default();
+        let tray = UsageTray::new(engine.clone(), goto.clone());
+        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, deleting: Mutex::new(None), goto, tray }
     }
 
     fn window(&self) -> Result {
@@ -287,6 +294,28 @@ impl Feature for Ai {
                 Ok(Value::Null)
             }
             "usage" => Ok(e.usage()),
+            // For the widgets, which belong to another area. Only what a card shows.
+            "widget.plans" => {
+                let on = e.prefs().enabled;
+                Ok(json!({ "on": on, "items": if on { e.usage() } else { json!([]) } }))
+            }
+            "widget.chats" if e.prefs().enabled => {
+                let chats = e.list("")?;
+                let card = |c: &Value| json!({ "id": c["id"], "title": c["title"], "at": c["updated"], "busy": c["streaming"] });
+                Ok(json!({ "on": true, "items": chats.as_array().into_iter().flatten().take(32).map(card).collect::<Vec<_>>() }))
+            }
+            "widget.chats" => Ok(json!({ "on": false, "items": [] })),
+            "widget.chat" => {
+                e.to_window(id()?, "");
+                self.window()?;
+                e.host.hide_panel();
+                Ok(Value::Null)
+            }
+            "widget.open" => {
+                let view = Some(text(&args, "view")?).filter(|v| ["history", "settings"].contains(v)).ok_or("There is no such page.")?;
+                e.host.show_view(view);
+                Ok(Value::Null)
+            }
             "useReset" if args["confirmed"] == true => e.use_reset(),
             "useReset" => Err("Confirm the reset first.".into()),
             "quick" => Ok(r.view()),
@@ -345,6 +374,7 @@ impl Feature for Ai {
             self.runner.stop();
         }
         self.engine.apply(new);
+        self.tray.update();
         self.engine.host.commands_changed();
     }
 
@@ -396,6 +426,7 @@ impl Feature for Ai {
     fn stop(&self) {
         self.runner.stop();
         self.engine.close();
+        self.tray.stop();
     }
 }
 
