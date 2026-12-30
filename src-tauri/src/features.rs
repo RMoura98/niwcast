@@ -322,6 +322,20 @@ impl Host for AppHost {
     fn open_url(&self, url: &str) -> Result {
         windows::open_url(url)
     }
+
+    fn file_url(&self, path: &str) -> Result<String> {
+        self.app.asset_protocol_scope().allow_file(path).map_err(|e| e.to_string())?;
+        // What convertFileSrc makes in the page.
+        let name: String = path
+            .bytes()
+            .map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") })
+            .collect();
+        Ok(format!("http://asset.localhost/{name}"))
+    }
+
+    fn on_main_thread(&self, work: Box<dyn FnOnce() + Send>) {
+        let _ = self.app.run_on_main_thread(work);
+    }
 }
 
 impl AppHost {

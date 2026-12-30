@@ -37,7 +37,9 @@ const FILTERS = {
   ],
 };
 let filter = 'all';
-const filterNow = () => FILTERS[view]?.find(([id]) => id === filter);
+// A feature's own view sets its menu with `ctx.filter`.
+const filters = () => custom?.filters ?? FILTERS[view];
+const filterNow = () => filters()?.find(([id]) => id === filter);
 let view = 'root', rows = [], selected = 0, ticket = 0, menu = null, info = { version: '', hotkey: '', problems: [] };
 let slim = false; // Compact mode's bar, before it grows into the full panel.
 let custom = null, strips = []; // A feature's own view, and what features show above an empty search.
@@ -266,6 +268,7 @@ function drawFilter() {
 }
 function setFilter(id) {
   filter = id;
+  custom?.pick?.(id);
   closeMenu();
   drawFilter();
   return search();
@@ -357,6 +360,12 @@ function openCustom(name) {
   $('list').classList.add('custom');
   const ctx = context(area, (actions) => { if (custom?.ctx === ctx) { custom.actions = actions; footer(); } });
   custom = { view, ctx, actions: [] };
+  ctx.filter = (options, id, pick) => {
+    if (custom?.ctx !== ctx) return;
+    Object.assign(custom, { filters: options, pick });
+    filter = id;
+    drawFilter();
+  };
   footer();
   guard(() => view.mount(root, ctx));
 }
@@ -438,10 +447,10 @@ function toggleMenu(kind) {
   if (slim) setSlim(false);
   if (menu?.kind === kind) return closeMenu();
   const actions = actionsNow();
-  if ((kind === 'actions' && !actions.length) || (kind === 'filter' && !FILTERS[view])) return;
+  if ((kind === 'actions' && !actions.length) || (kind === 'filter' && !filters())) return;
   closeMenu();
   menu = kind === 'filter'
-    ? { kind, all: FILTERS[view].map(([id, label, symbol]) => ({ label, symbol, on: id === filter, run: () => setFilter(id) })) }
+    ? { kind, all: filters().map(([id, label, symbol]) => ({ label, symbol, on: id === filter, run: () => setFilter(id) })) }
     : kind === 'app'
     ? { kind, heading: `Niwcast v${info.version}`, all: APP_MENU() }
     : { kind, heading: custom ? 'Actions' : rows[selected].title, all: actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => { closeMenu(); a.run(); } })) };
@@ -508,7 +517,7 @@ document.addEventListener('keydown', (e) => {
   const key = chord(e), stop = () => e.preventDefault();
   if (key === 'Escape') { stop(); return void escape(); }
   if (key === 'Ctrl+K') { stop(); return toggleMenu('actions'); }
-  if (key === 'Ctrl+P' && FILTERS[view]) { stop(); return toggleMenu('filter'); }
+  if (key === 'Ctrl+P' && filters()) { stop(); return toggleMenu('filter'); }
   if (key === 'Ctrl+,') { stop(); return void act('open', 'cmd:settings'); }
   if (menu) {
     const n = menu.items.length;

@@ -764,7 +764,14 @@ pub fn commands(features: &Features) -> Vec<(String, String, Option<String>)> {
 }
 
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
-    Row { subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) }
+    let mut row = Row { subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
+    if !c.kind.is_empty() {
+        row.accessory = c.kind.clone();
+    }
+    if !c.actions.is_empty() {
+        row.actions = c.actions.clone();
+    }
+    row
 }
 
 fn command_row(id: &str, title: &str, section: &str) -> Row {
@@ -794,7 +801,9 @@ fn emoji_row(hit: Hit, section: &str, pinned: bool) -> Option<Row> {
 /// What a row goes by among the favorites. None for rows that can't be one.
 fn favorite_key(row: &str) -> Option<&str> {
     match row.split_once(':')? {
-        ("app" | "cmd" | "win" | "f", _) => Some(row),
+        ("app" | "cmd" | "win", _) => Some(row),
+        // Only commands. A feature's other rows, such as files, come from the feature, which keeps its own favorites.
+        ("f", id) if !id.contains(':') => Some(row),
         ("link", id) => Some(id),
         _ => None,
     }
