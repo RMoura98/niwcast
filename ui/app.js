@@ -169,7 +169,7 @@ function open(next, query = '') {
   document.body.classList.toggle('slim', small);
   invoke('slim', { on: small });
   $('back').hidden = view === 'root';
-  $('logo').hidden = view !== 'root';
+  $('glass').hidden = view !== 'root';
   $('query').placeholder = VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search...';
   $('query').value = query;
   status(view === 'root' ? info.problems[0] : '', view === 'root' && info.problems.length > 0);
@@ -424,6 +424,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('focus', () => { (menu ? $('menu-query') : $('query')).focus(); drawStrips(); });
 
 $('back').append(drawing('back'));
+$('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
 listen('panel-reset', ({ payload }) => { pointer = null; open(payload || 'root'); });
