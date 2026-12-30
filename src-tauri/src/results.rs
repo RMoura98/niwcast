@@ -481,7 +481,7 @@ impl Results {
             rows.map(|r| Row { section: section.into(), ..r }).collect()
         };
         // A meeting about to start leads, so Enter joins it. The later ones follow the favorites.
-        let (mut rows, later): (Vec<Row>, Vec<Row>) = features.home_rows().into_iter().partition(|r| r.section == "Next Meeting");
+        let (mut rows, later): (Vec<Row>, Vec<Row>) = features.home_rows().into_iter().partition(|r| r.id.contains("/meeting-card:"));
         rows.extend(named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites"));
         rows.extend(later);
         rows.extend(named(suggested, "Suggestions"));
