@@ -1,20 +1,27 @@
 //! The calculator. Ported from Tinycast: CalculatorEngine/{CalcEngine,CalcResult}.swift.
-//!
-//! Not ported: dates, time zones, holidays, timestamps, finance, growth, science lookups, cooking
-//! ingredients, pixel density, musical pitch, spoken rates and quoted-text tools.
 
 pub mod currency;
+mod clock;
+mod dates;
+mod finance;
 mod format;
+mod holidays;
 mod math;
 mod parser;
 mod phrases;
 mod quantity;
+mod rates;
+mod science;
 mod token;
 mod units;
+mod zones;
 
+pub use clock::Clock;
 pub use currency::{Feed, Rates, Snapshot};
 pub use format::NumberFormat;
+pub use rates::{Download, RateBook, RateStatus};
 
+use clock::Calendar;
 use format::{copy_text, display, feet_and_inches, grouped, money, to_radix, Base};
 use parser::{Kind, Value};
 use serde::Serialize;
@@ -77,6 +84,8 @@ pub struct CalcResult {
     pub can_chain: bool,
     /// Which exchange rates the answer used, or wanted and didn't have.
     pub rate_feeds: Vec<Feed>,
+    /// The answer moves with the clock, so it is worth asking again while it is on screen.
+    pub uses_calendar: bool,
 }
 
 impl CalcResult {
@@ -88,6 +97,7 @@ impl CalcResult {
             answer,
             can_chain: true,
             rate_feeds: vec![],
+            uses_calendar: false,
         }
     }
 
@@ -97,6 +107,10 @@ impl CalcResult {
 
     fn unchained(self) -> Self {
         Self { can_chain: false, ..self }
+    }
+
+    fn with_calendar(self) -> Self {
+        Self { uses_calendar: true, ..self.unchained() }
     }
 
     fn echoing(self, expression: String) -> Self {
@@ -115,6 +129,7 @@ pub struct Settings {
     /// Their currency code, such as "EUR": what a lone `20 usd` converts to.
     pub region: Option<String>,
     pub format: NumberFormat,
+    pub clock: Clock,
 }
 
 const MAX_LENGTH: usize = 256;
@@ -122,11 +137,16 @@ const MAX_LENGTH: usize = 256;
 /// answer, because every trailing operator can double the work.
 const MAX_NESTING: u8 = 6;
 
-/// The answer to a typed query, or `None` when it isn't a calculation.
-pub fn calculate(query: &str, settings: &Settings) -> Option<CalcResult> {
-    let trimmed = trimmed(query)?;
-    let canonical = settings.format.canonical(&trimmed.nfc().collect::<String>())?;
-    let context = Context { rates: &settings.rates, region: settings.region.as_deref() };
+/// The answer to a typed query, or `None` when it isn't a calculation. `now` is Unix seconds.
+pub fn calculate(query: &str, settings: &Settings, now: f64) -> Option<CalcResult> {
+    let query = trimmed(query)?.nfc().collect::<String>();
+    // Before the numbers are rewritten, so quoted text stays as typed.
+    if let Some(text) = science::quoted(&query) {
+        return Some(text);
+    }
+    let canonical = settings.format.canonical(&query)?;
+    let calendar = Calendar::new(&settings.clock, now)?;
+    let context = Context { rates: &settings.rates, region: settings.region.as_deref(), calendar: &calendar };
     let result = context.evaluate(&canonical, 0)?;
     let format = &settings.format;
     Some(CalcResult {
@@ -160,21 +180,33 @@ fn mismatch(query: &str, from: &str, to: &str) -> CalcResult {
 struct Context<'a> {
     rates: &'a Rates,
     region: Option<&'a str>,
+    calendar: &'a Calendar,
 }
 
 impl Context<'_> {
     fn evaluate(&self, query: &str, depth: u8) -> Option<CalcResult> {
         let query = trimmed(query).filter(|_| depth <= MAX_NESTING)?;
-        self.solve(query, depth)
+        science::quoted(query)
+            .or_else(|| self.solve(query, depth))
             .or_else(|| if query.contains('(') { self.solve_brackets(query, depth) } else { None })
     }
 
     fn solve(&self, query: &str, depth: u8) -> Option<CalcResult> {
         if query.chars().all(|c| c.is_ascii_alphabetic()) {
-            return None;
+            return dates::named_moment(query, self.calendar).map(CalcResult::with_calendar);
         }
         if let Some(answer) = phrases::asked(query).and_then(|asked| self.evaluate(asked, depth + 1)) {
             return Some(answer);
+        }
+        if let Some(date) = dates::fact(query, self.calendar).or_else(|| dates::evaluate(query, self.calendar)) {
+            return Some(sighting_noted(date, query).with_calendar());
+        }
+        // Before the tokenizer, which would reject `5pm ldn in sf`.
+        if let Some(zone) = zones::evaluate(query, self.calendar) {
+            return Some(zone.with_calendar());
+        }
+        if let Some(science) = science::evaluate(query, |query| self.evaluate(query, depth + 1)) {
+            return science;
         }
         let typed = token::tokenize(&pace_in_minutes(query)).filter(|t| !t.is_empty())?;
         let tokens = &phrases::worded_conversion(&typed).unwrap_or(typed)[..];
@@ -236,9 +268,12 @@ impl Context<'_> {
             };
             return Some(conversion(bare.input, &bare.from.symbol, &bare.from.name, &bare.to.name, answer));
         }
-        [phrases::percent, phrases::rounding, phrases::spoken_math, phrases::statistics]
-            .iter()
-            .find_map(|solve| solve(tokens, query))
+        [
+            phrases::percent, phrases::rounding, finance::finance, finance::growth, phrases::spoken_math,
+            phrases::statistics, finance::rates, science::cooking, science::pixel_density, science::pitch,
+        ]
+        .iter()
+        .find_map(|solve| solve(tokens, query))
     }
 
     /// A trailing operator keeps the last complete prefix on the card while the user still types.
@@ -276,6 +311,7 @@ impl Context<'_> {
     fn solve_brackets(&self, query: &str, depth: u8) -> Option<CalcResult> {
         let mut text = query.to_owned();
         let mut feeds = vec![];
+        let mut uses_calendar = false;
         let mut from = 0;
         let mut changed = false;
         while let Some(close) = text[from..].find(')').map(|c| c + from) {
@@ -287,13 +323,14 @@ impl Context<'_> {
             }
             let Some(result) = self.evaluate(inner, depth + 1) else { continue };
             let copy = match &result.answer {
-                Answer::Value { copy_text, .. } if result.can_chain => copy_text.replace(',', ""),
+                Answer::Value { copy_text, .. } if result.can_chain || is_span(copy_text) => copy_text.replace(',', ""),
                 Answer::Error { .. } if !result.rate_feeds.is_empty() => {
                     return Some(result.echoing(query.to_owned()));
                 }
                 _ => continue,
             };
             feeds.extend(result.rate_feeds);
+            uses_calendar |= result.uses_calendar;
             let answer = match copy.strip_prefix('-') {
                 Some(positive) => format!("(-({positive}))"),
                 None => format!("({copy})"),
@@ -308,6 +345,7 @@ impl Context<'_> {
         result.rate_feeds.extend(feeds);
         result.rate_feeds.sort_unstable();
         result.rate_feeds.dedup();
+        result.uses_calendar |= uses_calendar;
         Some(result.echoing(format::expression(query)))
     }
 
@@ -327,6 +365,23 @@ fn is_phrase(inner: &str) -> bool {
         None => true,
         Some(tokens) => tokens.len() > 2 && !matches!(tokens.last(), Some(Token::Op(_))),
     }
+}
+
+/// `207 days`: a stretch of time can still be calculated with, though a date can't.
+fn is_span(copy_text: &str) -> bool {
+    matches!(copy_text.rsplit(' ').next(), Some("day" | "days" | "wk" | "hr" | "min" | "s"))
+}
+
+/// A day set by moon sighting can move by one, so the card says so; the copy stays exact.
+fn sighting_noted(result: CalcResult, query: &str) -> CalcResult {
+    if !holidays::mentions_sighted_day(query) {
+        return result;
+    }
+    let answer = match result.answer {
+        Answer::Value { display, copy_text } => Answer::Value { display: display + " (±1 day)", copy_text },
+        error => error,
+    };
+    CalcResult { answer, ..result }
 }
 
 /// `4:30 min/km` as `4.5 min/km`.

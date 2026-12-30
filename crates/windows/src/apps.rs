@@ -82,6 +82,14 @@ pub(crate) fn is_app(name: &str, target: Option<&str>, id: &str) -> bool {
         || ["uninstall", "desinstalar"].contains(&name.as_str()))
 }
 
+/// Some programs remove themselves, through a shortcut such as `foo.exe --uninstall`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn uninstalls(arguments: &str) -> bool {
+    arguments.split_whitespace().any(|a| {
+        ["uninstall", "uninst"].contains(&a.trim_matches(['-', '/', '"']).to_ascii_lowercase().as_str())
+    })
+}
+
 /// Fills in keywords, drops repeats, tells namesakes apart and sorts.
 pub(crate) fn finish(found: Vec<App>) -> Vec<App> {
     let mut ids = HashSet::new();
@@ -159,6 +167,8 @@ mod tests {
         assert!(!is_app("Manual", Some(r"C:\Foo\manual.PDF"), "f"));
         assert!(!is_app("Foo website", None, "https://foo.example"));
         assert!(!is_app(" ", None, "x"));
+        assert!(uninstalls("--profile x --Uninstall") && uninstalls("/uninstall"));
+        assert!(!uninstalls("") && !uninstalls(r"--open C:\uninstall\notes.txt"));
     }
 
     #[test]

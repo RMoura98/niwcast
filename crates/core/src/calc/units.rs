@@ -29,6 +29,10 @@ impl Dimension {
     pub fn currency(self) -> f64 {
         self.0[6]
     }
+
+    pub fn time(self) -> f64 {
+        self.0[2]
+    }
 }
 
 macro_rules! categories {

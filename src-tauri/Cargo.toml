@@ -17,9 +17,13 @@ serde_json = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
+ureq = "3"
 niwcast-core = { path = "../crates/core" }
 niwcast-feature = { path = "../crates/feature" }
 niwcast-windows = { path = "../crates/windows" }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
 
 [features]
 # Serves the bundled UI instead of a dev server. On by default so plain `cargo build` works.

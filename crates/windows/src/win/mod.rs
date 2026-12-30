@@ -3,8 +3,10 @@
 pub mod apps;
 pub mod clip;
 pub mod image;
+pub mod ocr;
 pub mod paste;
 pub mod secret;
+pub mod system;
 pub mod watch;
 
 #[cfg(test)]

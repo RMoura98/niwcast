@@ -1,14 +1,16 @@
 //! Tests against real Windows calls. The ignored ones replace the clipboard, take focus or add a
 //! Start menu entry, so they run only when asked for: `cargo test -- --ignored --test-threads=1`
 
-use super::{clip, image, on_shell_thread, paste, secret, wide};
+use super::{clip, image, ocr, on_shell_thread, paste, secret, system, wide};
 use crate::{icon_png, installed_apps, launch, set_clipboard_text, ClipFilter, ClipKind, ClipboardHistory};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 use windows::core::{w, Interface, PCWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER};
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, SetFocus, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU,
+};
 use windows::Win32::UI::Shell::{FOLDERID_Programs, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -111,15 +113,137 @@ fn clipboard_history_end_to_end() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+fn on_wine() -> bool {
+    std::env::var_os("WINEPREFIX").is_some()
+}
+
+/// Black text on white, drawn by Windows.
+fn picture_of(text: &str) -> Vec<u8> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let screen = GetDC(None);
+        let canvas = CreateCompatibleDC(Some(screen));
+        let bitmap = image::Bitmap(CreateCompatibleBitmap(screen, 700, 120));
+        let old = SelectObject(canvas, bitmap.0.into());
+        let mut area = RECT { left: 0, top: 0, right: 700, bottom: 120 };
+        FillRect(canvas, &area, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+        let font = CreateFontW(
+            48, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0,
+            w!("Arial"),
+        );
+        let old_font = SelectObject(canvas, font.into());
+        let mut text: Vec<u16> = text.encode_utf16().collect();
+        area.left = 30;
+        area.top = 30;
+        DrawTextW(canvas, &mut text, &mut area, DT_LEFT | DT_SINGLELINE);
+        SelectObject(canvas, old_font);
+        SelectObject(canvas, old);
+        let (mut rgba, size) = image::pixels(bitmap.0).unwrap();
+        image::make_opaque(&mut rgba);
+        let _ = (DeleteObject(font.into()), DeleteDC(canvas), ReleaseDC(None, screen));
+        image::encode(&rgba, size).unwrap()
+    }
+}
+
+/// One page, with the cross-reference table worked out.
+fn pdf_of(text: &str) -> Vec<u8> {
+    let content = format!("BT /F1 36 Tf 60 700 Td ({text}) Tj ET");
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_owned(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_owned(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>".to_owned(),
+        format!("<</Length {}>>stream\n{content}\nendstream", content.len()),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_owned(),
+    ];
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut table = String::from("0000000000 65535 f \n");
+    for (n, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf += &format!("{} 0 obj{object}endobj\n", n + 1);
+    }
+    let start = pdf.len();
+    pdf += &format!("xref\n0 6\n{table}trailer<</Size 6/Root 1 0 R>>\nstartxref\n{start}\n%%EOF");
+    pdf.into_bytes()
+}
+
 #[test]
-#[ignore = "opens a window and replaces the clipboard"]
-fn pastes_into_the_focused_window() {
+fn reads_text_in_pictures_and_pdfs() {
+    let png = picture_of("Invoice number 4217");
+    if on_wine() {
+        println!("skipped: Wine has no text recognition");
+        assert!(ocr::read(&png, false).is_err());
+        return;
+    }
+    let text = ocr::read(&png, false).unwrap();
+    assert!(text.contains("Invoice") && text.contains("4217"), "read {text:?}");
+    let text = ocr::read(&pdf_of("Quarterly report 2026"), true).unwrap();
+    assert!(text.contains("Quarterly") && text.contains("2026"), "read {text:?}");
+    assert!(ocr::read(b"junk", false).is_err());
+    assert!(ocr::read(b"junk", true).is_err());
+}
+
+#[test]
+fn settings_pages_fit_this_pc() {
+    println!("build {}, battery {}, {} pages", system::build(), system::has_battery(), crate::settings_pages().len());
+    assert!(system::build() >= 10240);
+    assert!(crate::open_settings_page("settings:made-up").is_err());
+}
+
+/// Needs a couple of seconds without keyboard or mouse input, or it waits longer.
+#[test]
+#[ignore = "replaces the clipboard"]
+fn finds_a_copied_picture_by_its_text() {
+    let dir = temp("inside");
+    let history = ClipboardHistory::open(&dir).unwrap();
+    let (tx, rx) = channel();
+    let watcher = history.watch(move || tx.send(()).unwrap()).unwrap();
+    clip::write(&clip::Payload::Png(picture_of("Invoice number 4217")), false).unwrap();
+    assert!(changed(&rx));
+    let id = history.search("", ClipFilter::All)[0].id.clone();
+    if !on_wine() {
+        assert!(history.search("invoice", ClipFilter::All).is_empty());
+        history.set_text_search(true).unwrap();
+        let found = (0..300).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            !history.search("invoice", ClipFilter::All).is_empty()
+        });
+        assert!(found, "not read within 30 seconds");
+        assert!(history.text_inside(&id).unwrap().contains("4217"));
+        assert!(!std::fs::read(dir.join("recognised.bin")).unwrap().windows(4).any(|w| w == b"4217"));
+        history.set_text_search(false).unwrap();
+        assert!(history.search("invoice", ClipFilter::All).is_empty());
+        history.set_text_search(true).unwrap();
+        assert!(!history.search("invoice", ClipFilter::All).is_empty(), "what was read wasn't kept");
+    } else {
+        history.set_text_search(true).unwrap();
+        assert!(history.text_inside(&id).is_err());
+    }
+    history.remove(&id).unwrap();
+    drop((watcher, history));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Windows refuses focus to a program in the background, except while Alt is down.
+fn take_focus(window: isize) {
+    let alt = |up: bool| {
+        let flags = if up { KEYEVENTF_KEYUP } else { Default::default() };
+        let ki = KEYBDINPUT { wVk: VK_MENU, dwFlags: flags, ..Default::default() };
+        let input = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } };
+        unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) }
+    };
+    alt(false);
+    let _ = unsafe { SetForegroundWindow(windows::Win32::Foundation::HWND(window as *mut _)) };
+    alt(true);
+}
+
+/// A text box in front, and what it holds once that is `len` characters or five seconds have passed.
+fn text_box(len: usize) -> (isize, std::thread::JoinHandle<String>) {
     let (tx, rx) = channel();
     let ui = std::thread::spawn(move || unsafe {
         let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
         let edit = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), w!(""), style, 50, 50, 300, 100, None, None, None, None);
         let edit = edit.unwrap();
-        let _ = SetForegroundWindow(edit);
         let _ = SetFocus(Some(edit));
         tx.send(edit.0 as isize).unwrap();
         let mut msg = MSG::default();
@@ -130,16 +254,70 @@ fn pastes_into_the_focused_window() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            let len = GetWindowTextW(edit, &mut text) as usize;
-            if len > 0 {
-                return String::from_utf16_lossy(&text[..len]);
+            if GetWindowTextW(edit, &mut text) as usize >= len {
+                break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        String::new()
+        let got = GetWindowTextW(edit, &mut text) as usize;
+        let _ = DestroyWindow(edit);
+        String::from_utf16_lossy(&text[..got])
     });
     let window = rx.recv().unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(100));
+        if paste::focused_window() == window {
+            break;
+        }
+        take_focus(window);
+    }
+    assert_eq!(paste::focused_window(), window, "Windows didn't let the test window take focus");
+    (window, ui)
+}
+
+#[test]
+#[ignore = "opens a window and replaces the clipboard"]
+fn pastes_one_after_another() {
+    let dir = temp("sequence");
+    let history = ClipboardHistory::open(&dir).unwrap();
+    let (tx, rx) = channel();
+    let watcher = history.watch(move || tx.send(()).unwrap()).unwrap();
+    for text in ["A", "B"] {
+        set_clipboard_text(text).unwrap();
+        assert!(changed(&rx));
+    }
+    let (window, ui) = text_box(3);
+    // Not waited for: the press itself must notice it.
+    set_clipboard_text("C").unwrap();
+    // A paste with nowhere to go is retried with the same entry.
+    assert!(history.paste_next(0).is_err());
     std::thread::sleep(Duration::from_millis(300));
+    for _ in 0..3 {
+        assert_eq!(history.paste_next(window), Ok(true));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert_eq!(history.paste_next(window), Ok(false));
+    assert_eq!(ui.join().unwrap(), "CBA");
+    let order: Vec<_> = history.search("", ClipFilter::All).into_iter().map(|i| i.text).collect();
+    assert_eq!(order, ["C", "B", "A"]);
+
+    // Plain text turns a file into its path.
+    while rx.try_recv().is_ok() {}
+    let me = std::env::current_exe().unwrap().to_str().unwrap().to_owned();
+    clip::write(&clip::Payload::File(me.clone()), false).unwrap();
+    assert!(changed(&rx));
+    let id = history.search("", ClipFilter::File)[0].id.clone();
+    history.copy_plain(&id).unwrap();
+    let now = clip::read_own();
+    assert_eq!(now, (false, Some(me)));
+    drop((watcher, history));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "opens a window and replaces the clipboard"]
+fn pastes_into_the_focused_window() {
+    let (window, ui) = text_box(7);
     set_clipboard_text("pasted!").unwrap();
     paste::paste_into(window).unwrap();
     assert_eq!(ui.join().unwrap(), "pasted!");
@@ -188,13 +366,15 @@ fn finds_and_launches_a_shortcut() {
     let started = std::fs::remove_file(&proof).is_ok();
     std::fs::remove_dir_all(&folder).unwrap();
     println!("found {}", apps.len());
+    // It starts a program the list already has, but with arguments of its own.
+    assert!(app.is_some(), "the shortcut isn't listed");
     assert_eq!(launched, Some(Ok(())));
     assert!(started, "the shortcut didn't start its program");
     assert!(app.unwrap().path.unwrap().eq_ignore_ascii_case(target.to_str().unwrap()));
     let icon = icon.expect("no icon");
     println!("icon: {} bytes, {:?}", icon.len(), image::png_size(&icon));
     // Wine always answers with a 1x1 picture.
-    if std::env::var_os("WINEPREFIX").is_none() {
+    if !on_wine() {
         assert!(image::png_size(&icon).unwrap().0 >= 16);
     }
     assert!(apps.iter().any(|a| a.name == "Niwcast Test Game"));

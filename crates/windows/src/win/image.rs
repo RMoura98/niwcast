@@ -73,6 +73,29 @@ pub fn restore_alpha(rgba: &mut [u8]) {
     }
 }
 
+/// The size of a small icon drawn in the middle of a much larger square, alone or in a thin frame.
+/// None for an icon that fills its square. A wrong guess costs only sharpness.
+pub fn small_inside(rgba: &[u8], (width, height): (u32, u32)) -> Option<u32> {
+    if width != height || width < 24 {
+        return None;
+    }
+    let size = width as usize;
+    let drawn = |x: usize, y: usize| rgba[(y * size + x) * 4 + 3] > 8;
+    // Square rings, from the edge inwards.
+    let ring = |inset: usize| {
+        let far = size - 1 - inset;
+        (inset..=far).any(|n| drawn(n, inset) || drawn(n, far) || drawn(inset, n) || drawn(far, n))
+    };
+    let rings: Vec<bool> = (0..size / 2).map(ring).collect();
+    // The picture starts at the first drawn ring past the edge, where a frame would be.
+    let edge = size / 8;
+    let picture = edge + rings[edge..].iter().position(|&r| r)?;
+    let real = size - 2 * picture;
+    // Between the two there must be clear space, and the picture must be far smaller than the square.
+    let gap = rings[..picture].iter().rev().take_while(|&&r| !r).count();
+    (gap >= 2 && real * 4 <= size * 3).then_some(real as u32)
+}
+
 pub fn make_opaque(rgba: &mut [u8]) {
     rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
 }
@@ -141,6 +164,28 @@ mod tests {
         assert_eq!(dib.len(), HEADER + 8);
         assert_eq!(dib[HEADER..], [128, 128, 128, 0, 0, 0, 255, 0]);
         assert_eq!(png_to_dib(b"not a png"), None);
+    }
+
+    #[test]
+    fn a_small_icon_in_a_frame_is_noticed() {
+        // A square of `side` in the middle of 64, with or without a frame one pixel from the edge.
+        let icon = |side: usize, frame: bool| -> Vec<u8> {
+            let inside = |n: usize, side: usize| n >= (64 - side) / 2 && n < (64 + side) / 2;
+            let at = |x: usize, y: usize| {
+                let square = inside(x, side) && inside(y, side);
+                let border = inside(x, 62) && inside(y, 62) && !(inside(x, 60) && inside(y, 60));
+                if square || (frame && border) { [9, 9, 9, 255] } else { [0; 4] }
+            };
+            (0..64 * 64).flat_map(|n| at(n % 64, n / 64)).collect()
+        };
+        let check = |side, frame| small_inside(&icon(side, frame), (64, 64));
+        assert_eq!(check(32, true), Some(32));
+        assert_eq!(check(16, true), Some(16));
+        assert_eq!(check(32, false), Some(32));
+        assert_eq!(check(48, true), Some(48));
+        assert_eq!(check(56, false), None);
+        assert_eq!(check(64, false), None);
+        assert_eq!(check(0, false), None);
     }
 
     #[test]

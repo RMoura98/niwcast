@@ -181,7 +181,7 @@ impl AppHost {
 }
 
 fn secrets_path(app: &AppHandle, area: &str) -> PathBuf {
-    app.path().app_local_data_dir().unwrap_or_default().join("secrets").join(format!("{area}.bin"))
+    crate::paths::data(app).join("secrets").join(format!("{area}.bin"))
 }
 
 type Secrets = std::collections::BTreeMap<String, String>;
@@ -199,7 +199,7 @@ static SECRETS: Mutex<()> = Mutex::new(());
 
 impl Host for AppHost {
     fn data_dir(&self) -> PathBuf {
-        self.app.path().app_local_data_dir().unwrap_or_default().join("features").join(self.area)
+        crate::paths::data(&self.app).join("features").join(self.area)
     }
 
     fn settings(&self) -> Value {

@@ -8,6 +8,26 @@ const SHAPES = {
   settings: 'M3 5h6m3 0h3M3 13h3m3 0h6M9 3v4M6 11v4', log: 'M5 2.5h5l3 3v10H5zM7.5 8.5h3M7.5 11.5h3',
   quit: 'M9 2.5v6M5 5a6 6 0 1 0 8 0', about: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 8.5v4M9 5.5v.01',
   link: 'M7.5 10.5l3-3M8 5.5l1.5-1.5a3 3 0 0 1 4.5 4.5L12.5 10M10 12.5 8.5 14A3 3 0 0 1 4 9.5L5.5 8',
+  chevron: 'M5 7l4 4 4-4',
+  document: 'M4.5 2.5h5.5l3.5 3.5v9.5h-9zM10 2.5V6h3.5M7 9.5h4M7 12h4',
+  types: 'M7 4.5h8M7 9h8M7 13.5h8M3 4.5v.01M3 9v.01M3 13.5v.01',
+  grid: 'M2.5 2.5h13v13h-13zM2.5 7h13M2.5 11h13M7 2.5v13M11 2.5v13',
+  film: 'M2.5 3.5h13v11h-13zM6 3.5v11M12 3.5v11M2.5 9h13',
+  dropper: 'M10.5 5.5l2 2L6 14l-3 1 1-3zM9.5 4.5l4 4M11.5 6.5l2-2a1.4 1.4 0 0 0-2-2l-2 2',
+  at: 'M12 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0c0 3 3.5 2.5 3.5-.5A6.5 6.5 0 1 0 12.5 14.5',
+  globe: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M2 9h14M9 2c4 4 4 10 0 14M9 2c-4 4-4 10 0 14',
+  paw: 'M9 9c2.5 0 4.5 2 4.5 4 0 2.5-3 1.5-4.5 1.5S4.5 15.5 4.5 13c0-2 2-4 4.5-4M3.5 8.5v.01M7 5v.01M11 5v.01M14.5 8.5v.01',
+  food: 'M9 15.5 3 5c3.5-2.5 8.5-2.5 12 0zM8 7.5v.01M10.5 9v.01',
+  game: 'M5 5.5h8c2 0 3 7.5 1.5 7.5S12 11 11 11H7c-1 0-2 2-3.5 2S3 5.5 5 5.5M6.5 7v2.5M5.25 8.25h2.5M11.5 8.25v.01',
+  plane: 'M15.5 2.5 2.5 8l5 2.5L10 15.5zM15.5 2.5l-8 8',
+  bulb: 'M7 13.5c0-2-2.5-3-2.5-6a4.5 4.5 0 0 1 9 0c0 3-2.5 4-2.5 6zM7.5 15.8h3',
+  hash: 'M7 3 5.5 15M12.5 3 11 15M3.5 6.5h11.5M3 11.5h11.5',
+  flag: 'M4 15.5v-13h10L11.5 6l2.5 3.5H4',
+  arrow: 'M4.5 13.5l9-9M6.5 4.5h7v7',
+  money: 'M12.5 6C12 4 6 3.5 6 6.5S12.5 8.5 12.5 11.5 6 14.5 5.5 12M9 2.5v13',
+  root: 'M2.5 9.5h2L7 14.5 10 3.5h5.5',
+  triangle: 'M9 3.5 15.5 14.5h-13z',
+  key: 'M7 7V5a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H5a2 2 0 1 0 2 2V7',
   text: 'M4 5h10M4 9h10M4 13h6', app: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
   open: 'M7 4H4v10h10v-3M10 3.5h4.5V8M14 4 8 10', copy: 'M6.5 6.5h8v8h-8zM4 11.5h-.5v-8h8V4',
   folder: 'M2.5 5h5l1.5 2h6.5v7.5h-13z', shield: 'M9 2.5 14.5 5v4c0 3.5-2.5 5.5-5.5 6.5C6 14.5 3.5 12.5 3.5 9V5z',
@@ -34,7 +54,7 @@ const SHAPES = {
   moon: 'M14 11A6 6 0 0 1 7 4a6 6 0 1 0 7 7',
   window: 'M2.5 4h13v10h-13zM2.5 7h13',
 };
-Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
+Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, plain: SHAPES.text, 'copy-text': SHAPES.document, 'open-file': SHAPES.open, favorite: SHAPES.star, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
 const drawing = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 18 18');

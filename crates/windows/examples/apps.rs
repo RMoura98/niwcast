@@ -1,6 +1,6 @@
 //! Lists installed apps, checks that icons load, and optionally launches one.
 //! apps.exe                       list
-//! apps.exe --icons <folder>      also save every icon there
+//! apps.exe --icons <folder>      also save every icon there, asking for 64 pixels
 //! apps.exe --launch <name>       start the app with exactly that name
 
 use std::time::Instant;
@@ -26,11 +26,13 @@ fn main() {
             let stores = apps.iter().filter(|a| a.kind == niwcast_windows::AppKind::Store).count();
             println!("{stores} of them are Store apps");
             for (n, app) in apps.iter().enumerate() {
-                let icon = niwcast_windows::icon_png(app, 32);
+                let icon = niwcast_windows::icon_png(app, 64);
                 if icon.is_none() {
                     missing += 1;
                 }
-                let note = if icon.is_some() { "" } else { "  (no icon)" };
+                // A PNG holds its width in bytes 16 to 19.
+                let width = icon.as_ref().and_then(|i| i.get(16..20)).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+                let note = width.map_or("  (no icon)".to_owned(), |w| if w < 64 { format!("  (icon is {w})") } else { String::new() });
                 println!("{:?}  {}  [{}]  {:?}{note}", app.kind, app.name, app.id, app.path);
                 if let (Some(folder), Some(icon)) = (&folder, icon) {
                     let _ = std::fs::create_dir_all(folder);
