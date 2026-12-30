@@ -1,8 +1,8 @@
 //! Tests against real Windows calls. The ignored ones replace the clipboard, take focus or add a
 //! Start menu entry, so they run only when asked for: `cargo test -- --ignored --test-threads=1`
 
-use super::{clip, image, ocr, on_shell_thread, paste, secret, system, wide};
-use crate::{icon_png, installed_apps, launch, set_clipboard_text, ClipFilter, ClipKind, ClipboardHistory};
+use super::{clip, drag, image, ocr, on_shell_thread, paste, programs, secret, system, wide};
+use crate::{icon_png, Dragged, installed_apps, launch, set_clipboard_text, ClipFilter, ClipKind, ClipboardHistory};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
@@ -93,6 +93,13 @@ fn clipboard_history_end_to_end() {
     clip::write(&clip::Payload::Png(png), false).unwrap();
     assert!(!changed(&rx), "a repeated image was recorded");
     history.copy(&picture.id).unwrap();
+    // Copying the older one without moving it, for pasting several in a row.
+    history.copy_in_place(&first).unwrap();
+    assert_eq!((clip::read_own().1.as_deref(), &all(&history)[0].id), (Some("first ✓"), &picture.id));
+    // As a file only while its entry is there.
+    let shown = history.image_file(&picture.id).unwrap();
+    assert_eq!(std::fs::read(&shown).unwrap(), history.image_png(&picture.id).unwrap());
+    assert!(history.image_file(&first).is_err() && history.image_file("../history").is_err());
 
     // A file outside the temp folder.
     let me = std::env::current_exe().unwrap().to_str().unwrap().to_owned();
@@ -105,11 +112,15 @@ fn clipboard_history_end_to_end() {
     let saved = std::fs::read(dir.join("history.bin")).unwrap();
     assert!(!saved.windows(5).any(|w| w == b"first"));
     let before = all(&history);
+    assert!(shown.exists());
     drop(history);
     let history = ClipboardHistory::open(&dir).unwrap();
     assert_eq!(all(&history), before);
+    assert!(!shown.exists(), "a readable picture stayed behind");
+    history.image_file(&picture.id).unwrap();
     history.clear().unwrap();
     assert_eq!(std::fs::read_dir(dir.join("images")).unwrap().count(), 0);
+    assert!(!shown.exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -379,4 +390,78 @@ fn finds_and_launches_a_shortcut() {
     }
     assert!(apps.iter().any(|a| a.name == "Niwcast Test Game"));
     assert!(!apps.iter().any(|a| a.name == "Niwcast Test Site"));
+}
+
+/// Starts Notepad and waits for its window.
+fn notepad() -> (std::process::Child, Vec<crate::OpenWindow>) {
+    let child = std::process::Command::new("notepad.exe").spawn().unwrap();
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(50));
+        let mine: Vec<_> = programs::open_windows().into_iter().filter(|w| w.process == child.id()).collect();
+        if !mine.is_empty() {
+            return (child, mine);
+        }
+    }
+    panic!("Notepad has no window");
+}
+
+#[test]
+#[ignore = "opens and closes Notepad"]
+fn quits_and_force_quits() {
+    let (mut child, windows) = notepad();
+    let app = crate::App {
+        id: "Notepad".into(),
+        name: "Notepad".into(),
+        kind: crate::AppKind::Desktop,
+        path: Some(windows[0].path.to_uppercase()),
+        subtitle: None,
+        keywords: vec![],
+        shell_target: String::new(),
+    };
+    assert!(windows[0].belongs_to(&app) && windows[0].app_id.is_none());
+    assert_eq!(programs::owner(windows[0].window).as_ref(), Some(&windows[0]));
+    // A list that names the wrong process closes nothing.
+    let stale = crate::OpenWindow { process: 4, ..windows[0].clone() };
+    programs::end(&[stale.clone()]).unwrap();
+    programs::close(&[stale]).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none());
+    assert_eq!(programs::close_and_wait(&windows, Duration::from_secs(5)), Ok(true));
+    assert!(child.wait().unwrap().success());
+
+    let (mut child, windows) = notepad();
+    programs::end(&windows).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+    assert!(programs::owner(0).is_none());
+}
+
+#[test]
+fn dragged_entries_carry_their_text() {
+    use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+    use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+    use windows::Win32::System::Memory::GlobalLock;
+    use windows::Win32::System::Ole::{ReleaseStgMedium, CF_HDROP, CF_UNICODETEXT};
+    on_shell_thread(|| unsafe {
+        let read = |what: &Dragged, format: u16| {
+            let shape = FORMATETC { cfFormat: format, dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32, ..Default::default() };
+            let mut medium = drag::data(what).unwrap().GetData(&shape).ok()?;
+            let text = PCWSTR(GlobalLock(medium.u.hGlobal).cast()).to_string().unwrap();
+            ReleaseStgMedium(&mut medium);
+            Some(text)
+        };
+        let me = std::env::current_exe().unwrap().to_str().unwrap().to_owned();
+        assert!(drag::data(&Dragged::File(me)).unwrap().GetData(&FORMATETC { cfFormat: CF_HDROP.0, dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32, ..Default::default() }).is_ok());
+        assert!(drag::data(&Dragged::File(r"C:\no\such file".into())).is_err());
+        if on_wine() {
+            println!("skipped: Wine's data object takes no text");
+            return;
+        }
+        let url = RegisterClipboardFormatW(w!("UniformResourceLocatorW")) as u16;
+        assert_eq!(read(&Dragged::Text("héllo ✓".into()), CF_UNICODETEXT.0).unwrap(), "héllo ✓");
+        assert_eq!(read(&Dragged::Text("héllo".into()), url), None);
+        let link = Dragged::Link("https://example.com/a ".into());
+        assert_eq!(read(&link, url).unwrap(), "https://example.com/a");
+        assert_eq!(read(&link, CF_UNICODETEXT.0).unwrap(), "https://example.com/a ");
+    })
+    .unwrap();
 }

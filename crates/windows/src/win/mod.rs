@@ -2,10 +2,12 @@
 
 pub mod apps;
 pub mod clip;
+pub mod drag;
 pub mod image;
 pub mod ocr;
 pub mod snap;
 pub mod paste;
+pub mod programs;
 pub mod secret;
 pub mod system;
 pub mod watch;
