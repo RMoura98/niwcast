@@ -221,6 +221,7 @@ export class Chat {
     this.asking = q;
     this.ask.replaceChildren();
     if (!q) { this.changed(); return; }
+    if (document.hasFocus()) this.ctx.call('questionSeen', { id: q.id }).catch(() => {});
     const say = (answer) => () => this.run(() => this.ctx.call('answer', { id: q.id, answer }));
     const about = q.chat === this.now?.id ? '' : 'Another chat asks: ';
     this.ask.append(el('div', { className: 'notice' },
@@ -313,8 +314,12 @@ export class Chat {
     if (!groups || !this.now) return;
     const now = this.now.model?.key;
     const items = groups.flatMap((g) => g.models.map((m) => ({ id: m.key, title: m.name, section: g.title, checked: m.key === now, model: m })));
+    if (this.setup?.apps.some((a) => a.enabled && a.status.phase === 'checking')) items.push({ id: 'loading', title: 'Loading models…', section: ' ' });
+    items.push({ id: 'configure', title: 'Configure AI…', section: ' ' });
     pick(this.top, {
       title: 'Choose a model…', items, onPick: ({ id, model }) => {
+        if (id === 'configure') this.settings('providers');
+        if (!model) return;
         const keep = model.efforts.some((e) => e.id === this.now.model?.effort) ? this.now.model.effort : '';
         this.change('setModel', { key: id, effort: keep });
       },

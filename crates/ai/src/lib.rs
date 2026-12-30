@@ -16,6 +16,7 @@ pub mod prefs;
 pub mod process;
 pub mod quick;
 pub mod runner;
+mod save;
 pub mod setup;
 pub mod stream;
 pub mod tool_loop;
@@ -34,7 +35,6 @@ use setup::Setup;
 use tray::UsageTray;
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -46,8 +46,9 @@ pub struct Ai {
     engine: Arc<Engine>,
     runner: Arc<Runner>,
     setup: Setup,
-    /// Whether the AI Chat window has the keyboard.
+    /// Whether the AI Chat window said that it has the keyboard, and that it closes.
     front: AtomicBool,
+    closing: AtomicBool,
     /// What AI Settings opens on: a tab, or a tab and what to edit, such as `actions/new`.
     goto: Goto,
     tray: Arc<UsageTray>,
@@ -67,23 +68,44 @@ impl Ai {
         }
         let config = Arc::new(Mutex::new(config));
         let mcp = Manager::new(host.clone(), config.clone(), oauth_port);
+        let shows = host.clone();
+        let _ = mcp.on_unseen.set(Box::new(move || shows.open_window(chat_window())));
         let engine = Engine::new(host, config, mcp);
         let goto = Goto::default();
         let tray = UsageTray::new(engine.clone(), goto.clone());
-        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, front: AtomicBool::new(false), goto, tray }
+        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, front: AtomicBool::new(false), closing: AtomicBool::new(false), goto, tray }
+    }
+
+    /// Closes the chat window if it is in front. One that is gone doesn't answer, whatever it said last.
+    fn put_away(&self) -> bool {
+        if !self.front.swap(false, Ordering::SeqCst) {
+            return false;
+        }
+        self.closing.store(false, Ordering::SeqCst);
+        self.engine.host.emit("dismiss", json!({}));
+        (0..20).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            self.closing.load(Ordering::SeqCst)
+        })
     }
 
     fn window(&self) -> Result {
         self.engine.require_on()?;
-        self.engine.host.open_window(Window {
-            name: "chat".into(),
-            page: "chat.html".into(),
-            title: "AI Chat".into(),
-            width: 920.0,
-            height: 640.0,
-            decorations: true,
-            ..Default::default()
-        })
+        self.engine.host.open_window(chat_window())
+    }
+}
+
+fn chat_window() -> Window {
+    Window {
+        name: "chat".into(),
+        page: "chat.html".into(),
+        title: "AI Chat".into(),
+        width: 960.0,
+        height: 660.0,
+        minimum: Some((680.0, 440.0)),
+        remember: true,
+        decorations: true,
+        ..Default::default()
     }
 }
 
@@ -162,10 +184,7 @@ impl Feature for Ai {
             }
             "quick-ai" => Outcome::View("quick".into()),
             // A second press of its hotkey puts it away.
-            "ai-chat" if self.front.swap(false, Ordering::SeqCst) => {
-                self.engine.host.close_window("chat");
-                Outcome::Close
-            }
+            "ai-chat" if self.put_away() => Outcome::Close,
             "ai-chat" => {
                 self.window()?;
                 Outcome::Close
@@ -187,6 +206,10 @@ impl Feature for Ai {
             }
             "front" => {
                 self.front.store(args["on"] == true, Ordering::SeqCst);
+                Ok(Value::Null)
+            }
+            "closing" => {
+                self.closing.store(true, Ordering::SeqCst);
                 Ok(Value::Null)
             }
             "chat" => e.show(id()?),
@@ -219,7 +242,7 @@ impl Feature for Ai {
             "deleteAll" => e.delete_all(),
             "copy" => e.copy(id()?),
             "copyText" => e.host.copy_text(text(&args, "text")?).map(|_| Value::Null),
-            "export" => e.export(id()?, &downloads()?),
+            "export" => e.export(id()?, save::pick),
             "models" => Ok(json!(e.models())),
             "setModel" => e.set_model(id()?, text(&args, "key")?, args["effort"].as_str().unwrap_or("")),
             "setPreset" => e.set_preset(id()?, args["preset"].as_str()),
@@ -237,6 +260,10 @@ impl Feature for Ai {
             // Waits until the person has finished speaking.
             "dictate" => e.host.ask("dictation", "listen", json!({})),
             "dictateEnd" => e.host.ask("dictation", if args["drop"] == true { "cancel" } else { "finish" }, json!({})),
+            "questionSeen" => {
+                e.mcp.seen(id()?);
+                Ok(Value::Null)
+            }
             "question" => Ok(json!(e.mcp.question())),
             "answer" => {
                 let answer = match args["answer"].as_str() {
@@ -390,11 +417,6 @@ impl Feature for Ai {
 fn files(args: &Value) -> Result<Option<Vec<Blob>>> {
     let list = args.get("files").map(|f| serde_json::from_value(f.clone()));
     list.transpose().map_err(|_| "Those files could not be read.".into())
-}
-
-fn downloads() -> Result<PathBuf> {
-    let folder = process::home().join("Downloads");
-    folder.is_dir().then_some(folder).ok_or("Niwcast couldn't find your Downloads folder.".into())
 }
 
 #[cfg(test)]
