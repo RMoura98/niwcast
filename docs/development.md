@@ -6,8 +6,8 @@
 
 ## Settings and log
 
-`%APPDATA%\app.niwcast.launcher\settings.json`. Restart Niwcast after a change. Set `hotkey` to `Alt+Space` once no
-other app uses it.
+`%APPDATA%\app.niwcast.launcher\settings.json`. Restart Niwcast after a change. The default `hotkey` is `Alt+Space`.
+While another app holds it, Niwcast uses `Alt+Shift+Space`.
 
 The app log is `%LOCALAPPDATA%\app.niwcast.launcher\logs\niwcast.log`. It never records what you type or copy.
 
