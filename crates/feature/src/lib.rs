@@ -162,6 +162,9 @@ pub struct Row {
     /// The app then asks `icon(id)`. `symbol` shows until it arrives.
     pub has_icon: bool,
     pub symbol: String,
+    /// Small labels under the two sides of a calculator card, such as `Kilometers` and `Miles`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<String>,
     /// `[start, end)` in UTF-16 units of `title`.
     pub highlights: Vec<(usize, usize)>,
     /// The first runs on Enter. Empty means a plain `Open`.

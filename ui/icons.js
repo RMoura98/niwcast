@@ -8,6 +8,7 @@ const SHAPES = {
   settings: 'M3 5h6m3 0h3M3 13h3m3 0h6M9 3v4M6 11v4', log: 'M5 2.5h5l3 3v10H5zM7.5 8.5h3M7.5 11.5h3',
   quit: 'M9 2.5v6M5 5a6 6 0 1 0 8 0', about: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 8.5v4M9 5.5v.01',
   link: 'M7.5 10.5l3-3M8 5.5l1.5-1.5a3 3 0 0 1 4.5 4.5L12.5 10M10 12.5 8.5 14A3 3 0 0 1 4 9.5L5.5 8',
+  right: 'M3.5 9h11M10.5 5l4 4-4 4',
   chevron: 'M5 7l4 4 4-4',
   document: 'M4.5 2.5h5.5l3.5 3.5v9.5h-9zM10 2.5V6h3.5M7 9.5h4M7 12h4',
   types: 'M7 4.5h8M7 9h8M7 13.5h8M3 4.5v.01M3 9v.01M3 13.5v.01',

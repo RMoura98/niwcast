@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 const { SHAPES, drawing } = window.niwcast;
 
 const VIEWS = {
-  root: 'Search for apps or commands...',
+  root: 'Search for apps and commands...',
   clipboard: 'Type to filter entries...',
   emoji: 'Search emoji and symbols...',
 };
@@ -83,8 +83,18 @@ function swatch(symbol, cls = 'swatch') {
   node.style.setProperty('--sample', symbol.slice('color:'.length));
   return node;
 }
+// Each command has its own colour, as in Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Model/CommandID.swift
+const TINTS = [
+  [/^(link|fallback|web):|^cmd:quicklinks$|\/(search-files|rebuild-index)$/, 'blue'],
+  [/^cmd:(clipboard|paste-next)$/, 'indigo'], [/^cmd:emoji$/, 'orange'], [/^cmd:quit$/, 'red'],
+  [/\/notes\./, 'yellow'], [/\/(define$|snippet)/, 'brown'],
+  [/\/(cmd\.|create-command|search-commands|command-output|import-scripts)/, 'graphite'],
+  [/^(cmd|win|f):/, 'gray'],
+];
 function icon(row) {
   const box = el('span', 'icon');
+  const tint = TINTS.find(([id]) => id.test(row.id))?.[1];
+  if (tint) box.classList.add('tile', tint);
   if (row.symbol.startsWith('color:')) { box.append(swatch(row.symbol)); return box; }
   if (SHAPES[row.symbol]) box.append(drawing(row.symbol));
   else box.textContent = row.symbol;
@@ -134,7 +144,15 @@ function drawRow(row, i) {
   let node;
   if (row.id.startsWith('calc')) {
     node = el('div', 'card');
-    node.append(el('div', '', row.subtitle), el('i'), el('div', '', row.title));
+    const side = (text, badge) => {
+      const box = el('div');
+      // Long answers shrink instead of being cut off.
+      box.append(el('span', text.length > 34 ? 'tiny' : text.length > 19 ? 'small' : '', text));
+      if (badge) box.append(el('small', '', badge));
+      return box;
+    };
+    node.append(side(row.subtitle, row.badges?.[0]), el('i'), side(row.title, row.badges?.[1]));
+    node.querySelector('i').append(drawing('right'));
     if (row.id === 'calc-error:') node.classList.add('error');
   } else if (row.id.startsWith('color:')) {
     node = el('div', 'card color');
@@ -154,6 +172,7 @@ function drawRow(row, i) {
   node.setAttribute('role', 'option');
   node.onmousemove = (e) => { if (moved(e) && i !== selected) select(i, false); };
   node.onclick = () => { select(i, false); act(); };
+  node.oncontextmenu = () => { select(i, false); if (menu) closeMenu(); toggleMenu('actions'); };
   return node;
 }
 
@@ -272,7 +291,7 @@ const actionsNow = () => custom
 function footer() {
   const [first] = actionsNow();
   $('primary').hidden = $('actions-button').hidden = !first;
-  $('primary').firstElementChild.textContent = first?.label ?? '';
+  $('primary').replaceChildren(el('span', '', first?.label ?? ''), ...(first?.keys?.length ? first.keys : ['Enter']).map((k) => el('kbd', '', k === 'Enter' ? '↵' : k)));
 }
 
 async function search(keep = false) {
@@ -404,7 +423,7 @@ async function act(action, id) {
 // Menus: the Niwcast menu at the bottom left, and the actions for the selected row.
 const APP_MENU = () => [
   { label: 'Clipboard History', symbol: 'clipboard', run: () => open('clipboard') },
-  { label: 'Search Emoji', symbol: 'emoji', run: () => open('emoji') },
+  { label: 'Search Emoji & Symbols', symbol: 'emoji', run: () => open('emoji') },
   { label: 'Edit Quicklinks', symbol: 'link', run: () => act('open', 'cmd:quicklinks') },
   { label: 'Show Log', symbol: 'log', run: () => act('open', 'cmd:log') },
   { label: 'About Niwcast', symbol: 'about', run: about },
@@ -600,7 +619,7 @@ $('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
 listen('panel-reset', ({ payload }) => { pointer = null; open(payload || 'root'); });
-for (const [name, label] of [['clipboard', 'Clipboard History'], ['emoji', 'Search Emoji']]) {
+for (const [name, label] of [['clipboard', 'Clipboard History'], ['emoji', 'Search Emoji & Symbols']]) {
   const button = el('button');
   button.type = 'button';
   button.title = label;
