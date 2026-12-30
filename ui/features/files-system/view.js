@@ -304,7 +304,7 @@ const volume = () => {
 
 /* Search Custom Commands */
 
-// A new command goes back to the list only if it was opened from there.
+// Whether the form was opened from the list.
 let fromList = false;
 // The form as it was, while the folder dialog is open: the panel hides behind that.
 let kept = null;
@@ -476,11 +476,12 @@ const SYMBOLS = ['code', 'play', 'settings', 'refresh', 'trash', 'folder', 'file
   'clock', 'calendar', 'chart', 'chat', 'star', 'text', 'clipboard', 'image', 'mic', 'camera', 'puzzle', 'shield', 'check'];
 
 const editor = () => {
-  let root, ctx, draft, listed, onKey = () => false;
+  let root, ctx, draft, listed, reopened, onKey = () => false;
   const save = () => attempt(ctx, async () => {
     if (!draft) return;
     const saved = await ctx.call('saveCommand', draft());
-    if (listed) await ctx.open('commands'); else await ctx.back();
+    // The folder dialog closed the panel, so there may be no list to go back to.
+    if (listed && reopened) await ctx.open('commands'); else await ctx.back();
     ctx.status(`Saved ${saved.name}`);
   });
   return {
@@ -490,6 +491,7 @@ const editor = () => {
       ctx.searchVisible(false);
       const back = kept;
       listed = back ? back.listed : fromList;
+      reopened = Boolean(back);
       kept = null;
       fromList = false;
       const old = back ? back.draft : await attempt(ctx, () => ctx.call('chosenCommand'));
