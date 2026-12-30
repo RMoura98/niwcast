@@ -1,6 +1,5 @@
 use super::*;
 use crate::widgets::metrics::Counters;
-use std::sync::Arc;
 
 const NOT_HERE: &str = "This works on Windows only.";
 
@@ -33,12 +32,4 @@ pub fn open_in_app(_url: &str) -> bool {
 }
 pub fn task_manager() -> Result<(), String> {
     Err(NOT_HERE.into())
-}
-
-pub struct Tray;
-impl Tray {
-    pub fn start(_handler: Arc<dyn TrayHandler>) -> Result<Self, String> {
-        Ok(Self)
-    }
-    pub fn show(&self, _tip: Option<&str>, _minutes: Option<u32>) {}
 }

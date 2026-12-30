@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Values, Window};
+use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Tone, Value, Values, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -343,6 +343,10 @@ impl Host for AppHost {
         toast(&self.app, message);
     }
 
+    fn toast_as(&self, tone: Tone, message: &str) {
+        toast_as(&self.app, tone, message);
+    }
+
     fn show_view(&self, view: &str) {
         panel::show_view(&self.app, &format!("{}/{view}", self.area), self.area);
     }
@@ -366,19 +370,25 @@ impl Host for AppHost {
             return Err("That page is outside the feature's folder.".into());
         }
         let url = WebviewUrl::App(format!("features/{}/{}", self.area, window.page).into());
+        let zoom = zoom_of(&self.app, &label);
+        // One that can be resized may come back with the size it had, so only its contents grow.
+        let grow = if window.resizable && !fits { 1.0 } else { zoom };
+        let glass = panel::glass(&self.app).filter(|_| !window.transparent);
         let mut builder = WebviewWindowBuilder::new(&self.app, label, url)
             .title(&window.title)
-            .inner_size(window.width, if fits { 200.0 } else { window.height })
+            .inner_size(window.width * grow, if fits { 200.0 } else { window.height * grow })
             .resizable(window.resizable)
             .always_on_top(window.always_on_top)
             .focused(window.focus)
             .focusable(window.focus)
-            .transparent(window.transparent)
+            .transparent(window.transparent || glass.is_some())
             .shadow(!window.transparent)
             .decorations(false)
             .skip_taskbar(!window.decorations)
             .visible(false);
-        if !window.transparent {
+        if glass.is_some() {
+            builder = builder.initialization_script("window.niwcastGlass = true;");
+        } else if !window.transparent {
             // Before the page has drawn, the window would flash white.
             let state = self.app.state::<App>();
             let light = match state.settings().appearance.as_str() {
@@ -396,6 +406,10 @@ impl Host for AppHost {
             builder = builder.center();
         }
         let built = builder.build().map_err(|e| e.to_string())?;
+        let _ = built.set_zoom(zoom);
+        if let Some(Err(e)) = glass.map(|glass| built.set_effects(glass)) {
+            self.log(&format!("glass look failed: {e}"));
+        }
         if let Some((x, y)) = window.position {
             let _ = built.set_position(PhysicalPosition::new(x, y));
         }
@@ -501,12 +515,25 @@ pub fn set_secret(app: &AppHandle, area: &str, name: &str, value: Option<&str>) 
 static TOAST: AtomicU64 = AtomicU64::new(0);
 static TOAST_WINDOW: Mutex<()> = Mutex::new(());
 
+/// How much larger a window's contents are. Settings keep their size, and the dictation strip has its own.
+fn zoom_of(app: &AppHandle, label: &str) -> f64 {
+    let own = ["f-settings", "f-dictation"].iter().any(|area| label.starts_with(area));
+    if own { 1.0 } else { panel::zoom(app) }
+}
+
 /// Shows a message near the bottom of the screen for about two seconds, without taking focus.
 pub fn toast(app: &AppHandle, message: &str) {
+    toast_as(app, Tone::of(message), message);
+}
+
+pub fn toast_as(app: &AppHandle, tone: Tone, message: &str) {
     let mine = TOAST.fetch_add(1, Ordering::SeqCst) + 1;
     let (app, message) = (app.clone(), message.to_string());
     std::thread::spawn(move || {
         let Some(window) = toast_window(&app) else { return };
+        let zoom = panel::zoom(&app);
+        let _ = window.set_zoom(zoom);
+        let _ = window.set_size(LogicalSize::new(460.0 * zoom, 56.0 * zoom));
         let monitor = app
             .cursor_position()
             .ok()
@@ -516,12 +543,17 @@ pub fn toast(app: &AppHandle, message: &str) {
             let area = m.work_area();
             let _ = window.set_position(PhysicalPosition::new(
                 area.position.x + (area.size.width as i32 - size.width as i32) / 2,
-                area.position.y + area.size.height as i32 - size.height as i32 - 24,
+                area.position.y + area.size.height as i32 - size.height as i32 - (40.0 * m.scale_factor()) as i32,
             ));
         }
-        let _ = window.emit("toast", &message);
+        let _ = window.emit("toast", json!({ "message": message, "tone": tone }));
         let _ = window.show();
         std::thread::sleep(Duration::from_millis(2400));
+        if TOAST.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        let _ = window.emit("toast", ());
+        std::thread::sleep(Duration::from_millis(200));
         if TOAST.load(Ordering::SeqCst) == mine {
             let _ = window.hide();
         }
@@ -610,7 +642,8 @@ pub fn fit_window(window: tauri::WebviewWindow, height: f64) -> Result {
     let first = !window.is_visible().unwrap_or(true);
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let width = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale).width;
-    let height = height.clamp(40.0, 2000.0).ceil();
+    // The page measures itself before it is enlarged.
+    let height = (height * zoom_of(window.app_handle(), window.label())).clamp(40.0, 2000.0).ceil();
     window.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
     if !first {
         return Ok(());

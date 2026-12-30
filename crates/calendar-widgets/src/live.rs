@@ -3,7 +3,7 @@
 use crate::{
     calendar::{self, ics::Calendar, model, model::Meeting, model::Time, Feed, Fetched, Source},
     settings::Config,
-    sys::{self, MenuItem, Tray, TrayHandler},
+    sys::{self, icon, MenuItem, Picture, Tray, TrayHandler},
     widgets::{flight::Tracker, metrics::Counters, weather::Forecast},
 };
 use chrono::{TimeDelta, Utc};
@@ -453,7 +453,7 @@ impl Inner {
         let mut tray = lock(&self.tray);
         if tray.is_none() {
             let Some(me) = self.me.upgrade() else { return };
-            match Tray::start(me) {
+            match Tray::start("Niwcast calendar", me) {
                 Ok(t) => *tray = Some(t),
                 Err(e) => {
                     drop(tray);
@@ -463,7 +463,7 @@ impl Inner {
             }
         }
         if let Some(tray) = tray.as_ref() {
-            tray.show(tip.as_deref(), minutes);
+            tray.show(tip.as_deref().map(|t| (t, Picture::both(icon::draw(minutes)))));
         }
     }
 

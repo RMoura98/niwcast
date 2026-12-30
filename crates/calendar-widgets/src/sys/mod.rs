@@ -1,4 +1,5 @@
 //! What comes from Windows. The stubs let the crate build and test elsewhere.
+pub use niwcast_tray::{MenuItem, Picture, Tray, TrayHandler};
 use serde::Serialize;
 
 pub mod icon;
@@ -33,17 +34,4 @@ pub enum MediaCommand {
     Toggle,
     Next,
     Previous,
-}
-
-pub enum MenuItem {
-    Line,
-    /// Grey text.
-    Heading(String),
-    Pick { id: String, label: String, checked: bool },
-}
-
-/// Called on the icon's own thread.
-pub trait TrayHandler: Send + Sync {
-    fn menu(&self) -> Vec<MenuItem>;
-    fn pick(&self, id: &str);
 }
