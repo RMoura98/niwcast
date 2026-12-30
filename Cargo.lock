@@ -2772,7 +2772,6 @@ dependencies = [
  "niwcast-calendar-widgets",
  "niwcast-core",
  "niwcast-dictation",
- "niwcast-extensions",
  "niwcast-feature",
  "niwcast-files-system",
  "niwcast-navigation",

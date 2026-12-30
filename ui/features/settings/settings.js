@@ -251,6 +251,7 @@ function commandsOn(page) {
 }
 const CUSTOM = {
   list: (r) => listGroup(r.list),
+  soon: (page) => row('Coming Soon', 'You’ll be able to run extensions from the launcher.', null, { tile: lead(page), lead: true }),
   panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone }), { problem: state.shortcuts[PANEL]?.problem, warn: state.shortcuts[PANEL]?.now })],
   launchAtLogin: () => row('Launch at login', '', toggle(state.launchAtLogin, (on) => act('setLaunchAtLogin', { on }), { label: 'Launch at login', key: 'login' })),
   language() {

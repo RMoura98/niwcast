@@ -241,9 +241,7 @@ const NIWCAST_PAGES = [
       { title: 'Translate', rows: [['Translate to', '', 'Same as this PC', 'language']] },
     ] },
     { id: 'extensions', title: 'Extensions', icon: 'puzzle', tint: 'green', area: /extension/, words: 'plugins add-ons', groups: [
-      { rows: [['Enable Extensions', 'Run extension commands from the launcher.', 'toggle', 'manage installed'], ['Manage Extensions', '', 'button:Open…', 'store install']] },
-      { title: 'Installed', custom: 'list', list: 'extensions', find: [['Installed extensions', 'uninstall remove']] },
-      { title: 'Commands', custom: 'commands' },
+      { custom: 'soon' },
     ] },
   ] },
   { section: 'Advanced', pages: [

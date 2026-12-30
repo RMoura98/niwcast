@@ -3,6 +3,17 @@
 Finds, installs and runs extensions in the Raycast format. Implements `Feature` from `niwcast-feature`, area name `extensions`.
 In the repo: `crates/extensions`, with `ui/` as `ui/features/extensions`. Licence AGPL-3.0-only, credits in [NOTICE.md](NOTICE.md).
 
+**Not in the first version.** Settings says "Coming Soon", as released Tinycast does, and nothing of this crate starts. To switch it back on, put the
+`extensions` line back in `AREAS` in `src-tauri/src/features.rs`, `niwcast-extensions = { path = "../crates/extensions" }` back in `src-tauri/Cargo.toml`, and the old groups back on the Extensions page in `ui/features/settings/pages.js`:
+
+```js
+{ rows: [['Enable Extensions', 'Run extension commands from the launcher.', 'toggle', 'manage installed'], ['Manage Extensions', '', 'button:Open…', 'store install']] },
+{ title: 'Installed', custom: 'list', list: 'extensions', find: [['Installed extensions', 'uninstall remove']] },
+{ title: 'Commands', custom: 'commands' },
+```
+
+Later work waits in the branch `extension-gaps` (pull request 62).
+
 **Know this first.** Released Tinycast says "Coming Soon" for extensions, and its development version runs only signed native Mac
 extensions, which can't run on Windows. This crate is a port of the JavaScript runtime Tinycast had until commit `c5328552` (19 Dec 2026).
 Tinycast no longer maintains it, so Niwcast has to.
