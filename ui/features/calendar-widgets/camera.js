@@ -12,11 +12,13 @@ const REASONS = {
   NotFoundError: 'No camera found. Connect one and open this again.',
   NotReadableError: 'Another app is using the camera. Close it there and open this again.',
 };
-let info, stream, cameras = [], problem = '', closing = false, busy = false, opened = 0;
+let info, stream, cameras = [], problem = '', shown = false, closing = false, busy = false, opened = 0;
 const remembered = (key) => { try { return localStorage.getItem(`camera.${key}`); } catch { return null; } };
 const remember = (key, value) => { try { localStorage.setItem(`camera.${key}`, value); } catch { /* Only a preference. */ } };
 let mirrored = remembered('mirrored') !== 'false';
 
+// The window is hidden until it has its height, so nobody has to watch the camera start.
+const show = () => { if (!shown) { shown = true; opened = performance.now(); ctx.fit(root); } };
 const stopCamera = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; };
 async function finish(join = false) {
   if (closing) return;
@@ -49,6 +51,7 @@ async function startCamera(id) {
     problem = REASONS[e.name] ?? 'The camera didn’t start. Open this again to retry.';
   }
   render();
+  show();
 }
 function switchCamera() {
   const now = stream?.getVideoTracks()[0].getSettings().deviceId;
@@ -107,12 +110,19 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Enter' && !e.repeat && performance.now() - opened > 400) { e.preventDefault(); if (info?.mode === 'join') finish(true); else takePhoto(); }
 });
 // Clicking elsewhere closes the mirror. Windows' own permission question also takes the focus, so only once video is live.
-addEventListener('blur', () => { if (stream && info.mode === 'photo' && !busy) finish(); });
+// Before joining, that means Not Now. The question without a camera stays, since it opens by itself.
+addEventListener('blur', () => { if (stream && shown && !busy) finish(); });
 addEventListener('pagehide', stopCamera);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 info = await ctx.call('camera');
 opened = performance.now();
+root.classList.toggle('asking', !info.camera);
 render();
-if (info.camera) startCamera(remembered('device'));
+if (info.camera) {
+  startCamera(remembered('device'));
+  // Windows' question about the camera needs a window to belong to, and a slow camera an explanation.
+  navigator.permissions?.query({ name: 'camera' }).then((p) => { if (p.state === 'prompt') show(); }, () => {});
+  setTimeout(show, 3000);
+} else show();
 if (info.mode === 'join') setInterval(render, 20_000);

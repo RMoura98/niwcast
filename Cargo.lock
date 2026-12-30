@@ -2819,6 +2819,7 @@ dependencies = [
  "iana-time-zone",
  "niwcast-feature",
  "niwcast-tray",
+ "niwcast-windows",
  "rrule",
  "serde",
  "ureq 3.6.1",
