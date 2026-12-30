@@ -17,7 +17,7 @@ pub mod win;
 
 use chord::Binding;
 use links::Link;
-use niwcast_feature::{json, Command, Feature, HostRef, Outcome, Result, Value, Window};
+use niwcast_feature::{json, Command, Feature, HostRef, Input, Outcome, Result, Value, Window};
 use prefs::{Local, Prefs};
 use shell::ShellRef;
 use std::{
@@ -113,7 +113,7 @@ struct Page {
 struct PendingLink {
     id: u64,
     key: String,
-    text: String,
+    input: Input,
 }
 
 #[derive(Default)]
@@ -290,7 +290,9 @@ impl Settings {
 
     /// A `niwcast://` address, from the program's arguments or from a second launch. May block: not on the UI thread.
     pub fn open_link(&self, address: &str) {
-        self.0.open_link(address);
+        if let Err(e) = self.0.open_link(address, false) {
+            self.0.host.toast(&e);
+        }
     }
 
     /// Whether `copy_link` has a link to copy.
@@ -299,8 +301,7 @@ impl Settings {
     }
 
     pub fn copy_link(&self, command: &str) -> Result {
-        let link = links::url_for(command).ok_or("That command can't be opened from a link.")?;
-        self.0.host.copy_text(&link)
+        self.0.copy_link(command)
     }
 }
 
@@ -563,51 +564,97 @@ impl Inner {
         }
     }
 
-    fn open_link(&self, address: &str) {
-        match links::parse(address) {
-            None => self.host.toast("Niwcast doesn't know that link."),
-            Some(Link::Panel(text)) => self.shell.show_panel(&text),
-            Some(Link::Settings(tab)) => self.show_settings(&tab),
-            Some(Link::Command { key, text }) => {
-                if links::may_never_run(&key) || self.title(&key).is_none() {
-                    return self.host.toast("Niwcast doesn't know that link.");
-                }
-                if lock(&self.local).allowed_links.contains(&links::consent_key(&key, &text)) {
-                    return self.run_link(&key, &text);
-                }
-                {
-                    // The newest link takes over. An answer names the link it is for, so a late click can't hit this one.
-                    let mut page = lock(&self.page);
-                    page.links_seen += 1;
-                    page.link = Some(PendingLink { id: page.links_seen, key, text });
-                }
-                let window = Window {
-                    name: "link".into(),
-                    page: "link.html".into(),
-                    title: "Open a link in Niwcast".into(),
-                    // A see-through window around a dialog 290 wide. It stays hidden until the page has fitted its height.
-                    width: 370.0,
-                    height: 0.0,
-                    resizable: false,
-                    always_on_top: true,
-                    transparent: true,
-                    ..Window::default()
-                };
-                match self.host.open_window(window) {
-                    Ok(()) => self.host.emit("link", json!({})),
-                    Err(e) => {
-                        lock(&self.page).link = None;
-                        self.host.toast(&e);
-                    }
-                }
-            }
-        }
+    fn copy_link(&self, command: &str) -> Result {
+        let link = links::url_for(command).ok_or("That command can't be opened from a link.")?;
+        self.host.copy_text(&link)?;
+        self.host.toast("Deeplink copied");
+        Ok(())
     }
 
-    fn run_link(&self, key: &str, text: &str) {
-        if let Err(e) = self.shell.run(key, text) {
-            self.host.toast(&e);
+    /// `own` is for a link one of the person's quicklinks opens. They chose it here, so it never asks.
+    pub(crate) fn open_link(&self, address: &str, own: bool) -> Result {
+        match links::parse(address).ok_or(UNKNOWN_LINK)? {
+            Link::Panel(text) if text.is_empty() => self.shell.show_panel(""),
+            Link::Panel(text) => return self.run_after_consent(PANEL, Input::text(text), own),
+            Link::Settings(tab) => self.show_settings(&tab),
+            // The address holds a code that works once, so it goes nowhere else, and never into the log.
+            // The extensions area takes it only while the person is signing in, and only with the state it sent.
+            Link::SignIn => return self.host.ask("extensions", "signInReturned", json!({ "url": address })).map(drop),
+            Link::Chat(id) => {
+                self.available(links::AI_CHAT)?;
+                return self.host.ask("ai", "openChat", json!({ "id": id })).map(drop);
+            }
+            Link::Command { key, input } => {
+                if own && key.starts_with(links::QUICKLINK) {
+                    return Err("A quicklink can’t open another quicklink".into());
+                }
+                // Before any question: asking about something that isn't there would tell a web page what is.
+                self.available(&key)?;
+                if !input.is_empty() && !self.shell.takes(&key, &input) {
+                    return Err(UNKNOWN_LINK.into());
+                }
+                return self.run_after_consent(&key, input, own);
+            }
         }
+        Ok(())
+    }
+
+    /// An error that says what to tell the person when a link can't run this now.
+    fn available(&self, key: &str) -> Result {
+        if links::may_never_run(key) {
+            return Err(UNKNOWN_LINK.into());
+        }
+        if self.title(key).is_some() {
+            return Ok(());
+        }
+        let areas = self.shell.areas();
+        let is_off = |id: &str, setting: &str| areas.iter().any(|a| a.id == id && a.settings[setting] == false);
+        Err(links::turned_off(key, is_off).map_or(UNKNOWN_LINK.into(), |name| format!("“{name}” is turned off")))
+    }
+
+    fn run_after_consent(&self, key: &str, input: Input, own: bool) -> Result {
+        let asks = !own && links::asks_first(key, &input);
+        if !asks || lock(&self.local).allowed_links.contains(&links::consent_key(key, &input)) {
+            return self.run_link(key, &input);
+        }
+        {
+            // One question at a time. A page can't swap what an open question is about.
+            let mut page = lock(&self.page);
+            if page.link.is_some() {
+                self.host.log("links: dropped one that came while another was being asked about");
+                return Ok(());
+            }
+            page.links_seen += 1;
+            page.link = Some(PendingLink { id: page.links_seen, key: key.into(), input });
+        }
+        let window = Window {
+            name: LINK_WINDOW.into(),
+            page: "link.html".into(),
+            title: "Open a link in Niwcast".into(),
+            // A see-through window around a dialog 290 wide. It stays hidden until the page has fitted its height.
+            width: 370.0,
+            height: 0.0,
+            resizable: false,
+            always_on_top: true,
+            transparent: true,
+            ..Window::default()
+        };
+        let opened = self.host.open_window(window);
+        match &opened {
+            Ok(()) => self.host.emit("link", json!({})),
+            Err(_) => lock(&self.page).link = None,
+        }
+        opened
+    }
+
+    pub(crate) fn run_link(&self, key: &str, input: &Input) -> Result {
+        if key == PANEL {
+            self.shell.show_panel(input.text.as_deref().unwrap_or_default());
+            return Ok(());
+        }
+        // The question was a wait, and something turned off meanwhile stays off.
+        self.available(key)?;
+        if input.is_empty() { self.shell.run(key, "") } else { self.shell.run_with(key, input) }
     }
 
     /// Pauses every shortcut while one is being recorded.
@@ -765,6 +812,8 @@ impl Inner {
     }
 }
 
+const UNKNOWN_LINK: &str = "Niwcast can’t open this link";
+const LINK_WINDOW: &str = "link";
 pub(crate) const AREA: &str = "settings";
 pub(crate) const NO_UPDATES: &str = "Updates aren't set up yet, because Niwcast has no published versions.";
 
@@ -824,6 +873,13 @@ impl Feature for Settings {
 
     fn settings_changed(&self, settings: &Value) {
         self.0.set_prefs(Prefs::read(settings));
+    }
+
+    /// A question that went away unanswered is a no, and must not hold back the next link.
+    fn window_closed(&self, name: &str) {
+        if name == LINK_WINDOW {
+            lock(&self.0.page).link = None;
+        }
     }
 
     fn stop(&self) {

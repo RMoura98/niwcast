@@ -35,6 +35,11 @@ pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
     place(app, view, "", reason);
 }
 
+/// A view with this text in its search field.
+pub fn show_view_with(app: &AppHandle, view: &str, query: &str, reason: &str) {
+    place(app, view, query, reason);
+}
+
 /// The main search with this text typed.
 pub fn show_with(app: &AppHandle, query: &str, reason: &str) {
     place(app, "root", query, reason);

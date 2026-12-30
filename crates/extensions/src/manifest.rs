@@ -2,6 +2,7 @@
 //! Ported from Tinycast's `Features/Extensions/Model/Catalog/ExtensionManifest.swift` and
 //! `Model/ExtensionRefreshPolicy.swift` (AGPL-3.0, commit c5328552^). Platform-keyed values read `Windows`.
 
+use niwcast_feature::{Arguments, Input};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::{path::Path, time::Duration};
@@ -196,6 +197,29 @@ impl Command {
             }),
             name,
         })
+    }
+
+    /// The arguments a link gives. `None` for an unknown name, a choice that isn't offered, a password, or
+    /// anything else than names with values or the text for a single text field, as in Tinycast.
+    pub fn from_link(&self, input: &Input) -> Option<Map<String, Value>> {
+        let given = match (&input.context, &input.arguments, &input.text) {
+            (None, Some(Arguments::Named(given)), None) => given.clone(),
+            (None, None, Some(text)) => {
+                let mut texts = self.arguments.iter().filter(|a| a.kind == "text");
+                let only = texts.next().filter(|_| texts.next().is_none())?;
+                [(only.name.clone(), text.clone())].into()
+            }
+            (None, None, None) => Default::default(),
+            _ => return None,
+        };
+        let fits = |(name, value): (&String, &String)| {
+            self.arguments.iter().find(|a| a.name == *name).is_some_and(|a| match a.kind.as_str() {
+                "password" => false,
+                "dropdown" => value.is_empty() || a.options.iter().any(|(option, _)| option == value),
+                _ => true,
+            })
+        };
+        given.iter().all(fits).then(|| given.into_iter().map(|(name, value)| (name, json!(value))).collect())
     }
 
     /// Raycast's contract: a blank argument arrives as empty text.

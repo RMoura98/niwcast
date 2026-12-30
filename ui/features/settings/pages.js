@@ -193,7 +193,7 @@ const NIWCAST_PAGES = [
       { title: 'Appearance', rows: [['Emoji Skin Tone', '', '👋', 'color default'], ['Column Count', '', '10', 'columns density zoom']] },
     ] },
     { id: 'dictation', title: 'Dictation', icon: 'wave', tint: 'pink', area: /dictation/, words: 'speech voice transcription microphone', groups: [
-      { rows: [['Enable Dictation', 'Transcribe speech on your PC with a local model.', 'toggle', '']] },
+      { rows: [['Enable Dictation', 'Transcribe speech on your PC with a local model.', 'toggle', ''], { custom: 'microphone', title: 'Microphone access required', words: 'privacy permission' }] },
       { title: 'Shortcut', rows: [['Shortcut behavior', '', 'Toggle', 'hold'], ['Play sounds', 'Play a sound when recording starts and stops.', 'toggle', 'chime beep audio']] },
       { title: 'Commands', custom: 'commands' },
       { title: 'Model', rows: [['Engine', '', 'Choose…', 'parakeet whisper'], ['Model', '', 'None', ''], ['Language', '', 'Auto', '']] },

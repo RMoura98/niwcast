@@ -1,5 +1,5 @@
 //! What this crate needs from the app, beyond the `Host` every feature gets, because its pages show every feature.
-use niwcast_feature::{Collection, Command, Field, Result, Value};
+use niwcast_feature::{Collection, Command, Field, Input, Result, Value};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -41,6 +41,10 @@ pub trait Shell: Send + Sync {
     fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result;
     /// Runs a command as Enter would, showing the panel if it opens a view. `query` is empty for a hotkey.
     fn run(&self, command: &str, query: &str) -> Result;
+    /// Whether a link may give this command that input.
+    fn takes(&self, command: &str, input: &Input) -> bool;
+    /// The same as `run` with an empty query, but with what a link brought along.
+    fn run_with(&self, command: &str, input: &Input) -> Result;
     fn toggle_panel(&self);
     /// Opens the panel with this text typed.
     fn show_panel(&self, query: &str);

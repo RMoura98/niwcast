@@ -165,7 +165,7 @@ function control({ area, field }) {
   const value = area.settings?.[field.key];
   const key = `${area.id}/${field.key}`;
   const save = (v) => act('setField', { area: area.id, key: field.key, value: v });
-  if (type === 'toggle') return toggle(value === true, save, { label: field.label, key });
+  if (type === 'toggle') return toggle(value === true, key === 'dictation/enabled' ? enableDictation : save, { label: field.label, key });
   if (type === 'choice') {
     const menu = el('select', { 'aria-label': field.label, 'data-key': key }, detail.options.map(([v, text]) => el('option', { value: v, selected: String(value) === v }, text)));
     menu.addEventListener('change', () => save(menu.value));
@@ -214,9 +214,23 @@ async function readIndex(given) {
 }
 const dictation = niwcast.feature('dictation');
 let models = [];
+let microphoneBlocked = false;
 async function readModels(given) {
   try { models = (given || await dictation.call('models'))?.models || []; } catch { models = []; }
   if (tab === 'dictation') draw();
+}
+async function readMicrophone() {
+  const blocked = await dictation.call('microphoneBlocked').catch(() => false);
+  if (blocked === microphoneBlocked) return;
+  microphoneBlocked = blocked;
+  if (tab === 'dictation') draw();
+}
+// The person comes back from Windows Settings, where the switch is.
+addEventListener('focus', () => { if (tab === 'dictation') readMicrophone(); });
+/** Says what it needs before it is on, as in Tinycast. */
+async function enableDictation(on) {
+  if (on && !await ask('Enable Dictation?', 'Dictation needs microphone access. Audio is processed on this PC.', 'Continue', { icon: 'wave' })) return draw();
+  return act('setField', { area: 'dictation', key: 'enabled', value: on });
 }
 
 function shortcutDone(text, bad) { if (text) say(text, bad); return refresh(true); }
@@ -246,11 +260,19 @@ const CUSTOM = {
   dictationModels: () => models.map((m) => {
     const mb = (n) => `${Math.round(n / 1e6).toLocaleString(niwcast.language.code)} MB`;
     const go = (method) => async () => { try { await dictation.call(method, { id: m.id }); } catch (e) { say(message(e), true); } await readModels(); };
-    const loading = Boolean(m.progress);
-    return row(raw(m.name), m.summary, loading ? [el('progress', { class: 's-bar', max: 1, value: m.progress.received / m.downloadBytes, 'aria-label': `Downloading ${m.name}` }), button('Cancel', go('cancelDownload'), { key: `model/${m.id}` })]
-      : m.installed ? [el('span', { class: 's-value' }, raw(mb(m.installedBytes || m.downloadBytes))), button('Remove', go('remove'), { danger: true, key: `model/${m.id}`, label: `Remove ${m.name}` })]
+    if (m.progress) {
+      const { received, unpacking } = m.progress, part = Math.min(1, received / m.downloadBytes);
+      const stage = unpacking ? 'Finishing download…' : received ? 'Downloading model…' : 'Preparing download…';
+      const percent = new Intl.NumberFormat(niwcast.language.code, { style: 'percent' }).format(part);
+      return row(raw(m.name), stage, [
+        el('div', { class: 's-download' }, el('progress', { class: 's-bar', max: 1, value: received ? part : null, 'aria-label': `Downloading ${m.name}` }),
+          received ? el('small', {}, el('span', {}, `${mb(received)} of ${mb(m.downloadBytes)}`), el('span', {}, raw(percent))) : null),
+        button('Cancel', go('cancelDownload'), { key: `model/${m.id}` })]);
+    }
+    return row(raw(m.name), m.summary, m.installed ? [el('span', { class: 's-value' }, raw(mb(m.installedBytes || m.downloadBytes))), button('Remove', go('remove'), { danger: true, key: `model/${m.id}`, label: `Remove ${m.name}` })]
         : [el('span', { class: 's-value' }, raw(mb(m.downloadBytes))), button('Download', go('download'), { key: `model/${m.id}`, label: `Download ${m.name}` })]);
   }),
+  microphone: () => row('Microphone access required', 'Needed to record your dictation.', button('Open Windows Settings', () => act('openPrivacy', { page: 'privacy-microphone' }), { key: 'microphone' }), { tile: tile('warn', 'orange') }),
   welcome: () => row('Welcome guide', '', button('Show Again', () => act('welcome'), { key: 'welcome' })),
   ranking: () => row('Learned ranking', 'Forgets which results you pick most.', button('Reset…', async () => {
     if (await ask('Reset learned ranking?', 'Results go back to their first order. This can’t be undone.', 'Reset', { danger: true })) act('resetRanking', {}, 'Learned ranking was reset.');
@@ -434,7 +456,7 @@ function drawPage(page) {
     if (g.custom === 'commands' && !commands.length) return;
     if (g.custom === 'dictationModels' && !models.length) return;
     const rows = g.custom ? CUSTOM[g.custom](page) : g.rows.map((r) => {
-      if (r.custom) return CUSTOM[r.custom]();
+      if (r.custom) return r.custom === 'microphone' && !microphoneBlocked ? null : CUSTOM[r.custom]();
       const more = i === 0 && !g.title && page.id !== 'general' ? { tile: lead(page), lead: true } : {};
       const hit = placed.rows.get(r);
       if (hit) return fieldRow(hit, { ...more, help: r[1], kind: r[2] });
@@ -469,7 +491,7 @@ function draw() {
   drawnTab = tab;
   if (focus) $('page').querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   drawTabs();
-  if (page.id === 'dictation' && fresh) readModels();
+  if (page.id === 'dictation' && fresh) { readModels(); readMicrophone(); }
   if (page.id === 'file-search' && fresh) readIndex();
   if (page.id === 'applications' && !apps) {
     ctx.call('apps').then((list) => { apps = list.sort((a, b) => a.name.localeCompare(b.name)); if (tab === 'applications') draw(); }).catch((e) => say(message(e), true));

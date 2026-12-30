@@ -84,9 +84,11 @@ impl Inner {
             "setLaunchAtLogin" => self.system.set_launch_at_login(flag(args, "on")?)?,
             "resetRanking" => self.shell.reset_ranking()?,
             "copyLink" => {
-                let link = links::url_for(text(args, "command")?).ok_or("That command can't be opened from a link.")?;
-                self.host.copy_text(&link)?;
+                self.copy_link(text(args, "command")?)?;
+                return Ok(Value::Null);
             }
+            // For quicklinks, whose own `niwcast://` addresses open here instead of going through Windows.
+            "openOwnLink" => return self.open_link(text(args, "url")?, true).map(|()| Value::Null),
             "removeLink" => {
                 let key = text(args, "key")?;
                 self.change_local(|l| {
@@ -156,22 +158,24 @@ impl Inner {
             "link" => {
                 let link = lock(&self.page).link.clone();
                 return Ok(link.map_or(Value::Null, |l| {
-                    json!({ "id": l.id, "title": self.title(&l.key), "symbol": self.symbol(&l.key), "text": links::summary(&l.text) })
+                    json!({ "id": l.id, "title": self.title(&l.key), "symbol": self.symbol(&l.key), "text": links::summary(&l.input) })
                 }));
             }
             "answerLink" => {
                 // Only the link that was on screen when the button was pressed.
                 let link = lock(&self.page).link.take_if(|l| args["id"].as_u64() == Some(l.id));
-                let Some(PendingLink { key, text, .. }) = link else { return Err("That link is gone.".into()) };
+                let Some(PendingLink { key, input, .. }) = link else { return Err("That link is gone.".into()) };
                 let answer = args["answer"].as_str();
-                self.host.close_window("link");
+                self.host.close_window(crate::LINK_WINDOW);
                 if answer == Some("always") {
                     self.change_local(|l| {
-                        l.allowed_links.insert(links::consent_key(&key, &text));
+                        l.allowed_links.insert(links::consent_key(&key, &input));
                     })?;
                 }
                 if matches!(answer, Some("always" | "once")) {
-                    self.run_link(&key, &text);
+                    if let Err(e) = self.run_link(&key, &input) {
+                        self.host.toast(&e);
+                    }
                 }
             }
             "checkUpdates" if self.source.is_none() => return Err(crate::NO_UPDATES.into()),
@@ -254,8 +258,8 @@ impl Inner {
             .allowed_links
             .iter()
             .map(|consent| {
-                let (key, text) = links::consent_parts(consent);
-                json!({ "key": consent, "title": self.title(&key).unwrap_or(key), "text": links::summary(&text) })
+                let (key, input) = links::consent_parts(consent);
+                json!({ "key": consent, "title": self.title(&key).unwrap_or(key), "text": links::summary(&input) })
             })
             .collect();
         let syncer = self.syncer(&local.sync);
