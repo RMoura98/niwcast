@@ -82,7 +82,7 @@ function Wait-For([scriptblock]$test, $ms = 3000) {
 function Is-Open { $h = Panel; $h -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $h }
 function Is-Closed { (Panel) -eq [IntPtr]::Zero }
 function Press { [Win]::Chord([uint16[]]($args | ForEach-Object { $VK[$_] })) }
-function Guard { if (-not (Is-Open)) { Note 'STOP  Niwcast is not the active window, so no keys were sent.'; Finish } }
+function Guard { if (-not (Is-Open)) { $script:failed++; Note 'STOP  Niwcast is not the active window, so no keys were sent.'; Finish } }
 function Send-Key { Guard; Press @args; Start-Sleep -Milliseconds 350 }
 function Send-Text($t) { Guard; [Win]::Text($t); Start-Sleep -Milliseconds 450 }
 # Enter on a result closes the panel.
@@ -144,7 +144,7 @@ Press Alt Shift Space; Check 'hotkey closes it too' (Wait-For { Is-Closed })
 # From here on: search, calculator, pasting and launching.
 $formats = @([Windows.Forms.Clipboard]::GetDataObject().GetFormats())
 $script:clip = Get-Clipboard -Raw
-if ($null -eq $script:clip -and $formats.Count) { Note 'STOP  The clipboard holds a picture or files. Clear it and run this again.'; $script:failed++; Finish }
+if ($null -eq $script:clip -and $formats.Count) { $script:failed++; Note 'STOP  The clipboard holds a picture or files. Clear it and run this again.'; Finish }
 
 Open-Panel
 Send-Text '12*(3+4)'; Shot '5-calculator'
@@ -169,7 +169,7 @@ function Target-Active { $p = [uint32]0; [void][Win]::GetWindowThreadProcessId([
 function Pasted($text) { (Test-Path $typed) -and [IO.File]::ReadAllText($typed).Contains($text) }
 if (-not (Wait-For { Target-Active } 8000)) { Check 'test window is active' $false; Finish }
 
-Open-Panel; Send-Text 'search emoji'; Send-Key Enter; Send-Text 'rocket'; Shot '7-emoji'
+Open-Panel; Send-Text 'search emoji'; Send-Key Enter; Send-Text 'rocket'; Start-Sleep -Milliseconds 300; Shot '7-emoji'
 Send-Key-Closing Enter
 Check 'Enter pastes the emoji into the last window' (Wait-For { Pasted ([char]::ConvertFromUtf32(0x1F680)) })
 

@@ -71,35 +71,49 @@ function title(row) {
   return node;
 }
 
-function draw() {
+// Rows are drawn a screenful or two at a time: the emoji view has over 2,000.
+const CHUNK = 120;
+let drawn = 0, section = null, home = null;
+function drawMore(upTo = drawn + CHUNK) {
   const list = $('list');
-  list.replaceChildren();
-  let section = null, home = list;
-  rows.forEach((row, i) => {
+  for (; drawn < Math.min(upTo, rows.length); drawn++) {
+    const row = rows[drawn];
     if (row.section !== section) {
       section = row.section;
       if (section) list.append(el('h2', '', section));
       home = list;
       if (view === 'emoji') list.append(home = el('div', 'grid'));
     }
-    let node;
-    if (row.id.startsWith('calc:')) {
-      node = el('div', 'card');
-      node.append(el('div', '', row.subtitle), el('i'), el('div', '', row.title));
-      if (row.id === 'calc-error:') node.classList.add('error');
-    } else if (view === 'emoji') {
-      node = el('div', 'cell', row.symbol);
-      node.title = row.title;
-    } else {
-      node = el('div', 'row');
-      node.append(icon(row), title(row), el('span', 'subtitle', row.subtitle), el('span', 'accessory', row.accessory));
-    }
-    node.id = 'r' + i;
-    node.setAttribute('role', 'option');
-    node.onmousemove = (e) => { if (moved(e) && i !== selected) select(i, false); };
-    node.onclick = () => { select(i, false); act(); };
-    home.append(node);
-  });
+    home.append(drawRow(row, drawn));
+  }
+}
+function drawRow(row, i) {
+  let node;
+  if (row.id.startsWith('calc')) {
+    node = el('div', 'card');
+    node.append(el('div', '', row.subtitle), el('i'), el('div', '', row.title));
+    if (row.id === 'calc-error:') node.classList.add('error');
+  } else if (view === 'emoji') {
+    node = el('div', 'cell', row.symbol);
+    node.title = row.title;
+  } else {
+    node = el('div', 'row');
+    node.append(icon(row), title(row), el('span', 'subtitle', row.subtitle), el('span', 'accessory', row.accessory));
+  }
+  node.id = 'r' + i;
+  node.setAttribute('role', 'option');
+  node.onmousemove = (e) => { if (moved(e) && i !== selected) select(i, false); };
+  node.onclick = () => { select(i, false); act(); };
+  return node;
+}
+
+function draw() {
+  const list = $('list');
+  list.replaceChildren();
+  drawn = 0;
+  section = null;
+  home = list;
+  drawMore();
   if (!rows.length) {
     list.append(el('p', 'empty', view === 'clipboard' && !$('query').value ? 'Copy something and it appears here.' : 'No results'));
   }
@@ -115,6 +129,7 @@ function moved(e) {
 function select(i, scroll = true) {
   document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
   selected = i;
+  if (i >= drawn) drawMore(i + CHUNK);
   const node = $('r' + i), row = rows[i];
   footer();
   $('query').setAttribute('aria-activedescendant', node ? node.id : '');
@@ -381,6 +396,10 @@ document.addEventListener('keydown', (e) => {
 });
 let pending = null;
 async function enter() { await pending; act(); }
+$('list').addEventListener('scroll', () => {
+  const list = $('list');
+  if (!custom && drawn < rows.length && list.scrollTop + list.clientHeight * 2 > list.scrollHeight) drawMore();
+});
 $('query').addEventListener('input', () => { closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
 $('menu-query').addEventListener('input', drawMenu);
 $('back').onclick = () => { if (!(custom && guard(() => custom.view.back?.(custom.ctx)))) open('root'); };

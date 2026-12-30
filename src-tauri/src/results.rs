@@ -30,7 +30,8 @@ use tauri::{AppHandle, Emitter, Manager};
 const SUGGESTIONS: usize = 6;
 const RESULTS: usize = 30;
 const RESCAN_AFTER: Duration = Duration::from_secs(300);
-const ICON_SIZE: u32 = 64;
+/// Larger sizes come back framed and small for programs that only have small icons.
+const ICON_SIZE: u32 = 32;
 /// A copied picture larger than this keeps its drawing instead of a preview.
 const PREVIEW_BYTES: usize = 3 * 1024 * 1024;
 
