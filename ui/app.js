@@ -86,6 +86,7 @@ function draw() {
     if (row.id.startsWith('calc:')) {
       node = el('div', 'card');
       node.append(el('div', '', row.subtitle), el('i'), el('div', '', row.title));
+      if (row.id === 'calc-error:') node.classList.add('error');
     } else if (view === 'emoji') {
       node = el('div', 'cell', row.symbol);
       node.title = row.title;
@@ -239,8 +240,8 @@ async function loadPages(features) {
 async function act(action, id) {
   const row = id ? { id } : rows[selected];
   if (!row) return;
-  // Enter pressed before the newest results arrived must not run an older row.
-  const wanted = action ?? row.actions?.[0].id ?? 'open';
+  const wanted = action ?? (row.actions ? row.actions[0]?.id : 'open');
+  if (!wanted) return;
   closeMenu();
   try {
     const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value });

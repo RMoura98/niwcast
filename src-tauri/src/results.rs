@@ -7,7 +7,12 @@ use crate::{
     App,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use niwcast_core::{emoji, quicklinks::Quicklink, Engine, Hit, Item};
+use chrono::{Datelike, Local, Timelike};
+use niwcast_core::{
+    calc::Answer,
+    quicklinks::{Destination, QuicklinkLibrary},
+    Context, Engine, Hit, Item, LocalTime,
+};
 use niwcast_feature::{Action, Outcome, Row};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
 use std::{
@@ -83,16 +88,18 @@ struct Shared {
     _watcher: Option<ClipboardWatcher>,
     /// The window to paste into.
     before: AtomicIsize,
-    usage_path: PathBuf,
+    memory_path: PathBuf,
     quicklinks_path: PathBuf,
+    quicklinks_read: Mutex<Option<SystemTime>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+/// Unix seconds.
+fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 impl Shared {
@@ -117,12 +124,16 @@ impl Results {
     pub fn start(app: &AppHandle, settings: &Settings, log: &Log, problems: &mut Vec<String>) -> Self {
         let dir = app.path().app_local_data_dir().unwrap_or_default();
         let config = app.path().app_config_dir().unwrap_or_default();
-        let usage_path = dir.join("usage.json");
+        let memory_path = dir.join("memory.json");
         let quicklinks_path = config.join("quicklinks.json");
 
-        let mut engine = Engine::default();
-        if let Some(usage) = fs::read(&usage_path).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
-            engine.usage = usage;
+        let language = sys_locale::get_locale().unwrap_or_default();
+        let mut engine = Engine::new(&[language.as_str()]);
+        if let Ok(saved) = fs::read_to_string(&memory_path) {
+            if let Err(e) = engine.restore(&saved, now()) {
+                log.write(format!("memory.json is damaged, starting fresh: {e}"));
+                let _ = fs::rename(&memory_path, memory_path.with_extension("damaged.json"));
+            }
         }
         if let Err(e) = load_quicklinks(&mut engine, &quicklinks_path) {
             log.write(format!("quicklinks: {e}"));
@@ -156,15 +167,30 @@ impl Results {
             clipboard,
             _watcher: watcher,
             before: AtomicIsize::new(0),
-            usage_path,
+            memory_path,
             quicklinks_path,
+            quicklinks_read: Mutex::default(),
         }))
     }
 
     /// Call just before the panel takes focus.
     pub fn opening(&self, app: &AppHandle) {
         self.0.before.store(windows::focused_window(), Ordering::SeqCst);
+        self.reload_quicklinks(app);
         self.scan(app);
+    }
+
+    /// Picks up changes made to quicklinks.json in an editor.
+    fn reload_quicklinks(&self, app: &AppHandle) {
+        let changed = fs::metadata(&self.0.quicklinks_path).and_then(|m| m.modified()).ok();
+        let mut seen = lock(&self.0.quicklinks_read);
+        if changed.is_none() || *seen == changed {
+            return;
+        }
+        *seen = changed;
+        if let Err(e) = load_quicklinks(&mut lock(&self.0.engine), &self.0.quicklinks_path) {
+            app.state::<App>().log.write(format!("quicklinks: {e}"));
+        }
     }
 
     /// Reads the installed apps in the background, unless that was done moments ago.
@@ -181,9 +207,14 @@ impl Results {
             let start = Instant::now();
             let found = windows::installed_apps();
             let store = found.iter().filter(|a| a.kind == AppKind::Store).count();
-            let mut items = vec![];
-            items.extend(found.iter().map(|a| {
-                Item::new(format!("app:{}", a.id), &a.name).keywords(a.keywords.iter().map(String::as_str))
+            let mut items: Vec<Item> = vec![];
+            items.extend(found.iter().map(|a| Item {
+                id: format!("app:{}", a.id),
+                title: a.name.clone(),
+                subtitle: a.subtitle.clone(),
+                keywords: a.keywords.clone(),
+                priority: 4,
+                ..Item::default()
             }));
             let count = found.len();
             *shared.apps.write().unwrap_or_else(|e| e.into_inner()) =
@@ -200,7 +231,7 @@ impl Results {
     pub fn search(&self, features: &Features, view: &str, query: &str) -> Result<Vec<Row>, String> {
         Ok(match view {
             "clipboard" => self.clipboard_rows(query),
-            "emoji" => emoji_rows(query),
+            "emoji" => self.emoji_rows(query),
             "root" => self.root_rows(features, query),
             _ => features.rows(view, query)?,
         })
@@ -208,14 +239,25 @@ impl Results {
 
     fn root_rows(&self, features: &Features, query: &str) -> Vec<Row> {
         let blank = query.trim().is_empty();
-        let hits = lock(&self.0.engine).query(query, now(), RESULTS);
+        let hits = {
+            let engine = lock(&self.0.engine);
+            if blank {
+                // Until there is some history, the first apps fill the list.
+                let mut hits = engine.suggestions(now());
+                hits.extend(engine.query("", now(), usize::MAX));
+                hits
+            } else {
+                engine.query(query, now(), RESULTS)
+            }
+        };
         // Only quicklinks means nothing matched, or a keyword such as `g` was used.
         let only_links = hits.iter().all(|h| matches!(h, Hit::Quicklink { .. }));
         let commands = features.commands();
         let mut rows: Vec<Row> =
             hits.into_iter().filter_map(|h| self.row(h, only_links, &commands)).collect();
         if blank {
-            rows.retain(|r| r.id.starts_with("app:"));
+            let mut seen = std::collections::HashSet::new();
+            rows.retain(|r| r.id.starts_with("app:") && seen.insert(r.id.clone()));
             rows.truncate(SUGGESTIONS);
             rows.iter_mut().for_each(|r| r.section = "Suggestions".into());
             rows.splice(0..0, features.home_rows());
@@ -229,22 +271,25 @@ impl Results {
 
     fn row(&self, hit: Hit, only_links: bool, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
         Some(match hit {
-            Hit::Calculation { expression, display, copy, .. } => Row {
-                id: format!("calc:{copy}"),
-                title: display,
-                subtitle: expression,
-                section: "Calculator".into(),
-                actions: vec![act("answer")],
-                ..Row::default()
-            },
-            Hit::Item { id, title, highlights, .. } if id.starts_with("cmd:") => {
-                Row { highlights: spans(highlights), ..command_row(&id, &title, "Results") }
+            Hit::Calculation { result } => {
+                let row = Row { subtitle: result.expression, section: "Calculator".into(), ..Row::default() };
+                match result.answer {
+                    Answer::Value { display, copy_text } => Row {
+                        id: format!("calc:{copy_text}"),
+                        title: display,
+                        accessory: result.target_badge.unwrap_or_default(),
+                        actions: vec![act("answer")],
+                        ..row
+                    },
+                    Answer::Error { message } => Row { id: "calc-error:".into(), title: message, ..row },
+                }
             }
-            Hit::Item { id, highlights, .. } if id.starts_with("f:") => {
+            Hit::Item { id, title, .. } if id.starts_with("cmd:") => command_row(&id, &title, "Results"),
+            Hit::Item { id, .. } if id.starts_with("f:") => {
                 let (_, command) = commands.iter().find(|(known, _)| *known == id)?;
-                Row { highlights: spans(highlights), ..feature_row(&id, command, "Results") }
+                feature_row(&id, command, "Results")
             }
-            Hit::Item { id, title, highlights, .. } => {
+            Hit::Item { id, title, .. } => {
                 let apps = self.0.apps.read().unwrap_or_else(|e| e.into_inner());
                 let app = apps.get(&id)?;
                 let mut actions = vec![act("launch")];
@@ -260,29 +305,29 @@ impl Results {
                     section: "Results".into(),
                     has_icon: true,
                     symbol: "app".into(),
-                    highlights: spans(highlights),
                     actions,
                     id,
                     title,
+                    ..Row::default()
                 }
             }
-            Hit::Quicklink { id, title, url, .. } => Row {
+            Hit::Quicklink { id, name, text, .. } => Row {
                 id: format!("link:{id}"),
-                title,
-                subtitle: url.as_deref().map(host).unwrap_or_default(),
+                title: name,
+                subtitle: text,
                 accessory: "Quicklink".into(),
                 section: if only_links { "Quicklinks" } else { "Results" }.into(),
                 symbol: "link".into(),
                 actions: vec![act("open")],
                 ..Row::default()
             },
-            Hit::Emoji { char, name, .. } => emoji_row(&char, &name, "Emoji"),
+            Hit::Emoji { glyph, name } => emoji_row(&glyph, &name, "Emoji"),
         })
     }
 
     fn clipboard_rows(&self, query: &str) -> Vec<Row> {
         let Some(history) = &self.0.clipboard else { return vec![] };
-        let now = now() as u64 * 1000;
+        let now = (now() * 1000.0) as u64;
         history.search(query, ClipFilter::All).into_iter().take(200).map(|item| clip_row(item, now)).collect()
     }
 
@@ -323,28 +368,16 @@ impl Results {
                 }
                 Ok(Outcome::Close)
             }
-            ("link", _) => {
-                let mut engine = lock(&self.0.engine);
-                let url = engine.query(query, now(), RESULTS).into_iter().find_map(|h| match h {
-                    Hit::Quicklink { id, url, .. } if id == rest => Some(url),
-                    _ => None,
-                });
-                let keyword = engine.quicklinks().iter().find(|l| l.id == rest).map(|l| l.keyword.clone());
-                drop(engine);
-                match url.ok_or("That quicklink is no longer available.")? {
-                    Some(url) => {
-                        windows::open_url(&url)?;
-                        self.used(app, query, rest);
-                        Ok(Outcome::Close)
-                    }
-                    None => Ok(Outcome::Fill(format!("{} ", keyword.unwrap_or_default()))),
-                }
-            }
+            ("link", _) => self.open_quicklink(app, rest, query),
             ("calc", _) => windows::set_clipboard_text(rest).map(|_| Outcome::Close),
-            ("emoji", "copy") => windows::set_clipboard_text(rest).map(|_| Outcome::Close),
             ("emoji", _) => {
                 windows::set_clipboard_text(rest)?;
-                self.paste(app)
+                self.used(app, "", rest);
+                if action == "copy" {
+                    Ok(Outcome::Close)
+                } else {
+                    self.paste(app)
+                }
             }
             ("clip", _) => {
                 let history = self.0.clipboard.as_ref().ok_or("Clipboard history is off.")?;
@@ -362,6 +395,63 @@ impl Results {
         }
     }
 
+    fn open_quicklink(&self, app: &AppHandle, id: &str, query: &str) -> Result<Outcome, String> {
+        let destination = {
+            let engine = lock(&self.0.engine);
+            let link = engine.quicklinks.get(id).ok_or("That quicklink is no longer available.")?;
+            let text = engine
+                .query(query, now(), RESULTS)
+                .into_iter()
+                .find_map(|h| match h {
+                    Hit::Quicklink { id: found, text, .. } if found == id => Some(text),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if text.is_empty() && link.arguments().iter().any(|a| !a.is_optional) {
+                return Ok(match &link.alias {
+                    Some(alias) => Outcome::Fill(format!("{alias} ")),
+                    None => Outcome::Status(format!("Add an alias to {} to type text after it.", link.name)),
+                });
+            }
+            let context = Context { clipboard: self.recent_text(), now: local_time(), ..Context::default() };
+            let home = std::env::var("USERPROFILE").unwrap_or_default();
+            engine.open_quicklink(id, &text, &context, &home).map_err(|e| e.to_string())?
+        };
+        match destination {
+            Destination::Web(url) => windows::open_url(&url)?,
+            Destination::Network(t) | Destination::Deeplink(t) | Destination::Path(t) => windows::open_target(&t)?,
+        }
+        self.used(app, query, id);
+        Ok(Outcome::Close)
+    }
+
+    /// For `{clipboard}` in a quicklink, newest first.
+    fn recent_text(&self) -> Vec<String> {
+        let Some(history) = &self.0.clipboard else { return vec![] };
+        let mut items = history.search("", ClipFilter::All);
+        items.retain(|i| i.kind == ClipKind::Text);
+        items.sort_by_key(|i| std::cmp::Reverse(i.created_at));
+        items.into_iter().take(10).map(|i| i.text).collect()
+    }
+
+    fn emoji_rows(&self, query: &str) -> Vec<Row> {
+        let engine = lock(&self.0.engine);
+        let found = |hits: Vec<Hit>, section: &str| -> Vec<Row> {
+            hits.into_iter()
+                .filter_map(|h| match h {
+                    Hit::Emoji { glyph, name } => Some(emoji_row(&glyph, &name, section)),
+                    _ => None,
+                })
+                .collect()
+        };
+        if !query.trim().is_empty() {
+            return found(engine.search_emoji(query, 200), "Results");
+        }
+        let mut rows = found(engine.search_emoji("", 20), "Frequently Used");
+        rows.extend(engine.emoji().all().map(|e| emoji_row(&e.glyph, &e.name, e.category)));
+        rows
+    }
+
     /// Hides the panel first, so the paste reaches the window that was used before it.
     fn paste(&self, app: &AppHandle) -> Result<Outcome, String> {
         panel::hide(app, "paste");
@@ -375,8 +465,7 @@ impl Results {
     fn used(&self, app: &AppHandle, query: &str, id: &str) {
         let mut engine = lock(&self.0.engine);
         engine.record_use(query, id, now());
-        let saved = serde_json::to_vec(&engine.usage).map_err(|e| e.to_string());
-        if let Err(e) = saved.and_then(|json| save(&self.0.usage_path, &json)) {
+        if let Err(e) = save(&self.0.memory_path, engine.memory().as_bytes()) {
             app.state::<App>().log.write(format!("usage not saved: {e}"));
         }
     }
@@ -398,8 +487,15 @@ impl Results {
 }
 
 fn command_items(features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
-    let own = COMMANDS.iter().map(|c| Item::new(c.id, c.title).keywords(c.keywords.iter().copied()));
-    let added = features.iter().map(|(id, c)| Item::new(id, &c.title).keywords(c.keywords.iter().map(String::as_str)));
+    let item = |id: &str, title: &str, keywords: Vec<String>| Item {
+        id: id.into(),
+        title: title.into(),
+        keywords,
+        priority: 3,
+        ..Item::default()
+    };
+    let own = COMMANDS.iter().map(|c| item(c.id, c.title, c.keywords.iter().map(|k| k.to_string()).collect()));
+    let added = features.iter().map(|(id, c)| item(id, &c.title, c.keywords.clone()));
     own.chain(added).collect()
 }
 
@@ -425,23 +521,15 @@ fn command_row(id: &str, title: &str, section: &str) -> Row {
     }
 }
 
-fn emoji_row(char: &str, name: &str, section: &str) -> Row {
+fn emoji_row(glyph: &str, name: &str, section: &str) -> Row {
     Row {
-        id: format!("emoji:{char}"),
+        id: format!("emoji:{glyph}"),
         title: name.into(),
         section: section.into(),
-        symbol: char.into(),
+        symbol: glyph.into(),
         actions: vec![act("paste"), act("copy")],
         ..Row::default()
     }
-}
-
-fn emoji_rows(query: &str) -> Vec<Row> {
-    let blank = query.trim().is_empty();
-    emoji::search(query, if blank { usize::MAX } else { 200 })
-        .into_iter()
-        .map(|e| emoji_row(&e.char, &e.name, if blank { &e.group } else { "Results" }))
-        .collect()
 }
 
 fn clip_row(item: ClipItem, now: u64) -> Row {
@@ -473,24 +561,27 @@ fn age(ms: u64) -> String {
     }
 }
 
-fn host(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    rest.split(['/', '?', '#']).next().unwrap_or_default().trim_start_matches("www.").into()
-}
-
-fn spans<T: Into<(usize, usize)>>(spans: Vec<T>) -> Vec<(usize, usize)> {
-    spans.into_iter().map(Into::into).collect()
+fn local_time() -> LocalTime {
+    let t = Local::now();
+    LocalTime {
+        year: t.year(),
+        month: t.month(),
+        day: t.day(),
+        hour: t.hour(),
+        minute: t.minute(),
+        second: t.second(),
+    }
 }
 
 fn load_quicklinks(engine: &mut Engine, path: &Path) -> Result<(), String> {
     match fs::read_to_string(path) {
         Ok(text) => {
-            let links: Vec<Quicklink> =
-                serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
-            engine.set_quicklinks(links).map_err(|e| e.to_string())
+            engine.quicklinks =
+                QuicklinkLibrary::from_json(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+            Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let json = serde_json::to_vec_pretty(engine.quicklinks()).map_err(|e| e.to_string())?;
+            let json = serde_json::to_vec_pretty(&engine.quicklinks).map_err(|e| e.to_string())?;
             save(path, &json)
         }
         Err(e) => Err(e.to_string()),
@@ -514,7 +605,5 @@ mod tests {
     fn labels() {
         assert_eq!(age(59_000), "Just now");
         assert_eq!(age(3 * 3_600_000), "3 h ago");
-        assert_eq!(host("https://www.google.com/search?q=a"), "google.com");
-        assert_eq!(host("https://example.org"), "example.org");
     }
 }
