@@ -223,9 +223,16 @@ impl Engine {
         hits
     }
 
-    /// Up to five items for the empty search field: just installed, most used, then the defaults.
+    /// Up to five items and quicklinks for the empty search field: just installed, most used, then the defaults.
     pub fn suggestions(&self, now: f64) -> Vec<Hit> {
         let items = self.unpinned();
+        let links = self.listed_links();
+        let linked = links.iter().map(|link| Traits {
+            signals: self.quicklink_signals(link, now),
+            installed_at: None,
+            has_hot_key: false,
+            suggestion_priority: None,
+        });
         let traits: Vec<Traits> = items
             .iter()
             .map(|entry| Traits {
@@ -234,8 +241,15 @@ impl Engine {
                 has_hot_key: entry.0.has_hot_key,
                 suggestion_priority: entry.0.suggestion_priority,
             })
+            .chain(linked)
             .collect();
-        suggestions(&traits, now).into_iter().map(|i| item_hit(&items[i].0)).collect()
+        let hit = |i: usize| items.get(i).map_or_else(|| quicklink_hit(links[i - items.len()], ""), |entry| item_hit(&entry.0));
+        suggestions(&traits, now).into_iter().map(hit).collect()
+    }
+
+    fn listed_links(&self) -> Vec<&Quicklink> {
+        let links = self.quicklinks.links().iter();
+        links.filter(|l| l.is_enabled && l.shows_in_root_search && !self.favorites.contains(&l.id)).collect()
     }
 
     /// The items that are not favorites, which have their own rows while nothing is typed.
@@ -267,12 +281,7 @@ impl Engine {
 
     /// The quicklinks that search can find and that aren't favorites, the most used first.
     pub fn quicklink_rows(&self, now: f64) -> Vec<Hit> {
-        let links: Vec<&Quicklink> = self
-            .quicklinks
-            .links()
-            .iter()
-            .filter(|l| l.is_enabled && l.shows_in_root_search && !self.favorites.contains(&l.id))
-            .collect();
+        let links = self.listed_links();
         let order = by_usage(links.iter().map(|link| self.quicklink_signals(link, now)));
         order.into_iter().map(|i| quicklink_hit(links[i], "")).collect()
     }

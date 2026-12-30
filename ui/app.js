@@ -38,7 +38,7 @@ const FILTERS = {
       ['CJK Symbols', 'globe'], ['Keys & Technical', 'key']].map(([title, symbol]) => [title, title, symbol, 'No emoji found']),
   ],
 };
-let typed = ''; // In the main search, before a view opened.
+let trail = []; // The screens to go back to, with their search text and selected row.
 let filter = 'all';
 // A feature's own view sets its menu with `ctx.filter`.
 const filters = () => custom?.filters ?? FILTERS[view];
@@ -47,7 +47,7 @@ let view = 'root', rows = [], selected = 0, ticket = 0, menu = null, info = { ve
 let slim = false; // Compact mode's bar, before it grows into the full panel.
 let custom = null, strips = []; // A feature's own view, and what features show above an empty search.
 let asked = null; // The row that `ask` is about, while its title is all that is typed.
-let pointer = null; // Ignore hover until the mouse really moves, so rows appearing under it are not picked.
+let pointer = null; // Where the mouse stood when rows last moved by themselves.
 
 const status = (text = '', error = false) => {
   $('status').textContent = text ?? '';
@@ -129,6 +129,8 @@ function title(row) {
   return node;
 }
 
+// A meeting about to start leads the empty search as a card of its own.
+const SOON = 'Next Meeting';
 // Rows are drawn a screenful or two at a time: the emoji view has over 2,000.
 const CHUNK = 120;
 let drawn = 0, section = null, home = null;
@@ -138,7 +140,7 @@ function drawMore(upTo = drawn + CHUNK) {
     const row = rows[drawn];
     if (row.section !== section) {
       section = row.section;
-      if (section) {
+      if (section && section !== SOON) {
         const heading = el('h2', '', section);
         if (view === 'emoji') heading.append(el('small', '', String(rows.filter((r) => r.section === section).length)));
         // The rates and the fallbacks have a button at the end of their heading, as in Tinycast.
@@ -177,6 +179,19 @@ function drawRow(row, i) {
   } else if (row.id.startsWith('color:')) {
     node = el('div', 'card color');
     node.append(swatch(row.symbol, 'swatch large'), el('i'), el('div', '', row.title));
+  } else if (row.section === SOON) {
+    // `badges` holds the calendar's colour as `color:#…`.
+    node = el('div', 'meeting');
+    const words = el('div'), under = el('small'), color = row.badges?.find((b) => b.startsWith('color:'));
+    if (color) {
+      const dot = el('i');
+      dot.style.setProperty('--sample', color.slice('color:'.length));
+      under.append(dot);
+    }
+    under.append(el('span', '', row.subtitle));
+    words.append(title(row), under);
+    node.append(drawing(SHAPES[row.symbol] ? row.symbol : 'calendar'), words);
+    if (row.accessory) node.append(el('span', 'pill', row.accessory));
   } else if (view === 'emoji') {
     node = el('div', 'cell');
     node.dataset.glyph = row.symbol;
@@ -192,13 +207,19 @@ function drawRow(row, i) {
       node.querySelector('.subtitle').before(keys);
     }
     const digit = digitOf(i);
-    if (digit) node.append(el('kbd', 'digit', digit));
+    if (digit) {
+      const keys = el('span', 'digit');
+      keys.append(el('kbd', '', 'Ctrl'), el('kbd', '', digit));
+      node.append(keys);
+    }
   }
   node.id = 'r' + i;
   node.setAttribute('role', 'option');
-  node.onmousemove = (e) => { if (moved(e) && i !== selected) select(i, false); };
-  node.onclick = () => { select(i, false); act(); };
-  node.oncontextmenu = () => { select(i, false); if (menu) closeMenu(); toggleMenu('actions'); };
+  // One click runs a row, except in the two lists people browse. RowClick.swift
+  const browsed = view === 'clipboard' || view === 'emoji';
+  node.onclick = () => { stripFocus = null; select(i, false); if (!browsed) act(); };
+  if (browsed) node.ondblclick = () => act();
+  node.oncontextmenu = () => { stripFocus = null; select(i, false); if (menu) closeMenu(); toggleMenu('actions'); };
   niwcast.extras?.row(node, row);
   return node;
 }
@@ -219,8 +240,17 @@ function draw() {
     const none = !$('query').value && filterNow()?.[3] || { emoji: 'No emoji found', clipboard: 'No matching entries', calculator: typed ? 'No matching calculations' : 'No calculations yet' }[view] || 'No results';
     list.append(nothing(none, !typed && { clipboard: 'clipboard', calculator: 'calculator' }[view] || 'search'));
   }
+  const strip = stripFocus;
   select(Math.min(selected, Math.max(rows.length - 1, 0)));
+  if (strip) unselect();
   edges();
+}
+// While a card above the results has the keyboard, no row looks selected.
+function unselect() {
+  document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
+  $('query').setAttribute('aria-activedescendant', '');
+  drawInputs();
+  footer();
 }
 
 function nothing(text, symbol) {
@@ -238,11 +268,6 @@ function edges() {
   list.style.setProperty('--low-ink', 1 - .75 * Math.min((hidden - list.scrollTop) / 80, 1));
 }
 
-function moved(e) {
-  const was = pointer;
-  pointer = [e.screenX, e.screenY];
-  return was && (was[0] !== pointer[0] || was[1] !== pointer[1]);
-}
 
 function select(i, scroll = true) {
   document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
@@ -405,6 +430,7 @@ function inputKey(e, key) {
 let hint = '';
 function placeholder(text = hint) {
   hint = text;
+  drawHint();
   $('query').placeholder = $('query').closest('header').classList.contains('asking') ? '' : hint;
 }
 /** The main search on one row alone, with the cursor in the first field it needs. */
@@ -436,6 +462,8 @@ function setSlim(on) {
   document.body.classList.toggle('slim', on);
   invoke('slim', { on });
   rowInputs();
+  drawStrips();
+  drawHint();
 }
 const light = matchMedia('(prefers-color-scheme: light)');
 function look() {
@@ -444,6 +472,7 @@ function look() {
   document.documentElement.toggleAttribute('data-glass', !!info.glass);
   document.documentElement.toggleAttribute('data-still', !info.animations);
   drawSlots();
+  drawHint();
   COLUMNS = info.emojiColumns || 8;
   document.documentElement.style.setProperty('--columns', COLUMNS);
 }
@@ -461,6 +490,10 @@ function drawSlots() {
     return button;
   }));
 }
+
+const askAi = () => act('open', $('query').value.trim() ? 'f:ai/ask' : 'f:ai/quick-ai');
+// Nothing else says where Tab goes.
+const drawHint = () => { $('ask-ai').hidden = view !== 'root' || slim || !!inputs || !info.asksAi; };
 
 const cap = (key) => ({ Enter: '↵', ArrowUp: '↑', ArrowDown: '↓' }[key] ?? key);
 const actionsNow = () => custom || stripFocus
@@ -482,15 +515,41 @@ async function search(keep = false) {
     const found = alone ? [alone] : await invoke('search', { view, query, filter });
     if (mine !== ticket) return; // A newer keystroke already asked again.
     rows = found;
-    if (!keep) selected = 0;
+    // Clipboard history starts on the newest copy, below the pinned ones. ClipboardStore.swift, `landingIndex`
+    if (!keep) selected = view === 'clipboard' && !query.trim() ? Math.max(0, rows.findIndex((r) => r.section !== 'Pinned')) : 0;
     draw();
   } catch (e) { status(String(e), true); }
 }
 
-function open(next, query = '') {
+// Going back returns to the screen before, as it was left. Ported from Tinycast (AGPL-3.0): Tinycast/Palette/PaletteState.swift
+function go(next, query = '') {
+  if (next === 'root') trail = [];
+  else if (view !== next) {
+    const before = query ? -1 : trail.findLastIndex((t) => t.view === next);
+    if (before >= 0) return back(trail.splice(before)[0]);
+    // A form is not a place to return to.
+    if (!$('query').hidden) trail.push({ view, query: $('query').value, filter, id: rows[selected]?.id, at: selected });
+  }
+  return open(next, query);
+}
+/** False when there is nothing to go back to. */
+function back(to = trail.pop()) {
+  if (!to) return false;
+  return open(to.view, to.query, to).then(() => {
+    if (custom || !rows.length || view !== to.view) return true;
+    const at = rows.findIndex((r) => r.id === to.id);
+    if ($('query').value === to.query) select(at < 0 ? Math.min(to.at, rows.length - 1) : at);
+    return true;
+  });
+}
+const leave = () => back() || invoke('hide', { startOver: true });
+
+function open(next, query = '', was = null) {
   closeCustom();
   if (view !== next) filter = 'all';
+  if (was && FILTERS[next]) filter = was.filter;
   view = next;
+  invoke('viewing', { view });
   drawFilter();
   preview();
   const small = !!info.compact && next === 'root' && !query;
@@ -522,8 +581,11 @@ function context(area, onActions) {
     ...base,
     on(event, fn) { stops.push(base.on(event, fn)); },
     close: () => invoke('hide'),
-    back: () => open('root', typed),
-    open: (name) => open(`${area}/${name}`),
+    back: leave,
+    open: (name) => go(`${area}/${name}`),
+    showActions: () => toggleMenu('actions'),
+    /** Asks over the panel, as `await ctx.confirm({ title, text, yes, danger, symbol })`. True for yes. */
+    confirm: (question) => new Promise((answer) => niwcast.extras.confirm(question, answer)),
     setQuery(text) { $('query').value = text; return search(); },
     status,
     placeholder,
@@ -569,12 +631,14 @@ function closeCustom() {
   $('list').replaceChildren();
 }
 function drawStrips() {
-  const wanted = view === 'root' && !$('query').value && document.hasFocus();
+  const wanted = view === 'root' && !slim && !$('query').value && document.hasFocus();
   if (!wanted) return dropStrips();
   if (strips.length) return;
   for (const [area, home] of homes) {
     const root = el('div', `f-${area}`), ctx = context(area, (actions) => { strip.actions = actions; footer(); });
     const strip = { home, ctx, root, actions: [] };
+    /** Gives this strip the keyboard, for a click on one of its cards. */
+    ctx.take = () => { if (!strips.includes(strip)) return; stripFocus = strip; unselect(); };
     strips.push(strip);
     if (guard(() => home.mount(root, ctx)) === false) { ctx.release(); strips.pop(); } else $('strips').append(root);
   }
@@ -614,7 +678,7 @@ async function act(action, id) {
   if (!id && niwcast.extras?.act(row, wanted)) return;
   try {
     const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value, values: mine ? inputs.values : null });
-    if (done.kind === 'view') { if (view === 'root') typed = $('query').value; await open(done.value, row.id === 'fallback:fallback:search-files' ? typed : ''); }
+    if (done.kind === 'view') await go(done.value, row.id === 'fallback:fallback:search-files' ? $('query').value : '');
     else if (done.kind === 'ask') await ask(done.value);
     else if (done.kind === 'fill') { $('query').value = done.value; await search(); }
     else if (done.kind === 'refresh') {
@@ -683,7 +747,8 @@ function closeMenu() {
 }
 function drawMenu() {
   const q = $('menu-query').value.trim().toLowerCase();
-  menu.items = menu.all.filter((item) => item.label.toLowerCase().includes(q));
+  const fits = new Map(menu.all.map((item) => [item, fit(q, item.label.toLowerCase())]));
+  menu.items = menu.all.filter((item) => fits.get(item));
   $('menu-list').replaceChildren(...(menu.heading ? [el('h2', '', menu.heading)] : []));
   menu.items.forEach((item, i) => {
     if (i && !q && item.divider) $('menu-list').append(el('hr'));
@@ -694,16 +759,27 @@ function drawMenu() {
     if (item.on) keys.append(drawing('check'));
     if (!item.plain) node.append(drawing(SHAPES[item.symbol] ? item.symbol : 'open'));
     node.append(el('span', 'title', item.label), keys);
-    node.onmousemove = (e) => { if (moved(e)) pick(i); };
+    node.onmousemove = (e) => { if ((e.movementX || e.movementY) && menu?.at !== i) pick(i); };
     node.onclick = () => item.run();
     $('menu-list').append(node);
   });
-  if (!menu.items.length) $('menu-list').append(el('p', 'empty', 'No actions'));
-  pick(0);
+  if (!menu.items.length) $('menu-list').append(el('p', 'empty', 'No Results'));
+  const best = Math.max(...menu.items.map((item) => fits.get(item)));
+  pick(Math.max(0, menu.items.findIndex((item) => fits.get(item) === best)));
+}
+/** How well typed letters fit a title: at its start, at a word's start, inside it, or scattered in order. 0 is not at all. */
+function fit(q, title) {
+  const at = title.indexOf(q);
+  if (at >= 0) return at === 0 ? 4 : /\W/.test(title[at - 1]) ? 3 : 2;
+  let from = 0;
+  for (const c of q.replace(/\s/g, '')) if (!(from = title.indexOf(c, from) + 1)) return 0;
+  return 1;
 }
 function pick(i) {
   menu.at = i;
+  $('menu-query').setAttribute('aria-activedescendant', menu.items[i] ? `m${i}` : '');
   $('menu-list').querySelectorAll('.row').forEach((n, j) => {
+    n.id = `m${j}`;
     n.setAttribute('aria-selected', String(j === i));
     if (j === i) n.scrollIntoView({ block: 'nearest' });
   });
@@ -718,25 +794,45 @@ function escape() {
   }
   if (inputAt() >= 0) return $('query').focus();
   if (custom && guard(() => custom.view.back?.(custom.ctx))) return;
+  // The bar is where compact mode rests, so returning to it also empties the field.
+  if (view === 'root' && info.compact && !slim) { $('query').value = ''; setSlim(true); return search(); }
   if ($('query').value && !$('query').hidden) { $('query').value = ''; return search(); }
-  if (view !== 'root' && !info.escapeCloses) return open('root');
-  if (info.compact && !slim) return setSlim(true);
+  if (!info.escapeCloses && trail.length) return back();
   return invoke('hide', { startOver: !!info.escapeCloses });
 }
 
-const chord = (e) => [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
+// With Ctrl or Alt, digits go by their place on the keyboard, and so do letters where the layout has other ones.
+function letter(e) {
+  if (e.key.length !== 1) return e.key;
+  if (e.ctrlKey || e.altKey) {
+    const [, digit] = /^Digit(\d)$/.exec(e.code) ?? [];
+    if (digit) return digit;
+    if (!/^[\x20-\x7e]$/.test(e.key)) return /^Key([A-Z])$/.exec(e.code)?.[1] ?? { Comma: ',', Period: '.' }[e.code] ?? e.key;
+  }
+  return e.key.toUpperCase();
+}
+const chord = (e) => [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', letter(e)].filter(Boolean).join('+');
+const cutting = (key) => /^Ctrl\+[XCVAZ]$/.test(key) && document.activeElement.selectionStart !== document.activeElement.selectionEnd;
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing) return;
+  // A modifier alone does nothing yet, and must not take the keyboard from a card.
+  if (e.isComposing || ['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+  document.body.classList.remove('pointing');
+  pointer = null;
   const key = chord(e), stop = () => e.preventDefault();
   if (key === 'Escape') { stop(); return void escape(); }
   if (key === 'Ctrl+K') { stop(); return toggleMenu('actions'); }
   if (key === 'Ctrl+P' && filters()) { stop(); return toggleMenu('filter'); }
+  if (key === 'Ctrl+W') { stop(); return void invoke('hide', { startOver: false }); }
   if (key === 'Ctrl+,') { stop(); return void act('open', 'f:settings/open'); }
   if (menu) {
     const n = menu.items.length;
     if (key === 'ArrowDown' || key === 'Tab') { stop(); if (n) pick(Math.min(menu.at + 1, n - 1)); }
     else if (key === 'ArrowUp' || key === 'Shift+Tab') { stop(); if (n) pick(Math.max(menu.at - 1, 0)); }
     else if (key === 'Enter') { stop(); menu.items[menu.at]?.run(); }
+    else if (menu.kind === 'actions' && !cutting(key)) {
+      const named = menu.all.find((item) => item.keys?.length > 1 && item.keys.join('+') === key);
+      if (named) { stop(); named.run(); }
+    }
     return;
   }
   if (inputKey(e, key)) return stop();
@@ -753,18 +849,28 @@ document.addEventListener('keydown', (e) => {
     // Enter in a feature's own text box types a new line.
     if (mine === custom.actions[0] && mine && askMissing()) return stop();
     if (mine && !(key === 'Enter' && document.activeElement.tagName === 'TEXTAREA')) { stop(); return mine.run(); }
-    if (key === 'Backspace' && document.activeElement === $('query') && !$('query').value) { stop(); escape(); }
+    if (key === 'Backspace' && document.activeElement === $('query') && !$('query').value) {
+      stop();
+      if (!guard(() => custom.view.back?.(custom.ctx)) && !back()) open('root');
+    } else if (key === 'Tab' && view === 'ai/quick' && document.activeElement === $('query')) {
+      stop();
+      go(info.clipboardHistory ? 'clipboard' : 'root');
+    }
     return;
   }
+  const above = () => {
+    [stripFocus] = strips;
+    unselect();
+    guard(() => stripFocus.home.focus?.(stripFocus.ctx));
+    footer();
+  };
   if (key === 'ArrowUp' && selected === 0 && strips.length) {
     stop();
-    [stripFocus] = strips;
-    document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
-    drawInputs();
-    guard(() => stripFocus.home.focus?.(stripFocus.ctx));
-    return footer();
+    if (!e.repeat) above(); // A held key stops at the first result.
+    return;
   }
   if (slim) {
+    if (key === 'ArrowUp') { stop(); setSlim(false); $('query').focus(); if (strips.length) above(); return; }
     const slots = [...$('slots').children].filter((b) => !b.hidden), at = slots.indexOf(document.activeElement);
     if (key === 'ArrowDown') { stop(); setSlim(false); return $('query').focus(); }
     if (key === 'ArrowRight') { stop(); return (slots[at + 1] ?? slots.at(-1)).focus(); }
@@ -779,22 +885,22 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   const n = rows.length, step = view === 'emoji' ? COLUMNS : 1;
-  const go = (to) => { stop(); if (inputAt() >= 0) $('query').focus(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
-  if (view === 'emoji' && (key === 'ArrowDown' || key === 'ArrowUp')) go(gridMove(key === 'ArrowDown'));
-  else if (key === 'ArrowDown') go(selected + step);
-  else if (key === 'ArrowUp') go(selected - step);
-  else if (view === 'emoji' && key === 'ArrowRight') go(selected + 1);
-  else if (view === 'emoji' && key === 'ArrowLeft') go(selected - 1);
-  else if (key === 'PageDown') go(selected + step * 8);
-  else if (key === 'PageUp') go(selected - step * 8);
-  else if (key === 'Tab' && view === 'root' && info.asksAi) { stop(); act('open', $('query').value.trim() ? 'f:ai/ask' : 'f:ai/quick-ai'); }
-  else if (key === 'Tab' && (view !== 'root' || info.clipboardHistory)) { stop(); open(view === 'root' ? 'clipboard' : 'root', $('query').value); }
+  const to = (at) => { stop(); if (inputAt() >= 0) $('query').focus(); if (n) select(Math.max(0, Math.min(n - 1, at))); };
+  if (view === 'emoji' && (key === 'ArrowDown' || key === 'ArrowUp')) to(gridMove(key === 'ArrowDown'));
+  else if (key === 'ArrowDown' || key === 'Ctrl+N') to(selected + step);
+  else if (key === 'ArrowUp' || key === 'Ctrl+P') to(selected - step);
+  else if (view === 'emoji' && key === 'ArrowRight') to(selected + 1);
+  else if (view === 'emoji' && key === 'ArrowLeft') to(selected - 1);
+  else if (key === 'PageDown') to(selected + step * 8);
+  else if (key === 'PageUp') to(selected - step * 8);
+  else if (key === 'Tab' && view === 'root' && info.asksAi) { stop(); askAi(); }
+  else if (key === 'Tab' && (view !== 'root' || info.clipboardHistory)) { stop(); go(view === 'root' ? 'clipboard' : 'root', $('query').value); }
   else if (key === 'Tab' || key === 'Shift+Tab') stop();
   else if (key === 'Enter') { stop(); enter(); }
-  else if (key === 'Backspace' && view !== 'root' && !$('query').value && inputAt() < 0) { stop(); open('root'); }
+  else if (key === 'Backspace' && view !== 'root' && !$('query').value && inputAt() < 0) { stop(); if (!back()) open('root'); }
   else {
     const action = rows[selected]?.actions.find((a) => a.keys.length > 1 && a.keys.join('+') === key);
-    if (action && !(key === 'Ctrl+X' && document.activeElement.selectionStart !== document.activeElement.selectionEnd)) { stop(); act(action.id); }
+    if (action && !cutting(key)) { stop(); act(action.id); }
     else if (e.ctrlKey && ['R', 'P', 'F', 'G', 'J', 'U', 'S', 'O', 'H', 'N', 'T', 'W'].includes(e.key.toUpperCase()) || key === 'F5' || key === 'F3') stop(); // Browser shortcuts.
   }
 });
@@ -812,9 +918,16 @@ function gridMove(down) {
   const before = starts[at - 1], last = before + Math.floor((start - 1 - before) / COLUMNS) * COLUMNS;
   return Math.min(last + column, start - 1);
 }
-const holding = (e) => document.body.classList.toggle('digits', e.ctrlKey && !menu);
-document.addEventListener('keyup', holding);
-document.addEventListener('keydown', holding);
+// Ctrl held for a moment numbers the first rows; any other key hides that again. PaletteState.swift, `noteCommandHeld`
+let hold = 0;
+function unhold() { clearTimeout(hold); document.body.classList.remove('digits'); }
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Control' && e.repeat) return;
+  unhold();
+  if (e.key === 'Control' && !menu) hold = setTimeout(() => document.body.classList.add('digits'), 400);
+}, true);
+document.addEventListener('keyup', (e) => { if (e.key === 'Control') unhold(); }, true);
+window.addEventListener('blur', unhold);
 let pending = null;
 async function enter() { await pending; act(); }
 $('list').addEventListener('scroll', () => {
@@ -824,16 +937,39 @@ $('list').addEventListener('scroll', () => {
 });
 $('query').addEventListener('input', () => { if ($('query').value) setSlim(false); closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
 $('menu-query').addEventListener('input', drawMenu);
-$('back').onclick = () => { if (!(custom && guard(() => custom.view.back?.(custom.ctx)))) open('root'); };
+$('back').onclick = () => { if (!(custom && guard(() => custom.view.back?.(custom.ctx)))) leave(); };
+$('ask-ai').onclick = askAi;
 $('menu-button').onclick = () => toggleMenu('app');
 $('actions-button').onclick = () => toggleMenu('actions');
 $('filter').onclick = () => toggleMenu('filter');
 $('primary').onclick = () => actionsNow()[0]?.run();
+// The whole click that closes a menu does nothing else. PalettePanel.swift, `consumeMenuDismissal`
+let closing = false;
 document.addEventListener('mousedown', (e) => {
-  if (menu && !e.target.closest('#menu, #menu-button, #actions-button, #filter') && !menu.field?.contains(e.target)) closeMenu();
+  closing = !!menu && !e.target.closest('#menu, #menu-button, #actions-button, #filter') && !menu.field?.contains(e.target);
+  if (closing) closeMenu();
+}, true);
+document.addEventListener('click', (e) => { if (closing) { closing = false; e.stopPropagation(); e.preventDefault(); } }, true);
+// A row lights up only once the pointer itself has moved, not when rows slide under it. HoverArming.swift
+document.addEventListener('mousemove', (e) => {
+  pointer ??= [e.screenX, e.screenY];
+  if (Math.hypot(e.screenX - pointer[0], e.screenY - pointer[1]) > 3) document.body.classList.add('pointing');
+});
+document.addEventListener('wheel', () => { document.body.classList.remove('pointing'); pointer = null; }, { passive: true });
+document.addEventListener('mousedown', (e) => {
   if (!custom && !e.target.closest('input, #preview pre, #preview code')) e.preventDefault(); // Typing always goes to the search field.
 });
-document.addEventListener('contextmenu', (e) => e.preventDefault());
+// In these pages a click only selects a row, so a right click selects it and opens its actions.
+const SELECTS = /^(files-system|quicklinks|notes-snippets|extensions)\//;
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  closing = false;
+  const row = custom && SELECTS.test(view) && e.target.closest('#list.custom .row, #list.custom [role=option]');
+  if (!row || row.oncontextmenu) return;
+  row.click();
+  if (menu) closeMenu();
+  toggleMenu('actions');
+});
 // A view that hides the search field keeps the focus in its own fields.
 let inView = null;
 document.addEventListener('focusin', (e) => { if (e.target.closest('#list.custom')) inView = e.target; });
@@ -849,6 +985,33 @@ $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
 let closed = true; // The panel opens with an animation, but not when it only changes its page.
 new ResizeObserver(edges).observe($('list'));
+
+// A page draws its own list. This tells screen readers which row is selected, and fades the list where it hides more.
+let soft = null, waiting = 0;
+function softEdges() {
+  let node = $('list').querySelector('[role=option]');
+  while (node && node !== $('list') && !(node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
+  const hidden = custom && node ? node.scrollHeight - node.clientHeight : 0, next = hidden > 1 ? node : null;
+  if (soft !== next) soft?.classList.remove('soft');
+  soft = next;
+  if (!soft) return;
+  soft.classList.add('soft');
+  soft.style.setProperty('--top-ink', 1 - Math.min(soft.scrollTop / 40, 1));
+  soft.style.setProperty('--low-ink', 1 - Math.min((hidden - soft.scrollTop) / 40, 1));
+}
+function follow() {
+  waiting ||= requestAnimationFrame(() => {
+    waiting = 0;
+    softEdges();
+    if (!custom) return;
+    const row = $('list').querySelector('[role=option][aria-selected=true]');
+    if (row) row.id ||= 'custom-row';
+    $('query').setAttribute('aria-activedescendant', row?.id ?? '');
+    $('list').querySelectorAll('#custom-row').forEach((other) => { if (other !== row) other.removeAttribute('id'); });
+  });
+}
+new MutationObserver(() => { if (custom || soft) follow(); }).observe($('list'), { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+$('list').addEventListener('scroll', () => { if (custom) softEdges(); }, true);
 listen('panel-reset', async ({ payload }) => {
   const { view: next, query, keep, ask: wanted } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
@@ -858,7 +1021,7 @@ listen('panel-reset', async ({ payload }) => {
     void $('panel').offsetWidth; // Starts the animation again.
     $('panel').classList.add('enter');
   }
-  if (!keep) { drawInputs(); given.clear(); asked = null; }
+  if (!keep) { drawInputs(); given.clear(); asked = null; trail = []; }
   if (wanted) return ask(wanted);
   if (!keep) return open(next, query);
   const at = selected;
