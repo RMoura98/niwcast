@@ -480,8 +480,10 @@ impl Results {
             let rows = hits.into_iter().filter_map(|h| self.row(h, commands));
             rows.map(|r| Row { section: section.into(), ..r }).collect()
         };
-        let mut rows = named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites");
-        rows.extend(features.home_rows());
+        // A meeting about to start leads, so Enter joins it. The later ones follow the favorites.
+        let (mut rows, later): (Vec<Row>, Vec<Row>) = features.home_rows().into_iter().partition(|r| r.section == "Next Meeting");
+        rows.extend(named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites"));
+        rows.extend(later);
         rows.extend(named(suggested, "Suggestions"));
         let shown: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
         let mut rest = named([hits, links].concat(), "");
@@ -773,7 +775,8 @@ impl Results {
         Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
     }
 
-    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome, String> {
+    /// `learns` counts it towards the ranking.
+    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str, values: &Values, learns: bool) -> Result<Outcome, String> {
         let (kind, rest) = id.split_once(':').unwrap_or((id, ""));
         if let ("move-up" | "move-down", Some(key)) = (action, favorite_key(id)) {
             self.move_favorite(&app.state::<App>().features, key, action == "move-up");
@@ -790,13 +793,13 @@ impl Results {
         match (kind, action) {
             ("cmd", _) => {
                 let done = self.command(app, rest)?;
-                self.used(query, id);
+                self.used(query, id, learns);
                 Ok(done)
             }
             ("f", _) => {
                 let done = app.state::<App>().features.run_with(rest, action, query, values)?;
                 if action == "open" && !matches!(done, Outcome::Ask { .. }) {
-                    self.used(query, id);
+                    self.used(query, id, learns);
                 }
                 Ok(done)
             }
@@ -810,17 +813,17 @@ impl Results {
                     _ => windows::launch(&found)?,
                 }
                 if matches!(action, "open" | "admin") {
-                    self.used(query, id);
+                    self.used(query, id, learns);
                 }
                 Ok(Outcome::Close)
             }
             ("win", _) => {
                 windows::open_settings_page(rest)?;
-                self.used(query, id);
+                self.used(query, id, learns);
                 Ok(Outcome::Close)
             }
-            ("link", _) if !values.is_empty() => self.open_link(rest, action, "", query, values),
-            ("link", _) => self.open_quicklink(rest, action, query),
+            ("link", _) if !values.is_empty() => self.open_link(rest, action, "", query, values, learns),
+            ("link", _) => self.open_quicklink(rest, action, query, learns),
             ("fallback", "configure") => Ok(Outcome::View("fallbacks".into())),
             ("fallback", _) if rest.starts_with("fallback:") => {
                 let features = &app.state::<App>().features;
@@ -834,7 +837,7 @@ impl Results {
                 }
             }
             ("choice", _) => self.change_fallback(rest, action),
-            ("fallback", _) => self.open_link(rest, "open", query, query, values),
+            ("fallback", _) => self.open_link(rest, "open", query, query, values, learns),
             ("web", _) => windows::open_url(rest).map(|_| Outcome::Close),
             ("color", _) => {
                 let formats = Color::parse(rest).ok_or("That colour is no longer available.")?.formats();
@@ -854,7 +857,7 @@ impl Results {
                     engine.emoji().get(rest).map(|e| e.with_tone(engine.skin_tone)).ok_or("That emoji is not known.")?
                 };
                 windows::set_clipboard_text(&text)?;
-                self.used("", rest);
+                self.used("", rest, learns);
                 match action {
                     "copy" => Ok(Outcome::Close),
                     "paste-keep" => self.paste_keeping_open(app),
@@ -897,7 +900,7 @@ impl Results {
         }
     }
 
-    fn open_quicklink(&self, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
+    fn open_quicklink(&self, id: &str, action: &str, query: &str, learns: bool) -> Result<Outcome, String> {
         let text = {
             let engine = lock(&self.0.engine);
             let text = engine
@@ -910,14 +913,14 @@ impl Results {
                 .unwrap_or_default();
             text
         };
-        self.open_link(id, action, &text, query, &Values::new())
+        self.open_link(id, action, &text, query, &Values::new(), learns)
     }
 
     /// The quicklinks feature knows how: which values are missing, which program, and the selected text.
-    fn open_link(&self, id: &str, action: &str, text: &str, query: &str, values: &Values) -> Result<Outcome, String> {
+    fn open_link(&self, id: &str, action: &str, text: &str, query: &str, values: &Values, learns: bool) -> Result<Outcome, String> {
         let done = self.0.app.state::<App>().features.run_with(&format!("quicklinks/{id}"), action, text, values)?;
         if action == "open" && done == Outcome::Close {
-            self.used(query, id);
+            self.used(query, id, learns);
         }
         Ok(done)
     }
@@ -1008,7 +1011,10 @@ impl Results {
         Ok(Outcome::Close)
     }
 
-    fn used(&self, query: &str, id: &str) {
+    fn used(&self, query: &str, id: &str, learns: bool) {
+        if !learns {
+            return;
+        }
         lock(&self.0.engine).record_use(query, id, now());
         self.0.save_memory();
     }

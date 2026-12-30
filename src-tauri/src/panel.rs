@@ -4,7 +4,10 @@ use crate::App;
 use niwcast_feature::Values;
 use serde_json::{json, Value};
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        MutexGuard,
+    },
     time::{Duration, Instant},
 };
 use tauri::{
@@ -15,6 +18,54 @@ use tauri::{
 
 /// How far down the work area the panel's top edge sits.
 const TOP_MARGIN: f64 = 0.18;
+
+/// Which screen the panel shows, and which command opened it.
+#[derive(Default)]
+pub struct Screen {
+    /// As the page last said.
+    pub now: String,
+    /// The view that `command` opened.
+    opened: String,
+    command: String,
+}
+
+pub fn lock_screen(state: &App) -> MutexGuard<'_, Screen> {
+    state.screen.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remembers it for the command's next hotkey press.
+pub fn opened_by(state: &App, command: &str, view: &str) {
+    let mut screen = lock_screen(state);
+    (screen.command, screen.opened) = (command.into(), view.into());
+}
+
+/// A command's hotkey was pressed again. Closes its screen, or brings it back as it was soon after closing. False when the
+/// command has to run. Ported from Tinycast (AGPL-3.0): Tinycast/Palette/PaletteCoordinator.swift
+pub fn again(app: &AppHandle, command: &str) -> bool {
+    let state = app.state::<App>();
+    let view = {
+        let screen = lock_screen(&state);
+        if screen.command != command || screen.now != screen.opened {
+            return false;
+        }
+        screen.now.clone()
+    };
+    if state.visible.load(Ordering::SeqCst) {
+        hide(app, "command hotkey");
+        return true;
+    }
+    if !closed_just_now(&state) {
+        return false;
+    }
+    place(app, &view, "", None, "command hotkey");
+    true
+}
+
+/// Within the time after which the panel starts over.
+fn closed_just_now(state: &App) -> bool {
+    let closed = *state.closed_at.lock().unwrap_or_else(|e| e.into_inner());
+    closed.is_some_and(|at| at.elapsed() < Duration::from_secs(state.settings().pop_to_root))
+}
 
 fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("panel")
@@ -54,12 +105,12 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
     }
     let settings = state.settings();
     // Soon after closing, it can open where it was left.
-    let closed = state.closed_at.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let keep = view == "root"
-        && query.is_empty()
+    let recent = closed_just_now(&state);
+    *state.closed_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let same = lock_screen(&state).now == view;
+    let keep = query.is_empty()
         && ask.is_none()
-        && (state.visible.load(Ordering::SeqCst)
-            || closed.is_some_and(|at| at.elapsed() < Duration::from_secs(settings.pop_to_root)));
+        && if state.visible.load(Ordering::SeqCst) { view == "root" && same } else { recent && (view == "root" || (same && reason == "command hotkey")) };
     let slim = settings.is_compact() && view == "root" && query.is_empty() && ask.is_none();
     let monitor = settings
         .follow_cursor
@@ -102,21 +153,30 @@ pub fn resize(app: &AppHandle, slim: bool) {
     }
 }
 
-/// Glass needs Windows to blur what is behind the window. The page then paints a see-through colour.
-pub fn apply_look(app: &AppHandle) {
+/// None while it is off, or Windows can't do it.
+pub fn glass(app: &AppHandle) -> Option<WindowEffectsConfig> {
     let settings = app.state::<App>().settings();
-    let Some(win) = window(app) else { return };
-    let effects = (settings.glass && crate::region::see_through()).then(|| WindowEffectsConfig {
+    (settings.glass && crate::region::see_through()).then(|| WindowEffectsConfig {
         effects: vec![Effect::Acrylic],
         state: None,
         radius: None,
         interactive: false,
         color: Some(if settings.appearance == "light" { Color(245, 245, 245, 120) } else { Color(24, 24, 24, 120) }),
-    });
-    if let Err(e) = win.set_effects(effects) {
+    })
+}
+
+/// The interface size, for the windows that follow it.
+pub fn zoom(app: &AppHandle) -> f64 {
+    app.state::<App>().settings().interface_size.clamp(1.0, 1.2)
+}
+
+/// Glass needs Windows to blur what is behind the window. The page then paints a see-through colour.
+pub fn apply_look(app: &AppHandle) {
+    let Some(win) = window(app) else { return };
+    if let Err(e) = win.set_effects(glass(app)) {
         app.state::<App>().log.write(format!("glass look failed: {e}"));
     }
-    let _ = win.set_zoom(settings.interface_size.clamp(1.0, 1.2));
+    let _ = win.set_zoom(zoom(app));
     let _ = app.emit("look-changed", ());
 }
 
@@ -186,7 +246,10 @@ fn has_focus(app: &AppHandle) -> bool {
 }
 
 pub fn toggle(app: &AppHandle, reason: &str) {
-    if app.state::<App>().visible.load(Ordering::SeqCst) {
+    let state = app.state::<App>();
+    // From another screen it goes to the main search first.
+    let in_root = matches!(lock_screen(&state).now.as_str(), "" | "root");
+    if state.visible.load(Ordering::SeqCst) && in_root {
         hide(app, reason);
     } else {
         show(app, reason);
