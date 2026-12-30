@@ -268,6 +268,26 @@ fn quick_look_follows_the_list() {
 }
 
 #[test]
+fn quick_look_shows_copied_things_with_file_search_off() {
+    let a = app(json!({ "fileSearchEnabled": false }), &["b.pdf"]);
+    let call = |method: &str, args: Value| a.feature.call(method, args);
+    let pdf = a.path("b.pdf");
+    let page = || call("pdfPage", json!({ "path": pdf, "page": 0, "width": 500 }));
+    assert!(call("quickLook", json!({ "path": pdf })).is_err() && page().is_err());
+    assert_eq!(call("quickLookCopied", json!({ "path": pdf, "toggle": true })), Ok(json!(true)));
+    assert_eq!(call("quickLookFile", json!({})).unwrap()["path"], json!(pdf));
+    assert!(page().unwrap().is_string());
+    let picture = json!({ "image": "data:image/png;base64,AA==", "type": "2×1" });
+    assert_eq!(call("quickLookCopied", picture), Ok(json!(true)));
+    let shown = call("quickLookFile", json!({})).unwrap();
+    assert_eq!((&shown["name"], &shown["image"]), (&json!("Image"), &json!("data:image/png;base64,AA==")));
+    assert!(page().is_err());
+    for bad in [r"\\server\x", "a.txt", "/no/such/file"] {
+        assert!(call("quickLookCopied", json!({ "path": bad })).is_err());
+    }
+}
+
+#[test]
 fn command_library_flow() {
     let a = app(json!({}), &[]);
     let save = |v: Value| a.feature.call("saveCommand", v);

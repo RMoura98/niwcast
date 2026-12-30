@@ -183,6 +183,7 @@ function drawRow(row, i) {
   node.onmousemove = (e) => { if (moved(e) && i !== selected) select(i, false); };
   node.onclick = () => { select(i, false); act(); };
   node.oncontextmenu = () => { select(i, false); if (menu) closeMenu(); toggleMenu('actions'); };
+  niwcast.extras?.row(node, row);
   return node;
 }
 
@@ -216,6 +217,7 @@ function select(i, scroll = true) {
   const node = $('r' + i), row = rows[i];
   footer();
   preview();
+  niwcast.extras?.selected(row);
   $('query').setAttribute('aria-activedescendant', node ? node.id : '');
   if (!row) return;
   node.setAttribute('aria-selected', 'true');
@@ -433,6 +435,7 @@ async function act(action, id) {
   const wanted = action ?? (row.actions ? row.actions[0]?.id : 'open');
   if (!wanted) return;
   closeMenu();
+  if (!id && niwcast.extras?.act(row, wanted)) return;
   try {
     const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value });
     if (done.kind === 'view') { if (view === 'root') typed = $('query').value; await open(done.value); }
@@ -488,7 +491,7 @@ function drawMenu() {
     const node = el('div', 'row');
     node.setAttribute('role', 'option');
     const keys = el('span', 'keys');
-    (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', k === 'Enter' ? '↵' : k)));
+    (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', { Enter: '↵', ArrowUp: '↑', ArrowDown: '↓' }[k] ?? k)));
     if (item.on) keys.append(drawing('check'));
     node.append(drawing(SHAPES[item.symbol] ? item.symbol : 'open'), el('span', 'title', item.label), keys);
     node.onmousemove = (e) => { if (moved(e)) pick(i); };

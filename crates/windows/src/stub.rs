@@ -42,6 +42,32 @@ pub mod clip {
         Err(super::NO.into())
     }
 }
+pub mod drag {
+    pub fn drag_out(_: &crate::Dragged) -> Result<bool, String> {
+        Err(super::NO.into())
+    }
+}
+pub mod programs {
+    use crate::OpenWindow;
+    pub fn open_windows() -> Vec<OpenWindow> {
+        vec![]
+    }
+    pub fn owner(_: isize) -> Option<OpenWindow> {
+        None
+    }
+    pub fn description(_: &str) -> Option<String> {
+        None
+    }
+    pub fn close(_: &[OpenWindow]) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+    pub fn end(_: &[OpenWindow]) -> Result<(), String> {
+        Err(super::NO.into())
+    }
+    pub fn close_and_wait(_: &[OpenWindow], _: std::time::Duration) -> Result<bool, String> {
+        Err(super::NO.into())
+    }
+}
 pub mod ocr {
     pub fn read(_: &[u8], _: bool) -> Result<String, String> {
         Err(super::NO.into())
