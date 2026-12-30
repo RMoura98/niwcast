@@ -937,6 +937,23 @@ impl Feature for NotesSnippets {
         }
     }
 
+    fn restore(&self, collection: &str, key: &str, value: &Value) -> Result {
+        let it = &self.0;
+        match collection {
+            "notes" => {
+                it.notes().restore(key, &read::<String>(value, "text")?)?;
+                it.host.emit("notes-changed", json!({}));
+                Ok(())
+            }
+            "snippets" => {
+                it.reload();
+                let snippet: Snippet = serde_json::from_value(value.clone()).map_err(|_| "That isn't a snippet.")?;
+                it.change_library(|l| l.restore(key, snippet))
+            }
+            _ => Err("This has nothing to import.".into()),
+        }
+    }
+
     fn stop(&self) {
         *lock(&self.0.tray) = None;
         *lock(&self.0.listener) = None;
@@ -976,6 +993,15 @@ mod tests {
         assert_eq!([f.call("notes.browse", json!({})).unwrap(), f.call("notes.browse", json!({})).unwrap()], [true, false]);
         f.import("notes", "Olá & 1.md", Some(&json!({ "text": "" }))).unwrap();
         f.import("notes", "Z.md", Some(&json!({ "text": "" }))).unwrap();
+        // A backup never saves over a note, and restoring it twice adds nothing.
+        f.import("notes", "Plan.md", Some(&json!({ "text": "mine" }))).unwrap();
+        for text in ["from the backup", "from the backup", "mine"] {
+            f.restore("notes", "Plan.md", &json!({ "text": text })).unwrap();
+        }
+        let notes = f.export("notes").unwrap();
+        assert_eq!(notes.keys().filter(|k| k.starts_with("Plan")).collect::<Vec<_>>(), ["Plan 2.md", "Plan.md"]);
+        assert_eq!((&notes["Plan.md"]["text"], &notes["Plan 2.md"]["text"]), (&json!("mine"), &json!("from the backup")));
+        assert!(f.restore("notes", "../Plan.md", &json!({ "text": "" })).is_err());
         f.call("notes.copy-link", json!({ "id": "Olá & 1.md" })).unwrap();
         let link = "copy_text: niwcast://command/notes-snippets/notes.show?text=Ol%C3%A1%20%26%201.md";
         assert!(host.calls.lock().unwrap().iter().any(|c| c == link));

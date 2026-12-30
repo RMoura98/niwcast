@@ -129,6 +129,10 @@ impl Features {
         self.get(area)?.import(collection, key, value)
     }
 
+    pub fn restore(&self, area: &str, collection: &str, key: &str, value: &Value) -> Result {
+        self.get(area)?.restore(collection, key, value)
+    }
+
     fn each(&self) -> impl Iterator<Item = (&'static str, &dyn Feature)> {
         self.loaded.get().into_iter().flatten().filter_map(|l| Some((l.id, l.feature.as_deref().ok()?)))
     }

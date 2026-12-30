@@ -79,6 +79,12 @@ pub trait Feature: Send + Sync {
         Err("This has nothing to import.".into())
     }
 
+    /// Adds one item from a backup. Sync keeps the copy it replaces and this doesn't, so where a key can
+    /// stand for two different things, such as a file name, keep both.
+    fn restore(&self, collection: &str, key: &str, value: &Value) -> Result {
+        self.import(collection, key, Some(value))
+    }
+
     /// Niwcast is quitting. Take at most a second.
     fn stop(&self) {}
 }

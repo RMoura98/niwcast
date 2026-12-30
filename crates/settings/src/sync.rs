@@ -129,7 +129,7 @@ impl Sync<'_> {
         prefs::save(&self.ledger_path(), &ledger)?;
         let remote = self.scan()?;
         let mut out = Outcome::default();
-        for source in self.store.sources().iter().filter(|s| chosen.contains(&s.id) && !s.executable) {
+        for source in self.store.sources().iter().filter(|s| chosen.contains(&s.id) && s.sync) {
             if let Err(e) = self.merge(&source.id, &mut ledger, &remote, &mut out) {
                 out.problems.push(format!("{}: {e}", source.title));
             }
