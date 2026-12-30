@@ -1,5 +1,6 @@
 //! What is playing, from the session Windows itself shows in its volume panel.
 use crate::sys::{MediaCommand, Track};
+use niwcast_windows::{App, AppKind};
 use windows::{
     core::Result,
     Media::Control::{
@@ -94,6 +95,44 @@ fn cover(session: &Session) -> Result<(String, Vec<u8>)> {
     Ok((kind, bytes))
 }
 
+/// What the Windows shell opens to show the player, and draws its icon from.
+fn player() -> Option<String> {
+    let id = session().ok()?.SourceAppUserModelId().ok()?.to_string();
+    player_target(&id, || niwcast_windows::open_windows().into_iter().map(|w| w.path).collect())
+}
+
+/// Older programs give their file's name, which only their open window leads back to.
+fn player_target(id: &str, open: impl FnOnce() -> Vec<String>) -> Option<String> {
+    if id.is_empty() {
+        return None;
+    }
+    if !id.to_ascii_lowercase().ends_with(".exe") {
+        return Some(format!("shell:AppsFolder\\{id}"));
+    }
+    let name = |path: &str| path.rsplit('\\').next().unwrap_or(path).to_lowercase();
+    open().into_iter().find(|path| name(path) == name(id))
+}
+
+pub fn player_icon() -> Option<Vec<u8>> {
+    let target = player()?;
+    let app = App {
+        id: target.clone(),
+        name: String::new(),
+        kind: AppKind::Desktop,
+        shell_target: target,
+        ..App::default()
+    };
+    niwcast_windows::icon_png(&app, 64)
+}
+
+/// The player itself, or Windows' own while nothing plays.
+pub fn open_player() -> std::result::Result<(), String> {
+    match session() {
+        Ok(_) => niwcast_windows::open_target(&player().ok_or("That player has no window to open.")?),
+        Err(_) => niwcast_windows::open_target("mswindowsmusic:"),
+    }
+}
+
 /// Does nothing if another track or player took over since the person saw the card.
 pub fn media(command: MediaCommand, track: &Track) -> std::result::Result<(), String> {
     const GONE: &str = "That isn't playing any more.";
@@ -116,7 +155,7 @@ pub fn media(command: MediaCommand, track: &Track) -> std::result::Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::app_name;
+    use super::{app_name, player_target};
 
     #[test]
     fn app_names() {
@@ -129,5 +168,14 @@ mod tests {
         ] {
             assert_eq!(app_name(id), name);
         }
+    }
+
+    #[test]
+    fn players_are_found() {
+        let open = || vec!["C:\\Windows\\explorer.exe".to_string(), "C:\\Apps\\Spotify\\Spotify.exe".to_string()];
+        assert_eq!(player_target("MSEdge", open).unwrap(), "shell:AppsFolder\\MSEdge");
+        assert_eq!(player_target("spotify.exe", open).unwrap(), open()[1]);
+        assert_eq!(player_target("vlc.exe", open), None);
+        assert_eq!(player_target("", open), None);
     }
 }

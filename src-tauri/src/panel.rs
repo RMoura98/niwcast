@@ -1,7 +1,8 @@
 //! Showing, placing and hiding the panel.
 //! Placement ported from Tinycast (AGPL-3.0): Tinycast/Palette/PalettePlacement.swift
 use crate::App;
-use serde_json::json;
+use niwcast_feature::Values;
+use serde_json::{json, Value};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -32,15 +33,20 @@ pub fn show(app: &AppHandle, reason: &str) {
 }
 
 pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
-    place(app, view, "", reason);
+    place(app, view, "", None, reason);
 }
 
 /// The main search with this text typed.
 pub fn show_with(app: &AppHandle, query: &str, reason: &str) {
-    place(app, "root", query, reason);
+    place(app, "root", query, None, reason);
 }
 
-fn place(app: &AppHandle, view: &str, query: &str, reason: &str) {
+/// The main search on one row alone, asking for the values it still needs.
+pub fn show_ask(app: &AppHandle, id: &str, values: &Values, reason: &str) {
+    place(app, "root", "", Some(json!({ "id": id, "values": values })), reason);
+}
+
+fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &str) {
     let state = app.state::<App>();
     let Some(win) = window(app) else { return };
     if !state.visible.load(Ordering::SeqCst) {
@@ -51,9 +57,10 @@ fn place(app: &AppHandle, view: &str, query: &str, reason: &str) {
     let closed = state.closed_at.lock().unwrap_or_else(|e| e.into_inner()).take();
     let keep = view == "root"
         && query.is_empty()
+        && ask.is_none()
         && (state.visible.load(Ordering::SeqCst)
             || closed.is_some_and(|at| at.elapsed() < Duration::from_secs(settings.pop_to_root)));
-    let slim = settings.is_compact() && view == "root" && query.is_empty();
+    let slim = settings.is_compact() && view == "root" && query.is_empty() && ask.is_none();
     let monitor = settings
         .follow_cursor
         .then(|| app.cursor_position().ok())
@@ -77,7 +84,7 @@ fn place(app: &AppHandle, view: &str, query: &str, reason: &str) {
             resize(app, slim);
         }
     }
-    let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep }));
+    let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep, "ask": ask }));
     *state.opened_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let shown = win.show().and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);

@@ -1,6 +1,6 @@
 mod media;
 mod system;
-pub use media::{artwork, media, track};
+pub use media::{artwork, media, open_player, player_icon, track};
 pub use system::*;
 
 fn wide(text: &str) -> Vec<u16> {

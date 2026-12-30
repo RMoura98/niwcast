@@ -1,6 +1,6 @@
 //! What the settings window asks of the app.
 use crate::{clip_backup, features, general, panel, results, App};
-use niwcast_feature::{Collection, Outcome, Result, Row, Value};
+use niwcast_feature::{Collection, Outcome, Result, Row, Value, Values};
 use niwcast_settings::shell::{Area, Fallback, InstalledApp, Shell};
 use niwcast_windows::ClipboardHistory;
 use serde_json::json;
@@ -82,15 +82,23 @@ impl Shell for AppShell {
         self.state().features.import(area, collection, key, value)
     }
 
+    fn restore(&self, area: &str, collection: &str, key: &str, value: &Value) -> Result {
+        if area == OWN {
+            return self.import_own(collection, key, Some(value));
+        }
+        self.state().features.restore(area, collection, key, value)
+    }
+
     fn run(&self, command: &str, query: &str) -> Result {
         let state = self.state();
         let row = results::row_of(command);
         if state.results.put_away(&row) {
             return Ok(());
         }
-        match state.results.run(&self.0, &row, "open", query) {
+        match state.results.run(&self.0, &row, "open", query, &Values::new()) {
             Ok(Outcome::View(view)) => panel::show_view(&self.0, &view, "command hotkey"),
             Ok(Outcome::Fill(text)) => panel::show_with(&self.0, &text, "command hotkey"),
+            Ok(Outcome::Ask { id, values }) => panel::show_ask(&self.0, &id, &values, "command hotkey"),
             Ok(Outcome::Status(text)) => features::toast(&self.0, &text),
             Ok(Outcome::Close) if state.visible.load(Ordering::SeqCst) => panel::hide(&self.0, "action"),
             Ok(Outcome::Close | Outcome::Refresh) => {}
@@ -165,10 +173,18 @@ impl Shell for AppShell {
 }
 
 const FAVORITES: &str = "favorites";
+/// Only in a backup, and unticked there, since it holds what was typed.
+const LEARNING: &str = "learning";
+/// Only in sync.
+const FALLBACKS: &str = "fallbacks";
 
 fn own_collections(clipboard: bool) -> Vec<Collection> {
     let own = |id: &str, title: &str, sensitive| Collection { id: id.into(), title: title.into(), sensitive };
-    let mut all = vec![own(FAVORITES, "Favorites and Pinned Emoji", false)];
+    let mut all = vec![
+        own(FAVORITES, "Favorites and Pinned Emoji", false),
+        own(FALLBACKS, "Fallback Order", false),
+        own(LEARNING, "Launcher Learning", true),
+    ];
     if clipboard {
         all.extend(clip_backup::collections());
     }
@@ -181,6 +197,8 @@ impl AppShell {
         let results = &self.state().results;
         match collection {
             FAVORITES => Ok(results.arranged().into_iter().map(|(which, ids)| (which.into(), json!(ids))).collect()),
+            FALLBACKS => Ok(BTreeMap::from([(FALLBACKS.into(), json!(results.fallback_settings()))])),
+            LEARNING => Ok(results.learned().into_iter().map(|(which, value)| (which.into(), value)).collect()),
             _ => clip_backup::export(&self.clipboard()?, collection),
         }
     }
@@ -193,6 +211,12 @@ impl AppShell {
                 let ids: Vec<String> = serde_json::from_value(ids.clone()).map_err(|_| "Those favorites can't be read.")?;
                 results.arrange(key, ids)
             }
+            (FALLBACKS, value) => {
+                let new = value.map(|v| serde_json::from_value(v.clone())).transpose().map_err(|_| "That order can't be read.")?;
+                results.take_fallbacks(new.unwrap_or_default());
+                Ok(())
+            }
+            (LEARNING, Some(value)) => results.learn(key, value),
             _ => {
                 clip_backup::import(&self.clipboard()?, collection, key, value)?;
                 let _ = self.0.emit("results-changed", "clipboard");

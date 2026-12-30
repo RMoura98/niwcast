@@ -12,11 +12,13 @@ use chrono::Local;
 use niwcast_core::{
     calc::{calculate, CalcResult, Feed, NumberFormat},
     color::Color,
-    lists::Builtin,
+    lists::{Builtin, FallbackSettings},
+    order::{match_kind, KindMatch},
+    text::fold,
     quicklinks::QuicklinkLibrary,
     Engine, Fallback, Hit, Item,
 };
-use niwcast_feature::{Action, Outcome, Row, Value};
+use niwcast_feature::{json, Action, Input, Outcome, Row, Value, Values};
 use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
@@ -67,8 +69,8 @@ pub fn act(id: &str) -> Action {
         "move-up" => ("Move Favorite Up", "Alt+ArrowUp"),
         "move-down" => ("Move Favorite Down", "Alt+ArrowDown"),
         "unpin" => return Action::new("pin", "Unpin Entry", "Ctrl+."),
-        "favorite" => ("Add to Favorites", "Ctrl+."),
-        "unfavorite" => return Action::new("favorite", "Remove from Favorites", "Ctrl+."),
+        "favorite" => ("Add to Favorites", "Ctrl+Shift+F"),
+        "unfavorite" => return Action::new("favorite", "Remove from Favorites", "Ctrl+Shift+F"),
         "pin-emoji" => return Action::new("pin", "Pin Emoji", "Ctrl+."),
         "unpin-emoji" => return Action::new("pin", "Unpin Emoji", "Ctrl+."),
         "admin" => ("Run as Administrator", "Ctrl+Shift+Enter"),
@@ -387,6 +389,51 @@ impl Results {
         Ok(())
     }
 
+    /// What the launcher learned: which results, emoji and calculations were used.
+    pub fn learned(&self) -> [(&'static str, Value); 3] {
+        let engine = lock(&self.0.engine);
+        [("ranking", json!(engine.usage)), ("emoji", json!(engine.emoji_history)), ("calculator", json!(engine.calculations))]
+    }
+
+    /// Replaces it, since two PCs' habits mixed would describe neither.
+    pub fn learn(&self, which: &str, value: &Value) -> Result<(), String> {
+        fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
+            T::deserialize(value).map_err(|_| "That entry can't be read.".into())
+        }
+        {
+            let mut engine = lock(&self.0.engine);
+            match which {
+                "ranking" => {
+                    engine.usage = read(value)?;
+                    engine.usage.prune(now());
+                }
+                "emoji" => engine.emoji_history = read(value)?,
+                "calculator" => engine.calculations = read(value)?,
+                _ => return Err("That list isn't known.".into()),
+            }
+        }
+        self.0.save_memory();
+        Ok(())
+    }
+
+    /// The order and the switched-off ones, also those that can't be offered right now.
+    pub fn fallback_settings(&self) -> FallbackSettings {
+        lock(&self.0.engine).fallback_settings.clone()
+    }
+
+    /// From another PC. That may switch off what runs the typed text, never on.
+    pub fn take_fallbacks(&self, mut new: FallbackSettings) {
+        {
+            let settings = &mut lock(&self.0.engine).fallback_settings;
+            let shell = Builtin::RunShellCommand.id();
+            if !settings.is_enabled(shell) {
+                new.disabled.insert(shell.into());
+            }
+            *settings = new;
+        }
+        self.0.save_memory();
+    }
+
     /// What "Use … with" can offer, in the person's order.
     pub fn all_fallbacks(&self, features: &Features) -> Vec<niwcast_settings::shell::Fallback> {
         let row = |f: Fallback| {
@@ -518,7 +565,8 @@ impl Results {
                 engine.builtin_fallbacks = builtins(features);
                 (engine.query(query, now(), RESULTS), engine.fallbacks(query))
             };
-            let mut rows: Vec<Row> = hits.into_iter().filter_map(|h| self.row(h, &commands)).collect();
+            let ranked = hits.into_iter().filter_map(|h| self.row(h, &commands)).collect();
+            let mut rows = self.with_kinds(query, ranked, &commands);
             rows.retain(|r| settings.emoji_search || !r.id.starts_with("emoji:"));
             rows.extend(features.search(query));
             // Quick AI is already offered below every search.
@@ -540,6 +588,9 @@ impl Results {
             }
         }
         if let Some((heading, links)) = fallbacks {
+            // "g rust" already is a search for "rust" with that quicklink, so it isn't offered again below.
+            let filled = |f: &Fallback| rows.iter().any(|r| r.id.strip_prefix("link:") == Some(&f.id) && r.inputs.first().is_some_and(|i| !i.value.is_empty()));
+            let links: Vec<Fallback> = links.into_iter().filter(|f| !filled(f)).collect();
             rows.extend(links.into_iter().map(|f| fallback_row(f, &heading)));
         }
         rows
@@ -548,10 +599,10 @@ impl Results {
     /// With nothing typed: favorites, suggestions, then all there is by kind, the most used first.
     /// Order ported from Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Service/AppIndex.swift
     fn everything(&self, features: &Features, commands: &[(String, niwcast_feature::Command)], suggest: bool) -> Vec<Row> {
-        let (favorites, mut suggested, hits, links) = {
+        let (mut suggested, hits, links) = {
             let engine = lock(&self.0.engine);
             let suggested = if suggest { engine.suggestions(now()) } else { vec![] };
-            (engine.favorite_rows(), suggested, engine.query("", now(), usize::MAX), engine.quicklink_rows(now()))
+            (suggested, engine.query("", now(), usize::MAX), engine.quicklink_rows(now()))
         };
         // AI is never pushed.
         suggested.retain(|h| !matches!(h, Hit::Item { id, .. } if id.starts_with("f:ai/")));
@@ -559,8 +610,9 @@ impl Results {
             let rows = hits.into_iter().filter_map(|h| self.row(h, commands));
             rows.map(|r| Row { section: section.into(), ..r }).collect()
         };
-        let mut rows = named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites");
-        rows.extend(features.home_rows());
+        let (favorites, home) = self.favorites_and_home(features, commands);
+        let mut rows: Vec<Row> = favorites.into_iter().map(|(_, row)| Row { section: "Favorites".into(), ..row }).collect();
+        rows.extend(home);
         rows.extend(named(suggested, "Suggestions"));
         let shown: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
         let mut rest = named([hits, links].concat(), "");
@@ -569,9 +621,61 @@ impl Results {
             row.section = kind_section(row).into();
         }
         // Stable, so each section keeps its order.
-        rest.sort_by_key(|r| SECTIONS.iter().position(|s| *s == r.section));
+        rest.sort_by_key(|r| SECTIONS.iter().position(|(s, _)| *s == r.section));
         rows.extend(rest);
         rows
+    }
+
+    /// One command's or quicklink's row, also when search would not list it.
+    pub fn row_by_id(&self, features: &Features, id: &str) -> Option<Row> {
+        let mut rows = vec![match id.strip_prefix("link:") {
+            Some(link) => {
+                let hit = lock(&self.0.engine).quicklink_row(link)?;
+                self.row(hit, &[])?
+            }
+            None => {
+                let commands = features.commands();
+                let (_, command) = commands.iter().find(|(known, _)| known == id)?;
+                feature_row(id, command, "Results")
+            }
+        }];
+        self.complete(features, "root", &mut rows);
+        rows.pop()
+    }
+
+    /// Typing a kind's name lists all of that kind. The start of one adds it below what was found.
+    /// Ported from Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Service/AppIndex.swift
+    fn with_kinds(&self, query: &str, found: Vec<Row>, commands: &[(String, niwcast_feature::Command)]) -> Vec<Row> {
+        let (whole, started) = kinds_named(query);
+        if whole.is_none() && started.is_empty() {
+            return found;
+        }
+        let all = lock(&self.0.engine).everything(now());
+        let all = all.into_iter().filter_map(|h| self.row(h, commands));
+        let mut all: Vec<Row> = all.map(|r| Row { section: kind_section(&r).into(), ..r }).collect();
+        all.sort_by_key(|r| SECTIONS.iter().position(|(s, _)| *s == r.section));
+        if let Some(kind) = whole.filter(|kind| all.iter().any(|r| r.section == *kind)) {
+            let typed = fold(query.trim());
+            all.retain(|r| r.section == kind || fold(&r.title) == typed);
+            return all;
+        }
+        let known: HashSet<String> = found.iter().map(|r| r.id.clone()).collect();
+        all.retain(|r| started.contains(&r.section.as_str()) && !known.contains(&r.id));
+        found.into_iter().chain(all).collect()
+    }
+
+    /// The favorites in the person's order, each with its key, and what else features show with nothing typed.
+    /// Files are kept by their own feature. One that was never moved comes after the others.
+    fn favorites_and_home(&self, features: &Features, commands: &[(String, niwcast_feature::Command)]) -> (Vec<(String, Row)>, Vec<Row>) {
+        let (files, home): (Vec<Row>, Vec<Row>) = features.home_rows().into_iter().partition(|r| r.section == "Favorites");
+        let (own, order) = {
+            let engine = lock(&self.0.engine);
+            (engine.favorite_rows(), engine.favorites.ids().to_vec())
+        };
+        let own = own.into_iter().filter_map(|f| Some((f.key, self.row(f.hit, commands)?)));
+        let mut all: Vec<(String, Row)> = own.chain(files.into_iter().map(|r| (r.id.clone(), r))).collect();
+        all.sort_by_key(|(key, _)| order.iter().position(|k| k == key).unwrap_or(usize::MAX));
+        (all, home)
     }
 
     fn row(&self, hit: Hit, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
@@ -621,11 +725,12 @@ impl Results {
             Hit::Quicklink { id, name, icon, text, .. } => Row {
                 id: format!("link:{id}"),
                 title: name,
-                subtitle: text,
+                subtitle: text.clone(),
                 accessory: "Quicklink".into(),
                 section: "Results".into(),
                 symbol: icon.unwrap_or("link".into()),
                 actions: vec![act("link"), act("edit-link"), act("copy-link")],
+                inputs: link_inputs(&lock(&self.0.engine).quicklinks, &id, &text),
                 ..Row::default()
             },
             hit @ Hit::Emoji { .. } => emoji_row(hit, "Emoji", false)?,
@@ -650,7 +755,7 @@ impl Results {
                     .collect(),
                 ..Row::default()
             },
-            // Only among the favorites, and nothing adds files to those yet.
+            // The files feature keeps these and gives their rows.
             Hit::File { .. } => return None,
         })
     }
@@ -716,13 +821,20 @@ impl Results {
 
     /// Past its neighbour on screen, so a favorite that isn't shown keeps its place.
     fn move_favorite(&self, features: &Features, key: &str, up: bool) {
-        let commands = features.commands();
-        let shown = lock(&self.0.engine).favorite_rows();
-        let shown: Vec<String> = shown.into_iter().filter(|f| self.row(f.hit.clone(), &commands).is_some()).map(|f| f.key).collect();
+        let shown: Vec<String> = self.favorites_and_home(features, &features.commands()).0.into_iter().map(|(key, _)| key).collect();
         let at = shown.iter().position(|k| k == key);
         let other = at.and_then(|at| if up { at.checked_sub(1) } else { Some(at + 1) }).and_then(|to| shown.get(to));
         if let Some(other) = other {
-            lock(&self.0.engine).favorites.swap(key, other);
+            let mut engine = lock(&self.0.engine);
+            let favorites = &mut engine.favorites;
+            // Files get their place in the list once something is moved.
+            for key in &shown {
+                if !favorites.contains(key) {
+                    favorites.toggle(key);
+                }
+            }
+            favorites.swap(key, other);
+            drop(engine);
             self.0.save_memory();
         }
     }
@@ -840,9 +952,10 @@ impl Results {
         Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
     }
 
-    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
+    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome, String> {
         let (kind, rest) = id.split_once(':').unwrap_or((id, ""));
-        if let ("move-up" | "move-down", Some(key)) = (action, favorite_key(id)) {
+        let movable = favorite_key(id).or_else(|| id.starts_with("f:").then_some(id));
+        if let ("move-up" | "move-down", Some(key)) = (action, movable) {
             self.move_favorite(&app.state::<App>().features, key, action == "move-up");
             return Ok(Outcome::Refresh);
         }
@@ -861,8 +974,8 @@ impl Results {
                 Ok(done)
             }
             ("f", _) => {
-                let done = app.state::<App>().features.run(rest, action, query)?;
-                if action == "open" {
+                let done = app.state::<App>().features.run_with(rest, action, query, values)?;
+                if action == "open" && !matches!(done, Outcome::Ask { .. }) {
                     self.used(query, id);
                 }
                 Ok(done)
@@ -888,6 +1001,7 @@ impl Results {
                 self.used(query, id);
                 Ok(Outcome::Close)
             }
+            ("link", _) if !values.is_empty() => self.open_link(rest, action, "", query, values),
             ("link", _) => self.open_quicklink(rest, action, query),
             ("fallback", "configure") => Ok(Outcome::View("fallbacks".into())),
             ("fallback", _) if rest.starts_with("fallback:") => {
@@ -902,7 +1016,7 @@ impl Results {
                 }
             }
             ("choice", _) => self.change_fallback(rest, action),
-            ("fallback", _) => self.open_link(rest, "open", query, query),
+            ("fallback", _) => self.open_link(rest, "open", query, query, values),
             ("web", _) => windows::open_url(rest).map(|_| Outcome::Close),
             ("color", _) => {
                 let formats = Color::parse(rest).ok_or("That colour is no longer available.")?.formats();
@@ -979,12 +1093,12 @@ impl Results {
                 .unwrap_or_default();
             text
         };
-        self.open_link(id, action, &text, query)
+        self.open_link(id, action, &text, query, &Values::new())
     }
 
     /// The quicklinks feature knows how: which values are missing, which program, and the selected text.
-    fn open_link(&self, id: &str, action: &str, text: &str, query: &str) -> Result<Outcome, String> {
-        let done = self.0.app.state::<App>().features.run(&format!("quicklinks/{id}"), action, text)?;
+    fn open_link(&self, id: &str, action: &str, text: &str, query: &str, values: &Values) -> Result<Outcome, String> {
+        let done = self.0.app.state::<App>().features.run_with(&format!("quicklinks/{id}"), action, text, values)?;
         if action == "open" && done == Outcome::Close {
             self.used(query, id);
         }
@@ -1077,7 +1191,7 @@ impl Results {
         Ok(Outcome::Close)
     }
 
-    fn used(&self, query: &str, id: &str) {
+    pub fn used(&self, query: &str, id: &str) {
         lock(&self.0.engine).record_use(query, id, now());
         self.0.save_memory();
     }
@@ -1151,9 +1265,16 @@ fn available(settings: &Settings) -> impl Iterator<Item = &'static Command> {
 }
 
 fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
-    let item = |id: &str, title: &str, keywords: Vec<String>| Item {
+    let item = |id: &str, title: &str, subtitle: &str, keywords: Vec<String>| Item {
         id: id.into(),
         title: title.into(),
+        subtitle: Some(subtitle.into()).filter(|s: &String| !s.is_empty()),
+        // These win their word until something else is opened more often.
+        boosted_terms: match id {
+            "f:ai/quick-ai" => vec!["ai".into()],
+            "f:ai/ai-chat" => vec!["chat".into()],
+            _ => vec![],
+        },
         keywords,
         priority: 3,
         // Shown until the person's own habits fill the suggestions. Tinycast/Features/Launcher/Model/CommandID.swift
@@ -1167,8 +1288,8 @@ fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Comm
         },
         ..Item::default()
     };
-    let own = available(settings).map(|c| item(c.id, c.title, c.keywords.iter().map(|k| k.to_string()).collect()));
-    let added = features.iter().map(|(id, c)| item(id, &c.title, c.keywords.clone()));
+    let own = available(settings).map(|c| item(c.id, c.title, "", c.keywords.iter().map(|k| k.to_string()).collect()));
+    let added = features.iter().filter(|(_, c)| !c.unlisted).map(|(id, c)| item(id, &c.title, &c.subtitle, c.keywords.clone()));
     own.chain(added).collect()
 }
 
@@ -1192,9 +1313,30 @@ pub fn row_of(key: &str) -> String {
     }
 }
 
-const SECTIONS: &[&str] = &[
-    "Applications", "Windows Settings", "Extensions", "Quicklinks", "Snippets", "System Actions", "Custom Commands", "Commands",
+/// In the order they are listed, with the other names that find each.
+const SECTIONS: &[(&str, &[&str])] = &[
+    ("Applications", &["Application"]),
+    ("Windows Settings", &["Windows Setting", "System Settings", "System Setting"]),
+    ("Extensions", &["Extension Command"]),
+    ("Quicklinks", &["Quicklink"]),
+    ("Snippets", &["Snippet"]),
+    ("System Actions", &["System Action"]),
+    ("Custom Commands", &["Custom Command"]),
+    ("Commands", &["Command"]),
 ];
+
+/// The section whose name was typed, or else those whose name was started.
+fn kinds_named(query: &str) -> (Option<&'static str>, Vec<&'static str>) {
+    let mut started = vec![];
+    for (section, others) in SECTIONS {
+        match match_kind(query, &[&[*section], *others].concat()) {
+            Some(KindMatch::Whole) => return (Some(section), vec![]),
+            Some(KindMatch::Start) => started.push(*section),
+            None => {}
+        }
+    }
+    (None, started)
+}
 fn kind_section(row: &Row) -> &'static str {
     if row.id.starts_with("f:extensions/cmd.") {
         return "Extensions";
@@ -1210,8 +1352,20 @@ fn kind_section(row: &Row) -> &'static str {
     }
 }
 
+/// `text` was typed behind the alias and goes to the first field.
+fn link_inputs(links: &QuicklinkLibrary, id: &str, text: &str) -> Vec<Input> {
+    let arguments = links.get(id).map(|l| l.arguments()).unwrap_or_default();
+    let input = |(at, a): (usize, niwcast_core::Argument)| Input {
+        options: a.options.into_iter().map(|o| (o.clone(), o)).collect(),
+        is_optional: a.is_optional,
+        value: if at == 0 { text.into() } else { String::new() },
+        ..Input::new(a.name.clone(), a.name)
+    };
+    arguments.into_iter().enumerate().map(input).collect()
+}
+
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
-    let mut row = Row { subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
+    let mut row = Row { inputs: c.inputs.clone(), subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
     if !c.kind.is_empty() {
         row.accessory = c.kind.clone();
     }
@@ -1321,6 +1475,17 @@ fn open_file(path: &Path) -> Result<Outcome, String> {
 #[cfg(test)]
 mod tests {
     use super::{command_key, row_of};
+
+    #[test]
+    fn a_kind_is_found_by_its_name() {
+        assert_eq!(super::kinds_named(" Snippets "), (Some("Snippets"), vec![]));
+        assert_eq!(super::kinds_named("system settings"), (Some("Windows Settings"), vec![]));
+        assert_eq!(super::kinds_named("command"), (Some("Commands"), vec![]));
+        assert_eq!(super::kinds_named("comm"), (None, vec!["Extensions", "Custom Commands", "Commands"]));
+        assert_eq!(super::kinds_named("sett"), (None, vec!["Windows Settings"]));
+        assert_eq!(super::kinds_named("sn"), (None, vec![]));
+        assert_eq!(super::kinds_named("nippets"), (None, vec![]));
+    }
 
     #[test]
     fn command_names_go_both_ways() {
