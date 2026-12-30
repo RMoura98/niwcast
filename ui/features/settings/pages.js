@@ -68,6 +68,7 @@ const NIWCAST_PAGES = [
       { title: 'Custom Commands', rows: [
         ['Enable custom commands', 'Run your own scripts from the launcher.', 'toggle', 'script shell'],
         ['Add Custom Command', '', 'button:Add…', 'new script shell shortcut', ['Create Custom Command', 'New Custom Command']],
+        { custom: 'list', list: 'customCommands', title: 'Custom Commands', words: 'edit delete' },
         ['Import Raycast Scripts', 'Import reads a folder of Raycast script commands.', 'button:Import…', 'folder directory migrate', []],
       ] },
     ] },
@@ -75,6 +76,7 @@ const NIWCAST_PAGES = [
       { title: 'Quicklinks', rows: [
         ['Enable quicklinks', 'Open saved links and searches from the launcher.', 'toggle', 'url bookmark'],
         ['Add Quicklink', '', 'button:Add…', 'new url bookmark alias', ['Create Quicklink', 'New Quicklink']],
+        { custom: 'list', list: 'quicklinks', title: 'Your quicklinks', words: 'edit delete' },
       ] },
       { title: 'Commands', custom: 'commands' },
       { title: 'Behaviour', rows: [
@@ -88,7 +90,7 @@ const NIWCAST_PAGES = [
       ] },
     ] },
     { id: 'fallbacks', title: 'Fallbacks', icon: 'fallback', tint: 'gray', area: /fallback/, key: /fallback/i, words: 'no results empty search web order', groups: [
-      { title: 'Fallbacks', rows: [['Fallback order', 'Shown below every search as “Use … with”. Includes quicklinks that take text.', 'button:Change…', '', ['Configure Fallbacks', 'Change Fallbacks']]] },
+      { title: 'Fallbacks', custom: 'list', list: 'fallbacks', footer: 'Shown below every search as “Use … with”. Includes quicklinks that take text.', find: [['Fallback order', 'move up down off']] },
     ] },
     { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock|flight|temperature|sample/i, words: 'weather clocks agenda memory network cpu now playing flight', groups: [
       { title: 'Launcher', footer: 'With search empty, press ↑ for widgets or ↓ for results.', rows: [
@@ -96,6 +98,8 @@ const NIWCAST_PAGES = [
         ['Hide note and chat titles', '', 'toggle', 'privacy'],
         ['Show Widgets in Compact Mode', 'When search is empty, widgets replace the shortcut buttons.', 'toggle', ''],
       ] },
+      { title: 'Widgets', custom: 'list', list: 'widgets', footer: 'Up to four, in this order from left to right.', find: [['Widget order', 'move choose add remove']] },
+      { title: 'World Clocks', rows: [['Add Clock', '', 'button:Add…', 'time zone city'], { custom: 'list', list: 'clocks', title: 'World Clocks', words: 'time zone order remove' }] },
       { title: 'Commands', custom: 'commands' },
     ] },
   ] },
@@ -119,7 +123,7 @@ const NIWCAST_PAGES = [
         ['Default action', '↵ does this, and Paste takes its shortcut.', 'Paste', 'enter return copy'],
       ] },
       { title: 'Commands', custom: 'commands' },
-      { title: 'Library', rows: [['New Snippet', '', 'button:Add…', 'keyword', ['Create Snippet']], ['Snippets Folder', '', 'button:Choose…', 'location path files']] },
+      { title: 'Library', rows: [['New Snippet', '', 'button:Add…', 'keyword', ['Create Snippet']], { custom: 'list', list: 'snippets', title: 'Your snippets', words: 'edit delete' }, ['Snippets Folder', '', 'button:Choose…', 'location path files']] },
     ] },
     { id: 'file-search', title: 'File Search', icon: 'filesearch', tint: 'blue', area: /file/, key: /file|index|scope|ignore|hidden|folder/i, words: 'files folders find disk', groups: [
       { title: 'File Search', rows: [
@@ -150,8 +154,9 @@ const NIWCAST_PAGES = [
       ] },
       { title: 'Custom Sizes', rows: [['New Custom Size', '', 'button:Add…', 'resize dimensions pixels percent']] },
     ] },
-    { id: 'navigation', title: 'Navigation', icon: 'swap', tint: 'graphite', area: /navigation/, key: /switch|menu-?item/i, words: 'window switch focus', groups: [
-      { rows: [['Enable navigation', 'Switch windows from the launcher.', 'toggle', 'window switcher']] },
+    { id: 'navigation', title: 'Navigation', icon: 'swap', tint: 'graphite', area: /navigation/, words: 'window switch focus menu bar', groups: [
+      { rows: [['Enable navigation', 'Switch windows and search menu bar items.', 'toggle', 'window switcher']] },
+      { title: 'Search Menu Bar Items', rows: [['Excluded Applications', 'Niwcast never reads the menus of these apps.', 'list:app', 'menu privacy ignore']] },
       { title: 'Commands', custom: 'commands' },
     ] },
     { id: 'notes', title: 'Notes', icon: 'note', tint: 'yellow', area: /note/, key: /note|markdown|format/i, words: 'markdown scratchpad floating', groups: [
@@ -169,6 +174,7 @@ const NIWCAST_PAGES = [
         ['Join meetings from Niwcast', "Reads events for join links. Nothing leaves this PC.", 'toggle', 'zoom meet teams'],
         ['Upcoming meetings in launcher', '', '3 next', 'count limit events'],
       ] },
+      { title: 'Calendars', rows: [['Add Calendar', 'Paste its private iCal address.', 'button:Add…', 'ical ics address google outlook'], { custom: 'list', list: 'calendars', title: 'Calendars', words: 'hide show remove' }] },
       { title: 'Joining', rows: [
         ['Show the meeting card', 'Before and after a meeting starts.', '5 minutes', 'timing early reminder'],
         ['Auto Join Meetings', 'As they start.', 'toggle', 'automatic'],
@@ -178,7 +184,7 @@ const NIWCAST_PAGES = [
         ['Open Meeting Links In', 'When no meeting app handles the link.', 'Default Browser', 'chrome edge firefox'],
       ] },
       { title: 'System Tray', rows: [
-        ['Calendar in System Tray', 'Separate from the Niwcast icon.', 'Disabled', 'menu bar date'],
+        ['Calendar in System Tray', 'Separate from the Niwcast icon.', 'Disabled', 'menu bar date', ['Calendar in Menu Bar']],
         ['Days to Show', 'In the menu, My Schedule and launcher search.', 'Today', 'tomorrow week range agenda'],
         ['Show Upcoming Events', 'When the next event appears.', 'Today', 'title'],
         ['Only show events with meetings', '', 'toggle', 'links filter'],
@@ -206,7 +212,8 @@ const NIWCAST_PAGES = [
       ] },
     ] },
     { id: 'ai', title: 'AI', icon: 'sparkle', tint: 'purple', area: /^ai$|ai-chat|^chat$|mcp/, words: 'chat quick ai llm model openai anthropic', groups: [
-      { rows: [['Enable AI', 'Nothing is loaded or sent while it is off.', 'toggle', 'chat llm'], ['Providers', 'No external providers ready', 'button:Manage…', 'api key connection base url ollama', ['Manage Providers', 'AI Providers']]] },
+      { rows: [['Enable AI', 'Nothing is loaded or sent while it is off.', 'toggle', 'chat llm'], ['Providers', 'No external providers ready', 'button:Manage…', 'api key connection base url ollama', ['Manage Providers', 'AI Providers']],
+        { custom: 'list', list: 'providers', title: 'Your providers', words: 'api key edit remove' }] },
       { title: 'Default', footer: 'Only the selected provider is contacted.', rows: [['Default model', '', 'None', 'llm gpt claude'], ['Reasoning effort', '', 'Default', 'thinking']] },
       { title: 'Chat', rows: [
         ['Web search', 'Prompts go to a search engine.', 'toggle', 'browse internet'],
@@ -220,20 +227,22 @@ const NIWCAST_PAGES = [
         ['Start a new conversation after', '', '10 minutes', 'idle timeout'],
         ['Keep conversations', 'Older ones are deleted, except pinned chats.', 'Forever', 'retention history privacy'],
       ] },
-      { title: 'System Prompt', footer: "Sent before every message, after Niwcast's own. Both are billed each turn.", rows: [['Send a system prompt', "Off also skips Niwcast's own prompt.", 'toggle', 'instructions persona'], ['System prompt', '', '', 'instructions persona']] },
-      { title: 'Chat Presets', footer: "A preset's instructions replace the system prompt in the chats it starts.", rows: [['Add Chat Preset', '', 'button:Add…', 'persona instructions', ['Create Chat Preset', 'Chat Presets']]] },
-      { title: 'MCP Servers', rows: [['Enable MCP servers', '', 'toggle', 'tools model context protocol'], ['Add MCP Server', '', 'button:Add…', 'stdio', ['MCP Servers', 'Manage MCP Servers']]] },
+      { title: 'System Prompt', footer: "Sent before every message, after Niwcast's own. Both are billed each turn.", rows: [['Send a system prompt', "Off also skips Niwcast's own prompt.", 'toggle', 'instructions persona'], ['System prompt', '', 'None', 'custom instructions', ['Your system prompt', 'Custom instructions']]] },
+      { title: 'Chat Presets', footer: "A preset's instructions replace the system prompt in the chats it starts.", rows: [['Add Chat Preset', '', 'button:Add…', 'persona instructions', ['Create Chat Preset', 'Chat Presets']], { custom: 'list', list: 'presets', title: 'Your presets', words: 'edit delete' }] },
+      { title: 'MCP Servers', rows: [['Enable MCP servers', '', 'toggle', 'tools model context protocol'], ['Add MCP Server', '', 'button:Add…', 'stdio', ['MCP Servers', 'Manage MCP Servers']], { custom: 'list', list: 'servers', title: 'Your servers', words: 'edit delete' }] },
       { title: 'Commands', custom: 'commands' },
     ] },
-    { id: 'quick-actions', title: 'Quick Actions', icon: 'wand', tint: 'indigo', area: /^ai$|ai-chat|quick-actions/, key: /quick-?action|rewrite|translate|summari[sz]e|grammar/i, words: 'selected text rewrite translate summarize', groups: [
+    { id: 'quick-actions', title: 'Quick Actions', icon: 'wand', tint: 'indigo', area: /^ai$|ai-chat|quick-actions/, key: /quick-?action|^act\.|^quick(model|effort|enabled)|targetlanguage|rewrite|translate|summari[sz]e|grammar/i, words: 'selected text rewrite translate summarize', groups: [
       { rows: [['Enable Quick Actions', 'Act on selected text. Nothing is read until you press a shortcut.', 'toggle', '']] },
-      { title: 'Actions', custom: 'commands', footer: 'Replace writes into your document, and undo restores it. Preview shows a panel first.' },
+      { title: 'Actions', custom: 'list', list: 'quickActions', footer: 'Replace writes into your document, and undo restores it. Preview shows a panel first.' },
       { title: 'Actions', rows: [['Add Quick Action', '', 'button:Add…', 'new custom prompt', ['Create Quick Action']]], join: true },
+      { title: 'Commands', custom: 'commands' },
       { title: 'Model', rows: [['Quick Action model', 'Unless an action sets its own.', 'Same as chat', 'llm'], ['Quick Action reasoning effort', '', 'Default', 'thinking']] },
       { title: 'Translate', rows: [['Translate to', '', 'Same as this PC', 'language']] },
     ] },
     { id: 'extensions', title: 'Extensions', icon: 'puzzle', tint: 'green', area: /extension/, words: 'plugins add-ons', groups: [
-      { rows: [['Enable Extensions', 'Run extension commands from the launcher.', 'toggle', 'manage installed']] },
+      { rows: [['Enable Extensions', 'Run extension commands from the launcher.', 'toggle', 'manage installed'], ['Manage Extensions', '', 'button:Open…', 'store install']] },
+      { title: 'Installed', custom: 'list', list: 'extensions', find: [['Installed extensions', 'uninstall remove']] },
       { title: 'Commands', custom: 'commands' },
     ] },
   ] },
@@ -258,5 +267,6 @@ const NIWCAST_ICONS = {
   puzzle: 'M3 6h3.500a1.700 1.700 0 1 1 3 0H13v3a1.700 1.700 0 1 1 0 3v3H3z', updown: 'M6 14V4M3.500 6.500 6 4l2.500 2.500M12 4v10M9.500 11.500 12 14l2.500-2.500',
   info: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 8.500v4M9 5.500v.01', keyboard: 'M2.500 5h13v8h-13zM5 7.500v.01M8 7.500v.01M11 7.500v.01M6 10.500h6', key: 'M8.500 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8.500 7h7v3M12.500 7v2.500',
   chart: 'M3 15V9M7 15V4M11 15v-4M15 15V6', chat: 'M3 3.500h12V12H8l-3.500 3v-3H3z', pc: 'M2.500 3.500h13v9h-13zM6.500 15.500h5M9 12.500v3', files: 'M6.500 5.500h8v10h-8zM3.500 12.500v-10h8', search: 'M12 7.500a4.500 4.500 0 1 1-9 0 4.500 4.500 0 0 1 9 0M11 11l4 4',
+  up: 'M9 14V4M5 8l4-4 4 4', pencil: 'M3.500 14.500l.800-3.300L11.800 3.700l2.500 2.500-7.500 7.500zM10.300 5.200l2.500 2.500',
   trash: 'M3.500 5h11M7 5V3h4v2M5 5l.7 10h6.600L13 5', close: 'M5 5l8 8M13 5l-8 8', warn: 'M9 3 16 15H2zM9 8v3M9 13v.01', check: 'M3.500 9.500 7 13l7.500-8', plus: 'M9 3.500v11M3.500 9h11', mic: 'M9 2.500a2 2 0 0 0-2 2V9a2 2 0 0 0 4 0V4.500a2 2 0 0 0-2-2M4.500 9a4.500 4.500 0 0 0 9 0M9 13.500V16', camera: 'M2.500 5.500H6L7 4h4l1 1.500h3.500V14h-13zM11.500 9.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0', out: 'M7 4H4v10h10v-3M10 3.500h4.500V8M14 4 8 10',
 };

@@ -13,7 +13,7 @@ use niwcast_core::{
     quicklinks::{has_placeholder, Destination, Quicklink, QuicklinkError, QuicklinkLibrary, ID_PREFIX},
     Context,
 };
-use niwcast_feature::{Collection, Command, Control, Feature, Field, HostRef, Outcome, Result};
+use niwcast_feature::{Collection, Command, Control, Feature, Field, HostRef, Outcome, Result, Values};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -512,6 +512,13 @@ impl Feature for Quicklinks {
             }
             _ => it.act(id, action, query),
         }
+    }
+
+    fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
+        if action != "open" || lock(&self.0.store).library.get(id).is_none() {
+            return self.run(id, action, query);
+        }
+        self.0.open(id, values.clone().into_iter().collect(), Way::Normal)
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {

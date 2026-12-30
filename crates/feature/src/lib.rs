@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 pub type HostRef = Arc<dyn Host>;
 /// The error is shown to the person as it is, so write it as a plain sentence.
 pub type Result<T = (), E = String> = std::result::Result<T, E>;
+/// What was typed into the fields beside the search box, by [`Input::id`].
+pub type Values = BTreeMap<String, String>;
 
 /// Every method may be called from any thread, also at the same time. None runs on the UI thread.
 /// Each crate also has `pub fn create(host: HostRef) -> Result<Box<dyn Feature>>`. It must return
@@ -39,6 +41,12 @@ pub trait Feature: Send + Sync {
     /// Someone picked a command or row. `id` is yours, without the area prefix. `action` is an
     /// [`Action::id`], or `open` for a command run by Enter or by its hotkey.
     fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome>;
+
+    /// The same, for a command or row with `inputs`. `values` has an entry for each of them, empty where nothing
+    /// was typed. The app never runs the first action while a required one is empty, but check anyway.
+    fn run_with(&self, id: &str, action: &str, query: &str, _values: &Values) -> Result<Outcome> {
+        self.run(id, action, query)
+    }
 
     /// A call from this feature's own UI: `ctx.call(method, args)`.
     /// The arguments come from a web page, so check them.
@@ -148,6 +156,9 @@ pub struct Command {
     pub kind: String,
     /// The first runs on Enter and must have the id `open`. Empty means a plain `Open`.
     pub actions: Vec<Action>,
+    /// What it asks for beside the search box while its row is selected.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Input>,
     /// A suggestion shown in settings. It is never set without asking.
     pub suggested_hotkey: Option<String>,
     /// Stays out of the main search, for a feature's own "Show in launcher". Its hotkey and links still work,
@@ -185,6 +196,32 @@ pub struct Row {
     pub highlights: Vec<(usize, usize)>,
     /// The first runs on Enter. Empty means a plain `Open`.
     pub actions: Vec<Action>,
+    /// What it asks for beside the search box while it is selected.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Input>,
+}
+
+/// One field beside the search box. The values come back in [`Feature::run_with`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Input {
+    /// Unique within its row.
+    pub id: String,
+    /// Shows in the empty field, so keep it to a word or two.
+    pub label: String,
+    /// Pairs of value and label. Any at all make it a menu instead of a text field.
+    pub options: Vec<(String, String)>,
+    pub is_optional: bool,
+    /// Shows dots, for passwords.
+    pub is_secret: bool,
+    /// What it starts with.
+    pub value: String,
+}
+
+impl Input {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self { id: id.into(), label: label.into(), ..Self::default() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -213,6 +250,9 @@ pub enum Outcome {
     View(String),
     /// Puts text in the search field.
     Fill(String),
+    /// Opens the main search on this command or row alone, with the cursor in its first empty field. For a hotkey
+    /// whose command still needs a value. `id` is yours, without the area prefix, and must be one of `commands()`.
+    Ask { id: String, values: Values },
     /// Stays open and reads the rows again.
     Refresh,
     /// Stays open and shows this at the bottom.
@@ -402,5 +442,7 @@ mod tests {
     fn outcome_shape() {
         assert_eq!(serde_json::to_value(Outcome::Close).unwrap(), json!({ "kind": "close" }));
         assert_eq!(serde_json::to_value(Outcome::View("a".into())).unwrap(), json!({ "kind": "view", "value": "a" }));
+        let ask = Outcome::Ask { id: "a".into(), values: Values::from([("b".into(), "c".into())]) };
+        assert_eq!(serde_json::to_value(ask).unwrap(), json!({ "kind": "ask", "value": { "id": "a", "values": { "b": "c" } } }));
     }
 }
