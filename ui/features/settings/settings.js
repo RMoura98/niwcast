@@ -52,24 +52,6 @@ async function refresh(force = false) {
   placed = place(state);
   draw();
 }
-function ask(title, text, yes, danger = false) {
-  const box = $('ask');
-  box.querySelector('h3').textContent = tr(title);
-  box.querySelector('p').textContent = tr(text);
-  const [no, ok] = box.querySelectorAll('button');
-  ok.textContent = tr(yes);
-  no.textContent = tr('Cancel');
-  ok.className = `s-button ${danger ? 'danger' : 'main'}`;
-  return new Promise((resolve) => {
-    box.returnValue = 'no';
-    no.onclick = () => box.close('no');
-    ok.onclick = () => box.close('yes');
-    box.onclose = () => resolve(box.returnValue === 'yes');
-    box.showModal();
-    (danger ? no : ok).focus();
-  });
-}
-
 // ---- Which page shows what
 
 const same = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
@@ -126,7 +108,7 @@ const pageOf = (id) => PAGES.find((p) => p.id === id) || placed.pages.find((p) =
 
 function row(title, help, end, more = {}) {
   return el('div', { class: `s-row${more.off ? ' off' : ''}${more.lead ? ' lead' : ''}`, 'data-row': typeof title === 'string' ? title : title.textContent, title: more.off ? more.why || LATER : '' },
-    more.tile, el('div', { class: 's-text' }, el('span', {}, title), help ? el('small', {}, help) : null, more.problem ? el('small', { class: 's-bad' }, more.problem) : null),
+    more.tile, el('div', { class: 's-text' }, el('span', {}, title), help ? el('small', {}, help) : null, more.problem ? el('small', { class: more.warn ? 's-warn' : 's-bad' }, more.problem) : null),
     end ? el('div', { class: 's-end' }, end) : null);
 }
 const group = (title, rows, foot, join) => el('section', { class: `s-group${join ? ' join' : ''}` }, title && !join ? el('h2', {}, title) : null, el('div', { class: 's-card' }, rows), foot ? el('p', { class: 's-foot' }, foot) : null);
@@ -242,7 +224,7 @@ function commandRow({ key, title, subtitle }, icon) {
 }
 
 const CUSTOM = {
-  panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone }), { problem: state.shortcuts[PANEL]?.problem })],
+  panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone }), { problem: state.shortcuts[PANEL]?.problem, warn: state.shortcuts[PANEL]?.now })],
   launchAtLogin: () => row('Launch at login', '', toggle(state.launchAtLogin, (on) => act('setLaunchAtLogin', { on }), { label: 'Launch at login', key: 'login' })),
   language() {
     const menu = el('select', { 'aria-label': 'Language', 'data-key': 'language' }, el('option', { value: 'system', selected: state.language === 'system' }, 'Same as Windows'),
@@ -261,7 +243,7 @@ const CUSTOM = {
   }),
   welcome: () => row('Welcome guide', '', button('Show Again', () => act('welcome'), { key: 'welcome' })),
   ranking: () => row('Learned ranking', 'Forgets which results you pick most.', button('Reset…', async () => {
-    if (await ask('Reset learned ranking?', 'Results go back to their first order. This can’t be undone.', 'Reset', true)) act('resetRanking', {}, 'Learned ranking was reset.');
+    if (await ask('Reset learned ranking?', 'Results go back to their first order. This can’t be undone.', 'Reset', { danger: true })) act('resetRanking', {}, 'Learned ranking was reset.');
   }, { key: 'ranking' })),
   hyper() {
     const { key, quickPress, includesShift } = state.hyper;
@@ -328,8 +310,8 @@ const FULL = {
     const flip = async (on) => {
       if (on && !s.folder) { say('Choose a folder first.', true); return refresh(true); }
       const yes = on
-        ? await ask('Turn on Sync?', 'Selected items will sync, but what starts with Windows and permissions stay on each PC.', 'Turn On')
-        : await ask('Turn off Sync?', 'This PC stops syncing. Its data, and the copy in the folder, stay as they are.', 'Turn Off');
+        ? await ask('Turn on Sync?', 'Selected items will sync, but what starts with Windows and permissions stay on each PC.', 'Turn On', { icon: 'cloud' })
+        : await ask('Turn off Sync?', 'This PC stops syncing. Its data, and the copy in the folder, stay as they are.', 'Turn Off', { icon: 'cloud' });
       return yes ? act('setSync', { on }) : refresh(true);
     };
     const when = (ms) => new Date(ms).toLocaleString(niwcast.language.code, { dateStyle: 'medium', timeStyle: 'short' });
@@ -356,7 +338,7 @@ const FULL = {
           ...runs.map((x) => [x.title, 'It can run programs, so move it with a backup instead.'])].map(([t, why]) => el('li', {}, el('b', {}, t), raw(' · '), why)))]),
       s.devices.length ? group('Synced PCs', s.devices.map((d) => row(raw(d.name), d.id === s.thisDevice ? 'This PC' : `Last seen ${when(d.lastSeen)}`, null, { tile: tile('pc', 'gray') }))) : null,
       group('', [row('Delete Synced Data', 'Removes everything Niwcast stored in the folder. Each PC keeps its own data.', button('Delete…', async () => {
-        if (await ask('Delete synced data?', 'This deletes Niwcast’s data and PCs from the folder and turns off sync. Data on each PC stays.', 'Delete', true)) act('deleteSyncData', {}, 'The synced data was deleted.');
+        if (await ask('Delete synced data?', 'This deletes Niwcast’s data and PCs from the folder and turns off sync. Data on each PC stays.', 'Delete', { danger: true })) act('deleteSyncData', {}, 'The synced data was deleted.');
       }, { danger: true, disabled: !s.folder, key: 'syncdelete', label: 'Delete synced data' }), { off: !s.folder, why: 'No folder is chosen.' })]),
     ];
   },
@@ -380,7 +362,7 @@ const FULL = {
     const load = (confirmed) => work('backup', async () => {
       const answer = await ctx.call('importBackup', { categories: [...b.on], confirmed });
       if (answer.confirm) {
-        if (await ask('Import items that can run programs?', 'This backup holds custom commands. Import them only if you made this backup yourself or trust who did.', 'Import', true)) await load(true);
+        if (await ask('Import items that can run programs?', 'This backup holds custom commands. Import them only if you made this backup yourself or trust who did.', 'Import', { danger: true })) await load(true);
         return;
       }
       draft.report = { from: 'backup', ...answer };

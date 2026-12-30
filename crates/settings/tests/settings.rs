@@ -49,7 +49,7 @@ impl Bench {
 #[test]
 fn shortcuts_from_setting_to_running() {
     let b = bench();
-    assert_eq!(b.bound(), ["niwcast:panel=Alt+Shift+Space"]);
+    assert_eq!(b.bound(), ["niwcast:panel=Alt+Space"]);
     b.system.press("niwcast:panel");
     assert!(b.ran("toggle"));
 
@@ -63,7 +63,7 @@ fn shortcuts_from_setting_to_running() {
 
     // Used by another command, by the panel, by another program, and nonsense.
     assert!(set("app:notepad", json!("Ctrl+Alt+N")).unwrap_err().contains("Create Note"));
-    assert!(set("app:notepad", json!("Alt+Shift+Space")).unwrap_err().contains("Show Launcher"));
+    assert!(set("app:notepad", json!("Alt+Space")).unwrap_err().contains("Show Launcher"));
     b.system.taken.lock().unwrap().insert("Ctrl+Alt+T".into());
     assert!(set("notes-snippets:create-note", json!("Ctrl+Alt+T")).unwrap_err().contains("another program"));
     assert_eq!(b.settings.shortcut("notes-snippets:create-note").unwrap(), ["Ctrl", "Alt", "N"]);
@@ -92,18 +92,65 @@ fn shortcuts_of_a_missing_feature_wait() {
 }
 
 #[test]
-fn panel_shortcut_held_by_another_program_is_reported() {
+fn panel_shortcut_held_by_another_program_gets_a_stand_in() {
+    let b = bench();
+    b.system.taken.lock().unwrap().insert("Alt+Space".into());
+    // As at the next start, with Raycast running.
+    b.settings.settings_changed(&json!({ "shortcuts": { "niwcast:emoji": "Ctrl+Alt+E" } }));
+    b.system.taken.lock().unwrap().insert("Ctrl+Alt+E".into());
+    b.ok("setShortcut", json!({ "command": "app:notepad", "text": "Ctrl+Alt+N" }));
+    b.settings.started();
+    assert!(b.bound().contains(&"niwcast:panel-stand-in=Alt+Shift+Space".into()), "{:?}", b.bound());
+    b.system.press("niwcast:panel-stand-in");
+    assert!(b.ran("toggle"));
+    assert_eq!(b.settings.shortcut("niwcast:panel").unwrap(), ["Alt", "Shift", "Space"]);
+    let panel = b.ok("state", json!({}))["shortcuts"]["niwcast:panel"].clone();
+    assert_eq!((&panel["text"], &panel["now"]), (&json!("Alt+Space"), &json!(["Alt", "Shift", "Space"])));
+    assert!(panel["problem"].as_str().unwrap().contains("Alt+Shift+Space opens Niwcast until it's free"), "{panel}");
+    let told = || b.host.calls.lock().unwrap().iter().filter(|c| c.contains("for now")).count();
+    assert_eq!(told(), 1);
+    b.settings.started();
+    assert_eq!(told(), 1, "said once");
+    // Recording lets go of every key, which must not look as if Alt+Space were free.
+    b.ok("record", json!({ "on": true }));
+    b.ok("state", json!({}));
+    assert_eq!(b.settings.shortcut("niwcast:panel").unwrap(), ["Alt", "Shift", "Space"]);
+    b.ok("record", json!({ "on": false }));
+    // It comes back once the other program lets go.
+    b.system.taken.lock().unwrap().clear();
+    b.ok("state", json!({}));
+    assert_eq!(b.settings.shortcut("niwcast:panel").unwrap(), ["Alt", "Space"]);
+    assert!(!b.bound().iter().any(|x| x.contains("stand-in")));
+    assert!(b.settings.problems().is_empty());
+}
+
+#[test]
+fn the_panel_takes_its_keys_back_by_itself() {
+    let b = bench();
+    b.system.taken.lock().unwrap().insert("Alt+Space".into());
+    b.settings.settings_changed(&json!({ "shortcuts": { "niwcast:emoji": "Ctrl+Alt+E" } }));
+    assert_eq!(b.settings.shortcut("niwcast:panel").unwrap(), ["Alt", "Shift", "Space"]);
+    b.system.taken.lock().unwrap().clear();
+    for _ in 0..80 {
+        if b.said("Alt+Space opens Niwcast now.") {
+            assert_eq!(b.settings.shortcut("niwcast:panel").unwrap(), ["Alt", "Space"]);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("still the stand-in");
+}
+
+#[test]
+fn a_stand_in_never_takes_a_command_s_keys() {
     let b = bench();
     b.system.taken.lock().unwrap().insert("Alt+Space".into());
     // As if edited by hand in settings.json.
     b.settings.settings_changed(&json!({ "shortcuts": { "niwcast:emoji": "Alt+Space", "niwcast:clipboard": "Alt+Shift+Space" } }));
     let problems = b.settings.problems();
-    assert!(problems.iter().any(|p| p.contains("held by another program")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("can't open Show Launcher")), "{problems:?}");
     assert!(problems.iter().any(|p| p.contains("already used by Show Launcher")), "{problems:?}");
-    // It starts working once the other program lets go.
-    b.system.taken.lock().unwrap().clear();
-    b.ok("state", json!({}));
-    assert_eq!(b.settings.problems().len(), 1);
+    assert!(b.bound().contains(&"niwcast:clipboard=Alt+Shift+Space".into()));
 }
 
 #[test]
@@ -365,6 +412,7 @@ fn raycast_shortcuts_need_a_reading_chosen_by_the_person() {
     assert_eq!(readings[0]["examples"][1], json!(["Clipboard History", "Ctrl+Shift+V"]));
     assert_eq!(b.bound().len(), 1, "asking changes nothing");
 
+    b.ok("setShortcut", json!({ "command": "niwcast:panel", "text": "Alt+Shift+Space" }));
     b.system.taken.lock().unwrap().insert("Alt+Space".into());
     let report = ask(json!("windows"));
     assert_eq!(report["applied"], json!([["Shortcuts", 2]]));
@@ -372,6 +420,7 @@ fn raycast_shortcuts_need_a_reading_chosen_by_the_person() {
     assert!(notes.contains("held by another program") && notes.contains("doesn't have: 1"), "{notes}");
     let bound = b.bound();
     assert!(bound.contains(&"niwcast:panel=Alt+Shift+Space".into()), "the panel keeps a shortcut that works");
+    assert!(notes.contains("Choose another shortcut"), "{notes}");
     assert!(bound.contains(&"niwcast:clipboard=Ctrl+Shift+V".into()) && bound.contains(&"app:notepad=Ctrl+Alt+N".into()));
     // "None of these" leaves everything as it is.
     assert!(ask(json!("none"))["skipped"].to_string().contains("couldn't be read"));

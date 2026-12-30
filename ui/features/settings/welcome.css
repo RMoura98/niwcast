@@ -15,12 +15,10 @@
 .w-foot > span:last-child { justify-content: flex-end; }
 #dots i { width: 6px; height: 4px; border-radius: 2px; background: rgb(var(--ink) / .2); }
 #dots i.on { width: 20px; background: var(--accent); }
-.l-window { display: grid; place-items: center; }
-#link { width: 100%; padding: 22px 24px; display: grid; gap: 14px; }
-#link h1 { font-size: 16px; line-height: 22px; }
-#link p { font-weight: 400; color: var(--dim); margin-top: 4px; overflow-wrap: anywhere; }
-#link .text { max-height: 72px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); color: var(--text); user-select: text; }
-.l-end { display: flex; justify-content: flex-end; gap: 8px; }
-.l-window button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The window around the link question is see-through and a little larger, so the corners and the shadow show. */
+.l-window { background: none; }
+#link { width: 370px; padding: 34px 39px 46px; }
+.l-window .d-box { margin: 0; }
+.l-window #box-text { max-height: 162px; overflow-y: auto; }
 .w-keys { display: flex; gap: 5px; }
 .w-keys kbd { height: 28px; min-width: 28px; line-height: 26px; padding: 0 9px; font-size: 13px; color: var(--text); }

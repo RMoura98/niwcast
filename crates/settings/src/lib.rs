@@ -24,7 +24,7 @@ use std::{
     collections::BTreeMap,
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex, MutexGuard, Weak,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -33,6 +33,11 @@ use system::{Plan, System};
 
 /// The command key of the panel itself. Its shortcut is the app's own `general.hotkey`.
 pub const PANEL: &str = "niwcast:panel";
+/// Opens the panel while another program holds the panel's own keys, as Raycast does with Alt+Space.
+const STAND_IN: &str = "Alt+Shift+Space";
+const STAND_IN_KEY: &str = "niwcast:panel-stand-in";
+/// How soon the panel's own keys work again after the other program lets them go.
+const RETRY_EVERY: Duration = Duration::from_secs(5);
 const SYNC_EVERY: Duration = Duration::from_secs(60);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// If the settings window disappears while recording, shortcuts come back by themselves.
@@ -61,6 +66,10 @@ pub(crate) struct Inner {
     plan: Mutex<Plan>,
     /// Command key to why its shortcut doesn't work.
     failures: Mutex<BTreeMap<String, String>>,
+    /// The panel answers to [`STAND_IN`] for now.
+    standing_in: AtomicBool,
+    /// Every shortcut is let go while one is recorded.
+    paused: AtomicBool,
     recording: AtomicU64,
     page: Mutex<Page>,
     sync: Mutex<SyncState>,
@@ -117,6 +126,8 @@ struct SyncState {
 #[derive(Default)]
 struct Tick {
     asked: bool,
+    /// Wait again, for as long as is right now.
+    changed: bool,
     stopped: bool,
 }
 
@@ -141,6 +152,8 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>, sour
         changing: Mutex::default(),
         plan: Mutex::default(),
         failures: Mutex::default(),
+        standing_in: AtomicBool::new(false),
+        paused: AtomicBool::new(false),
         recording: AtomicU64::new(0),
         page: Mutex::default(),
         sync: Mutex::default(),
@@ -166,21 +179,30 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>, sour
 
 fn sync_loop(weak: Weak<Inner>) {
     let mut checked: Option<std::time::Instant> = None;
+    let mut synced = std::time::Instant::now();
     loop {
         let Some(inner) = weak.upgrade() else { return };
+        let pause = if inner.standing_in.load(Ordering::SeqCst) { RETRY_EVERY } else { SYNC_EVERY };
         let tick = lock(&inner.tick);
         // Wakes every so often to notice that the app has gone.
         let (mut tick, _) = inner
             .wake
-            .wait_timeout_while(tick, SYNC_EVERY, |t| !t.asked && !t.stopped)
+            .wait_timeout_while(tick, pause, |t| !t.asked && !t.stopped && !t.changed)
             .unwrap_or_else(|e| e.into_inner());
         if tick.stopped {
             return;
         }
-        tick.asked = false;
+        let asked = std::mem::take(&mut tick.asked);
+        if std::mem::take(&mut tick.changed) && !asked {
+            continue;
+        }
         drop(tick);
-        if lock(&inner.local).sync.enabled {
-            inner.sync_now();
+        inner.retry_panel();
+        if asked || synced.elapsed() >= SYNC_EVERY {
+            synced = std::time::Instant::now();
+            if lock(&inner.local).sync.enabled {
+                inner.sync_now();
+            }
         }
         if checked.is_none_or(|at| at.elapsed() > CHECK_EVERY) && inner.source.is_some() && lock(&inner.prefs).checks_for_updates {
             checked = Some(std::time::Instant::now());
@@ -193,6 +215,7 @@ impl Settings {
     /// Call once every feature is in place: it turns the shortcuts on and shows the welcome guide the first time.
     pub fn started(&self) {
         self.0.apply();
+        self.0.tell_stand_in();
         if let Err(e) = self.0.system.register_links() {
             self.0.host.log(&format!("links: {e}"));
         }
@@ -218,10 +241,10 @@ impl Settings {
         lock(&self.0.prefs).hidden.contains(command)
     }
 
-    /// Key caps for a command's row, such as `["Ctrl", "Alt", "N"]`.
+    /// Key caps for a command's row, such as `["Ctrl", "Alt", "N"]`. For the panel, the keys that open it right now.
     pub fn shortcut(&self, command: &str) -> Option<Vec<String>> {
         let prefs = lock(&self.0.prefs).clone();
-        let text = if command == PANEL { self.0.panel_shortcut() } else { prefs.shortcuts.get(command).cloned() };
+        let text = if command == PANEL { self.0.working_panel_shortcut() } else { prefs.shortcuts.get(command).cloned() };
         Some(Binding::parse(&text?, prefs.hyper_mods()).ok()?.caps(prefs.hyper().map(|h| h.mods)))
     }
 
@@ -278,7 +301,7 @@ impl Settings {
 
 impl Inner {
     fn shortcut(&self, command: &str) {
-        if command == PANEL {
+        if command == PANEL || command == STAND_IN_KEY {
             return self.shell.toggle_panel();
         }
         if let Err(e) = self.shell.run(command, "") {
@@ -295,6 +318,24 @@ impl Inner {
     }
 
     /// Every shortcut, the panel's included.
+    fn working_panel_shortcut(&self) -> Option<String> {
+        if self.standing_in.load(Ordering::SeqCst) { Some(STAND_IN.into()) } else { self.panel_shortcut() }
+    }
+
+    /// Looks whether the other program has let go of the panel's keys.
+    fn retry_panel(&self) {
+        if !self.standing_in.load(Ordering::SeqCst) || self.paused.load(Ordering::SeqCst) {
+            return;
+        }
+        self.apply();
+        if !self.standing_in.load(Ordering::SeqCst) {
+            if let Some(own) = self.panel_shortcut() {
+                self.host.toast(&format!("{own} opens Niwcast now."));
+            }
+            self.host.emit("changed", json!({}));
+        }
+    }
+
     fn all_shortcuts(&self) -> BTreeMap<String, String> {
         let mut all = lock(&self.prefs).shortcuts.clone();
         all.remove(PANEL);
@@ -316,6 +357,18 @@ impl Inner {
         }
         let area = self.shell.areas().into_iter().find(|a| a.id == area)?;
         area.commands.into_iter().find(|c| c.id == id).map(|c| c.title)
+    }
+
+    /// The name of a command's icon, or an emoji. Empty for what has none of its own.
+    fn symbol(&self, command: &str) -> String {
+        let Some((area, id)) = command.split_once(':') else { return String::new() };
+        let find = |list: Vec<Command>| list.into_iter().find(|c| c.id == id).map(|c| c.symbol);
+        match area {
+            "app" => Some("app".into()),
+            AREA => find(commands()),
+            _ => self.shell.areas().into_iter().find(|a| a.id == area).and_then(|a| find(a.commands)),
+        }
+        .unwrap_or_default()
     }
 
     /// Listens for what should be listened for now. A shortcut whose feature is off is let go,
@@ -349,14 +402,37 @@ impl Inner {
                 },
             }
         }
-        let plan = Plan { bindings, hyper: prefs.hyper() };
+        let stand_in = Binding::parse(STAND_IN, prefs.hyper_mods()).ok().filter(|s| bindings.iter().all(|(_, b)| !b.overlaps(s)));
+        let mut plan = Plan { bindings, hyper: prefs.hyper() };
+        let was = self.standing_in.load(Ordering::SeqCst);
+        if let Some(keys) = stand_in.clone().filter(|_| was) {
+            plan.bindings.push((STAND_IN_KEY.into(), keys));
+        }
         let mut current = lock(&self.plan);
         let retry = lock(&self.failures).iter().any(|(c, _)| plan.bindings.iter().any(|(b, _)| b == c));
         if *current != plan || retry {
-            for command in self.system.apply(plan.clone()) {
+            let mut failed = self.system.apply(plan.clone());
+            let held = |failed: &[String], key: &str| failed.iter().any(|c| c == key);
+            let wanted = held(&failed, PANEL) && stand_in.is_some();
+            if wanted != plan.bindings.iter().any(|(c, _)| c == STAND_IN_KEY) {
+                plan.bindings.retain(|(c, _)| c != STAND_IN_KEY);
+                plan.bindings.extend(stand_in.filter(|_| wanted).map(|keys| (STAND_IN_KEY.to_string(), keys)));
+                failed = self.system.apply(plan.clone());
+            }
+            let works = wanted && !held(&failed, STAND_IN_KEY);
+            self.standing_in.store(works, Ordering::SeqCst);
+            for command in failed {
+                if command == STAND_IN_KEY {
+                    continue;
+                }
                 if let Some((_, binding)) = plan.bindings.iter().find(|(c, _)| *c == command) {
                     let what = self.title(&command).unwrap_or_else(|| "a command".into());
-                    let why = format!("{binding} is held by another program, so it can't open {what}. Choose another shortcut.");
+                    let raycast = command == PANEL && self.system.raycast_is_running();
+                    let why = match (command == PANEL && works, raycast) {
+                        (true, true) => format!("{binding} is held by another program, probably Raycast. {STAND_IN} opens Niwcast until it's free."),
+                        (true, false) => format!("{binding} is held by another program. {STAND_IN} opens Niwcast until it's free."),
+                        _ => format!("{binding} is held by another program, so it can't open {what}. Choose another shortcut."),
+                    };
                     failures.insert(command, why);
                 }
             }
@@ -364,6 +440,23 @@ impl Inner {
             *current = plan;
         }
         *lock(&self.failures) = failures;
+        if self.standing_in.load(Ordering::SeqCst) && !was {
+            // So the panel's keys come back soon after they are free.
+            lock(&self.tick).changed = true;
+            self.wake.notify_all();
+        }
+    }
+
+    /// Says once for each shortcut that other keys open the panel for now.
+    fn tell_stand_in(&self) {
+        let Some(own) = self.panel_shortcut().filter(|_| self.standing_in.load(Ordering::SeqCst)) else { return };
+        if lock(&self.local).told_stand_in == own {
+            return;
+        }
+        self.host.toast(&format!("Another program holds {own}, so {STAND_IN} opens Niwcast for now. You can pick other keys in Settings."));
+        if let Err(e) = self.change_local(|l| l.told_stand_in = own) {
+            self.host.log(&format!("stand-in: {e}"));
+        }
     }
 
     fn change_prefs(&self, change: impl FnOnce(&mut Prefs)) -> Result {
@@ -487,11 +580,12 @@ impl Inner {
                     name: "link".into(),
                     page: "link.html".into(),
                     title: "Open a link in Niwcast".into(),
-                    width: 440.0,
-                    height: 250.0,
+                    // A see-through window around a dialog 290 wide. It stays hidden until the page has fitted its height.
+                    width: 370.0,
+                    height: 0.0,
                     resizable: false,
                     always_on_top: true,
-                    decorations: true,
+                    transparent: true,
                     ..Window::default()
                 };
                 match self.host.open_window(window) {
@@ -514,12 +608,14 @@ impl Inner {
     /// Pauses every shortcut while one is being recorded.
     fn record(self: &Arc<Self>, on: bool) {
         let turn = self.recording.fetch_add(1, Ordering::SeqCst) + 1;
+        self.paused.store(on, Ordering::SeqCst);
         self.system.pause(on);
         if on {
             let weak = Arc::downgrade(self);
             std::thread::spawn(move || {
                 std::thread::sleep(RECORDING_LIMIT);
                 if let Some(inner) = weak.upgrade().filter(|i| i.recording.load(Ordering::SeqCst) == turn) {
+                    inner.paused.store(false, Ordering::SeqCst);
                     inner.system.pause(false);
                 }
             });

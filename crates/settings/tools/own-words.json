@@ -9,16 +9,6 @@
 "Файл .niwcast, экспортированный из Niwcast.",
 "从 Niwcast 导出的 .niwcast 文件。"
 ],
-"A link from another app or a web page wants to run this command.": [
-"Ein Link aus einer anderen App oder einer Webseite möchte diesen Befehl ausführen.",
-"Un enlace de otra app o de una página web quiere ejecutar este comando.",
-"Un lien d’une autre app ou d’une page web veut exécuter cette commande.",
-"別のアプリまたはWebページのリンクがこのコマンドを実行しようとしています。",
-"다른 앱이나 웹페이지의 링크가 이 명령을 실행하려고 합니다.",
-"Um link de outro app ou de uma página web quer executar este comando.",
-"Ссылка из другого приложения или с веб-страницы хочет выполнить эту команду.",
-"来自其他应用或网页的链接想要运行此命令。"
-],
 "AI conversations": [
 "KI-Unterhaltungen",
 "Conversaciones de IA",
@@ -999,16 +989,6 @@
 "Запускайте свои скрипты из лаунчера.",
 "从启动器运行你自己的脚本。"
 ],
-"Run “{0}”?": [
-"„{0}“ ausführen?",
-"¿Ejecutar «{0}»?",
-"Exécuter « {0} » ?",
-"「{0}」を実行しますか？",
-"‘{0}’을(를) 실행할까요?",
-"Executar “{0}”?",
-"Выполнить «{0}»?",
-"运行“{0}”？"
-],
 "Same as Windows": [
 "Wie Windows",
 "Igual que Windows",
@@ -1349,16 +1329,6 @@
 "Отмеченное одним файлом .niwcast.",
 "将勾选的项目存为一个 .niwcast 文件。"
 ],
-"They stay in Windows Credential Manager on this PC.": [
-"Sie bleiben in der Windows-Anmeldeinformationsverwaltung auf diesem PC.",
-"Se quedan en el Administrador de credenciales de este PC.",
-"Ils restent dans le Gestionnaire d’identification de ce PC.",
-"このPCの資格情報マネージャーに残ります。",
-"이 PC의 Windows 자격 증명 관리자에 남습니다.",
-"Ficam no Gerenciador de Credenciais do Windows neste PC.",
-"Остаются в диспетчере учётных данных этого ПК.",
-"保留在这台电脑的 Windows 凭据管理器中。"
-],
 "They stay on this PC.": [
 "Sie bleiben auf diesem PC.",
 "Se quedan en este PC.",
@@ -1678,5 +1648,65 @@
 "Sincronizar agora",
 "Синхронизировать сейчас",
 "立即同步"
+],
+"They stay encrypted on this PC.": [
+"Sie bleiben verschlüsselt auf diesem PC.",
+"Se quedan cifradas en este PC.",
+"Ils restent chiffrés sur ce PC.",
+"暗号化されてこのPCに残ります。",
+"이 PC에 암호화되어 남습니다.",
+"Ficam criptografadas neste PC.",
+"Остаются на этом ПК в зашифрованном виде.",
+"加密保留在这台电脑上。"
+],
+"Note editor": [
+"Notizeditor",
+"Editor de notas",
+"Éditeur de notes",
+"メモエディタ",
+"메모 편집기",
+"Editor de notas",
+"Редактор заметок",
+"笔记编辑器"
+],
+"Typeface": [
+"Schrift",
+"Tipografía",
+"Police",
+"書体",
+"서체",
+"Fonte",
+"Шрифт",
+"字体"
+],
+"Dictionary": [
+"Wörterbuch",
+"Diccionario",
+"Dictionnaire",
+"辞書",
+"사전",
+"Dicionário",
+"Словарь",
+"词典"
+],
+"{0} is held by another program. {1} opens Niwcast until it's free.": [
+"{0} wird von einem anderen Programm verwendet. {1} öffnet Niwcast, bis es frei ist.",
+"Otro programa usa {0}. {1} abre Niwcast hasta que quede libre.",
+"{0} est pris par un autre programme. {1} ouvre Niwcast tant qu’il n’est pas libre.",
+"{0}は別のプログラムが使用中です。空くまでは{1}でNiwcastを開きます。",
+"다른 프로그램이 {0}을(를) 사용 중입니다. 비워질 때까지 {1}(으)로 Niwcast를 엽니다.",
+"{0} está em uso por outro programa. {1} abre o Niwcast até ficar livre.",
+"{0} занято другой программой. Пока оно не освободится, Niwcast открывает {1}.",
+"{0} 已被其他程序占用。在其释放之前，可用 {1} 打开 Niwcast。"
+],
+"{0} is held by another program, probably Raycast. {1} opens Niwcast until it's free.": [
+"{0} wird von einem anderen Programm verwendet, vermutlich Raycast. {1} öffnet Niwcast, bis es frei ist.",
+"Otro programa, probablemente Raycast, usa {0}. {1} abre Niwcast hasta que quede libre.",
+"{0} est pris par un autre programme, sans doute Raycast. {1} ouvre Niwcast tant qu’il n’est pas libre.",
+"{0}は別のプログラム（おそらくRaycast）が使用中です。空くまでは{1}でNiwcastを開きます。",
+"다른 프로그램(아마도 Raycast)이 {0}을(를) 사용 중입니다. 비워질 때까지 {1}(으)로 Niwcast를 엽니다.",
+"{0} está em uso por outro programa, provavelmente o Raycast. {1} abre o Niwcast até ficar livre.",
+"{0} занято другой программой, вероятно Raycast. Пока оно не освободится, Niwcast открывает {1}.",
+"{0} 已被其他程序（可能是 Raycast）占用。在其释放之前，可用 {1} 打开 Niwcast。"
 ]
 }

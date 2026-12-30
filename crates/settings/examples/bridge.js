@@ -12,7 +12,8 @@ const dictation = (method, { id } = {}) => {
   return { models };
 };
 window.__TAURI__ = {
-  core: { invoke: async (_, { area, method, args }) => {
+  core: { invoke: async (_, { area, method, args } = {}) => {
+    if (!area) return { appearance: 'dark' };
     if (area === 'dictation') return dictation(method, args);
     const r = await fetch('/call', { method: 'POST', body: JSON.stringify({ method, args }) });
     const v = await r.json();
@@ -20,6 +21,6 @@ window.__TAURI__ = {
     return v.ok;
   } },
   event: { listen: async (_, fn) => { window.fire = (event, payload) => fn({ payload: { area: 'settings', event, payload } }); return () => {}; } },
-  window: { getCurrentWindow: () => ({ close: () => { window.closed_ = true; } }) },
+  window: { getCurrentWindow: () => ({ label: 'f-settings-preview', close: () => { window.closed_ = true; } }) },
 };
 }

@@ -100,6 +100,8 @@ impl Prefs {
 #[serde(rename_all = "camelCase", default)]
 pub struct Local {
     pub onboarded: bool,
+    /// The panel shortcut the person was told is held by another program.
+    pub told_stand_in: String,
     /// Links the person chose Always Allow for.
     pub allowed_links: BTreeSet<String>,
     pub sync: SyncChoice,

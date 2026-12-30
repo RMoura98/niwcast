@@ -12,7 +12,7 @@ use crate::{
 };
 use niwcast_feature::{json, Control, Result, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, path::Path, sync::Arc};
+use std::{collections::BTreeSet, path::Path, sync::{atomic::Ordering, Arc}};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BACKUP: (&str, &str) = ("Niwcast backup", "niwcast");
@@ -150,7 +150,7 @@ impl Inner {
             "link" => {
                 let link = lock(&self.page).link.clone();
                 return Ok(link.map_or(Value::Null, |l| {
-                    json!({ "id": l.id, "title": self.title(&l.key), "text": links::summary(&l.text) })
+                    json!({ "id": l.id, "title": self.title(&l.key), "symbol": self.symbol(&l.key), "text": links::summary(&l.text) })
                 }));
             }
             "answerLink" => {
@@ -206,7 +206,7 @@ impl Inner {
     /// Everything the settings pages show.
     fn state(&self) -> Value {
         // Another program may have let go of the keys since.
-        if !lock(&self.failures).is_empty() {
+        if !lock(&self.failures).is_empty() && !self.paused.load(Ordering::SeqCst) {
             self.apply();
         }
         let prefs = lock(&self.prefs).clone();
@@ -218,7 +218,11 @@ impl Inner {
             .into_iter()
             .map(|(command, text)| {
                 let caps = Binding::parse(&text, prefs.hyper_mods()).map_or(vec![text.clone()], |b| b.caps(hyper));
-                let shown = json!({ "text": text, "caps": caps, "problem": failures.get(&command) });
+                let mut shown = json!({ "text": text, "caps": caps, "problem": failures.get(&command) });
+                if command == crate::PANEL && self.standing_in.load(Ordering::SeqCst) {
+                    // What opens the panel right now.
+                    shown["now"] = json!(Binding::parse(crate::STAND_IN, prefs.hyper_mods()).map_or(vec![], |b| b.caps(hyper)));
+                }
                 (command, shown)
             })
             .collect();
@@ -275,6 +279,9 @@ impl Inner {
         if self.title(command).is_none() {
             return Err("That command isn't available.".into());
         }
+        // The page may still be recording, and keys that are let go can't be tried.
+        self.paused.store(false, Ordering::SeqCst);
+        self.system.pause(false);
         let before = self.all_shortcuts().remove(command);
         self.store_shortcut(command, wanted)?;
         // On its own line, so the lock is let go before the shortcut is put back.
@@ -282,6 +289,12 @@ impl Inner {
         if let Some(problem) = problem {
             // Put back what worked, so a refused shortcut never costs the old one.
             self.store_shortcut(command, before.as_deref())?;
+            if command == crate::PANEL && before.as_deref() != wanted && problem.contains(crate::STAND_IN) {
+                // The old keys are back, so nothing stands in for these.
+                let mods = lock(&self.prefs).hyper_mods();
+                let keys = wanted.and_then(|t| Binding::parse(t, mods).ok()).map_or(String::new(), |b| b.to_string());
+                return Err(format!("{keys} is held by another program, so it can't open Show Launcher. Choose another shortcut."));
+            }
             return Err(problem);
         }
         let mods = lock(&self.prefs).hyper_mods();

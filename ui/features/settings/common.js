@@ -67,7 +67,7 @@ const stopRecording = { now: null };
 function recorder({ command, shortcut, label, key, disabled, clearable = true, done }) {
   const box = el('button', { type: 'button', class: 's-keys', 'data-key': key, disabled, 'aria-label': `Shortcut for ${label}: ${shortcut ? shortcut.caps.join(' ') : 'none'}` });
   const idle = () => box.replaceChildren(...(shortcut ? caps(shortcut.caps) : [el('span', { class: 's-hint' }, 'Record Shortcut')]));
-  if (shortcut?.problem) box.classList.add('bad');
+  if (shortcut?.problem) box.classList.add(shortcut.now ? 'warn' : 'bad');
   idle();
   const wrap = el('span', { class: 's-recorder' }, box);
   if (shortcut && clearable && !disabled) {
@@ -143,18 +143,40 @@ function recorder({ command, shortcut, label, key, disabled, clearable = true, d
 }
 
 /**
+ * What Tinycast's dialogs show (Windows/Dialog/DialogView.swift): an icon, what is asked, then the buttons.
+ * Two buttons share a row. Three are stacked.
+ */
+function dialogParts({ icon, title, text, extra, buttons }) {
+  return [icon ? el('div', { class: 'd-icon' }, icon) : null, el('h1', { id: 'box-title' }, title), text ? el('p', { id: 'box-text' }, text) : null, extra,
+    el('div', { class: `d-buttons${buttons.length > 2 ? ' stack' : ''}` }, buttons)].filter(Boolean);
+}
+/** Asks over the page. True for yes. Before something is lost, Cancel is the button Enter presses. */
+function ask(title, text, yes, { icon, danger = false } = {}) {
+  const box = el('dialog', { id: 'ask', class: 'd-box', 'aria-labelledby': 'box-title', 'aria-describedby': 'box-text' });
+  const no = button('Cancel', () => box.close('no'));
+  const ok = button(yes, () => box.close('yes'), { main: !danger, danger });
+  box.append(...dialogParts({ icon: icon && drawing(icon), title, text, buttons: [no, ok] }));
+  document.body.append(box);
+  return new Promise((resolve) => {
+    box.addEventListener('close', () => { box.remove(); resolve(box.returnValue === 'yes'); });
+    box.showModal();
+    (danger ? no : ok).focus();
+  });
+}
+
+/**
  * How a Raycast export numbers its keys isn't documented, so the person picks the reading that shows their shortcuts right.
  * Resolves to its id, `none`, or null when they back out.
  */
 function chooseReading(readings) {
-  const box = el('dialog', { class: 's-readings', 'aria-label': 'Which of these are your Raycast shortcuts?' });
+  const box = el('dialog', { class: 'd-box s-readings', 'aria-labelledby': 'box-title', 'aria-describedby': 'box-text' });
   const choice = (id, content, first) => el('label', { class: 's-row' }, el('input', { type: 'radio', name: 'reading', value: id, checked: first }), content);
-  box.append(
-    el('h3', {}, 'Which of these are your Raycast shortcuts?'),
-    el('p', {}, "Raycast doesn't say how it writes them, so Niwcast shows each way they can be read."),
-    el('div', { class: 's-card' }, readings.map((r, i) => choice(r.id, el('span', { class: 's-text' }, r.examples.map(([name, keys]) => el('span', {}, el('b', {}, name), raw(` · ${keys.split('+').join(' + ')}`)))), i === 0)), choice('none', el('span', { class: 's-text' }, 'None of these'), false)),
-    el('div', { class: 's-buttons' }, button('Cancel', () => box.close('')), button('Import', () => box.close(box.querySelector('input:checked').value), { main: true })),
-  );
+  box.append(...dialogParts({
+    title: 'Which of these are your Raycast shortcuts?',
+    text: "Raycast doesn't say how it writes them, so Niwcast shows each way they can be read.",
+    extra: el('div', { class: 's-card' }, readings.map((r, i) => choice(r.id, el('span', { class: 's-text' }, r.examples.map(([name, keys]) => el('span', {}, el('b', {}, name), raw(` · ${keys.split('+').join(' + ')}`)))), i === 0)), choice('none', el('span', { class: 's-text' }, 'None of these'), false)),
+    buttons: [button('Cancel', () => box.close('')), button('Import', () => box.close(box.querySelector('input:checked').value), { main: true })],
+  }));
   document.body.append(box);
   return new Promise((resolve) => {
     box.addEventListener('close', () => { box.remove(); resolve(box.returnValue || null); });

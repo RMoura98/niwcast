@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-under-bar>
 <head>
 <meta charset="utf-8">
 <title>Niwcast Settings</title>
+<link rel="stylesheet" href="../../fonts/inter.css">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="settings.css">
 <script src="../../icons.js"></script>
@@ -13,15 +14,14 @@
 <script src="settings.js" defer></script>
 </head>
 <body class="s-window">
-<nav id="side" aria-label="Settings">
+<nav id="side" aria-label="Settings" data-tauri-drag-region>
   <label class="s-search"><span id="glass"></span><input id="find" type="search" placeholder="Search" aria-label="Search settings" spellcheck="false" autocomplete="off"></label>
   <div id="tabs"></div>
 </nav>
-<main id="main" tabindex="-1">
-  <h1 id="title"></h1>
-  <div id="page"></div>
-</main>
+<div id="right">
+<header id="top" data-tauri-drag-region><h1 id="title" data-tauri-drag-region></h1></header>
+<main id="main" tabindex="-1" aria-labelledby="title"><div id="page"></div></main>
+</div>
 <div id="say" role="status"></div>
-<dialog id="ask"><h3></h3><p></p><div><button class="s-button" value="no">Cancel</button><button class="s-button" value="yes"></button></div></dialog>
 </body>
 </html>

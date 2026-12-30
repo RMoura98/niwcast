@@ -24,7 +24,7 @@ const DRAW = {
   shortcut: () => [
     head('Set Up Your Launcher', 'Choose the keys that open Niwcast from anywhere.'),
     el('div', { class: 's-card w-box' },
-      line('Show Launcher', state.shortcuts[PANEL]?.problem || '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: async (text, bad) => { note = [text, bad]; await load(); } })),
+      line('Show Launcher', state.shortcuts[PANEL]?.problem ? el('span', { class: state.shortcuts[PANEL].now ? 's-warn' : 's-bad' }, state.shortcuts[PANEL].problem) : '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: async (text, bad) => { note = [text, bad]; await load(); } })),
       line('Launch at login', '', toggle(state.launchAtLogin, async (on) => {
         note = ['', false];
         try { await ctx.call('setLaunchAtLogin', { on }); } catch (e) { note = [message(e), true]; }
@@ -46,7 +46,7 @@ const DRAW = {
   ready: () => [
     el('img', { src: '../../logo.svg', alt: '' }),
     head('Try Your Shortcut', 'Press it now, or any time, in any app.'),
-    el('div', { class: 'w-keys' }, caps(state.shortcuts[PANEL]?.caps || [])),
+    el('div', { class: 'w-keys' }, caps(state.shortcuts[PANEL]?.now || state.shortcuts[PANEL]?.caps || [])),
   ],
 };
 async function choose() {
