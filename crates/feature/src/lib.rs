@@ -150,6 +150,9 @@ pub struct Command {
     pub actions: Vec<Action>,
     /// A suggestion shown in settings. It is never set without asking.
     pub suggested_hotkey: Option<String>,
+    /// Stays out of the main search, for a feature's own "Show in launcher". Its hotkey and links still work,
+    /// and Settings still lists it. A command left out of `commands()` loses those too.
+    pub unlisted: bool,
 }
 
 impl Command {

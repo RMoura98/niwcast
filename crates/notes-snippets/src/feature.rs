@@ -580,16 +580,18 @@ impl Feature for NotesSnippets {
             ]);
         }
         // There even while snippets are off: the view says what turning them on means, and offers to.
+        let unlisted = !settings.snippets_show_in_launcher;
         commands.extend([
-            Command::new("snippets.search", "Search Snippets", "code").keywords(["template", "text expansion"]),
-            Command::new("snippets.create", "Create Snippet", "plus").keywords(["new snippet"]),
+            Command { unlisted, ..Command::new("snippets.search", "Search Snippets", "code").keywords(["template", "text expansion"]) },
+            Command { unlisted, ..Command::new("snippets.create", "Create Snippet", "plus").keywords(["new snippet"]) },
             Command::new("define", "Define Word", "text").keywords(["dictionary", "thesaurus", "synonym", "meaning"]),
         ]);
-        if settings.snippets_enabled && settings.snippets_show_in_launcher {
+        if settings.snippets_enabled {
             let library = lock(&self.0.library);
             commands.extend(library.snippets.iter().filter(|s| s.snippet.enabled).map(|s| Command {
                 subtitle: s.snippet.keyword.clone().unwrap_or_default(),
                 kind: "Snippet".into(),
+                unlisted,
                 actions: vec![
                     Action::new("open", "Paste Snippet", ""),
                     Action::new("copy", "Copy to Clipboard", ""),
@@ -1006,6 +1008,11 @@ mod tests {
         let command = f.commands().into_iter().find(|c| c.title == "Greeting").unwrap();
         assert!(command.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'));
         assert!(f.run(&command.id, "open", "").unwrap_err().contains("text field"));
+        // Out of the main search, but still there for its shortcut.
+        f.settings_changed(&json!({ "snippetsEnabled": true, "snippetsShowInLauncher": false }));
+        assert!(f.commands().iter().filter(|c| c.unlisted).map(|c| &c.title).eq(["Search Snippets", "Create Snippet", "Greeting"]));
+        f.settings_changed(&json!({ "snippetsEnabled": true }));
+        assert!(f.commands().iter().all(|c| !c.unlisted));
 
         assert_eq!(f.run(&command.id, "edit", "").unwrap(), Outcome::View("snippet-editor".into()));
         let draft = f.call("snippets.draft", json!({})).unwrap();

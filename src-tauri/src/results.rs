@@ -1021,7 +1021,7 @@ fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Comm
         ..Item::default()
     };
     let own = available(settings).map(|c| item(c.id, c.title, c.keywords.iter().map(|k| k.to_string()).collect()));
-    let added = features.iter().map(|(id, c)| item(id, &c.title, c.keywords.clone()));
+    let added = features.iter().filter(|(_, c)| !c.unlisted).map(|(id, c)| item(id, &c.title, c.keywords.clone()));
     own.chain(added).collect()
 }
 
