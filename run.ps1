@@ -1,0 +1,39 @@
+# Builds Niwcast, starts it, and saves everything to logs\. Run it from any folder:
+#   powershell -ExecutionPolicy Bypass -File run.ps1
+param([switch]$NoStart, [switch]$Test)
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$logs = Join-Path $root 'logs'
+New-Item -ItemType Directory -Force $logs | Out-Null
+$log = Join-Path $logs 'build.log'
+$exe = Join-Path $root 'target\release\niwcast.exe'
+
+function Say($text) { Write-Host $text; Add-Content -Path $log -Value $text -Encoding utf8 }
+Set-Content -Path $log -Value "Niwcast build $(Get-Date -Format s)" -Encoding utf8
+
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    Say 'Rust is missing. Install it from https://rustup.rs and run this again.'
+    exit 1
+}
+
+# Only the copy built in this folder is stopped, because Windows locks a running .exe.
+Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+
+function Cargo-Logged([string]$arguments) {
+    # cmd merges the output, so Windows PowerShell does not treat progress lines as errors.
+    & cmd.exe /d /c "cargo $arguments 2>&1" | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -ne 0) { Say "FAILED: cargo $arguments"; exit $LASTEXITCODE }
+}
+
+Push-Location $root
+try {
+    if ($Test) { Cargo-Logged 'test --workspace --locked' }
+    Cargo-Logged 'build --release --locked -p niwcast'
+} finally { Pop-Location }
+
+Say "Built $exe"
+if (-not $NoStart) {
+    Start-Process $exe
+    Say 'Niwcast is running. Press Alt+Shift+Space to open it.'
+    Say "App log: $env:LOCALAPPDATA\app.niwcast.launcher\logs\niwcast.log"
+}

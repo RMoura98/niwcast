@@ -1,0 +1,40 @@
+# Niwcast
+
+Niwcast is a keyboard launcher for Windows, built with Tauri and Rust.
+
+## Run it
+
+You need [Rust](https://rustup.rs) (MSVC toolchain), the Visual Studio C++ Build Tools and WebView2, which comes with Windows 11.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run.ps1
+```
+
+This builds Niwcast, starts it, and saves the output in `logs\build.log`. Press **Alt+Shift+Space** to open the panel.
+
+| Key | Does |
+|---|---|
+| Type | Search |
+| ↑ ↓ | Move |
+| Enter | Run the main action |
+| Ctrl+K | Show all actions |
+| Ctrl+, | Open settings |
+| Esc | Clear the text, go back, then close |
+
+## Settings
+
+`%APPDATA%\app.niwcast.launcher\settings.json`. Restart Niwcast after a change. Set `hotkey` to `Alt+Space` once no
+other app uses it.
+
+The app log is `%LOCALAPPDATA%\app.niwcast.launcher\logs\niwcast.log`. It never records what you type or copy.
+
+## Layout
+
+- `src-tauri`: the app (window, hotkey, tray, joining the parts)
+- `ui`: the panel, plain HTML, CSS and JavaScript
+- `crates/core`: search, calculator, emoji and quicklinks
+- `crates/windows`: installed apps and clipboard history
+
+## Licence
+
+AGPL-3.0. Parts are ported from Tinycast. See [NOTICE.md](NOTICE.md).

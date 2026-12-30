@@ -1,0 +1,12 @@
+# Notices
+
+Niwcast is free software under the GNU Affero General Public License, version 3 (see [LICENSE](LICENSE)).
+
+## Tinycast
+
+Parts of Niwcast are ported to Rust and JavaScript from [Tinycast](https://github.com/abue-ammar/tinycast)
+(reference commit `a54689df840d9ed9580267770a9e82f951320203`), Copyright (C) 2026 Abue Ammar, licensed under the
+GNU Affero General Public License v3 or later. Each ported file names its source at the top.
+Niwcast is a separate, modified work. It is not made or endorsed by the Tinycast authors.
+
+Other data notices sit beside the data, such as `crates/core/data/NOTICE.txt`.
