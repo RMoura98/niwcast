@@ -27,6 +27,7 @@ const AREAS: &[(&str, Create)] = &[
     ("files-system", niwcast_files_system::create),
     ("notes-snippets", niwcast_notes_snippets::create),
     ("quicklinks", niwcast_quicklinks::create),
+    ("calendar-widgets", niwcast_calendar_widgets::create),
 ];
 
 struct Loaded {
@@ -219,7 +220,7 @@ impl Features {
 
 /// `notes-snippets` as `Notes and Snippets`.
 fn title(id: &str) -> String {
-    let word = |w: &str| w[..1].to_uppercase() + &w[1..];
+    let word = |w: &str| if w == "ai" { "AI".into() } else { w[..1].to_uppercase() + &w[1..] };
     id.split('-').map(word).collect::<Vec<_>>().join(" and ")
 }
 
