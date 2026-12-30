@@ -149,3 +149,18 @@ body.slim header { border-color: transparent; }
 body.slim #slots { display: flex; }
 #slots button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); }
 #slots button:hover, #slots button:focus { background: var(--select); color: var(--text); }
+
+/* The title bar of a window. bridge.js draws it, and features.rs knows its height and the width of a button.
+   A page with `data-under-bar` on its html element fills the whole window and keeps clear of the buttons itself. */
+:root { --window-bar: 0px; }
+.barred { --window-bar: 36px; }
+.barred:not([data-under-bar]) body { padding-top: var(--window-bar); }
+[data-under-bar] #window-bar { left: auto; }
+[data-under-bar] #window-bar span { display: none; }
+#window-bar { position: fixed; inset: 0 0 auto; height: 36px; z-index: 1000; display: flex; align-items: stretch; user-select: none; cursor: default; }
+#window-bar span { flex: 1; min-width: 0; padding: 0 14px; font-size: 12px; line-height: 36px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#window-bar button { width: 44px; display: grid; place-items: center; color: var(--dim); }
+#window-bar svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; }
+#window-bar button:hover, #window-bar button.hover { background: var(--select); color: var(--text); }
+#window-bar .close:hover { background: #c42b1c; color: #fff; }
+#window-bar.away span, #window-bar.away button:not(:hover, .hover) { color: var(--faint); }

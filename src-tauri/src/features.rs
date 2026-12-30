@@ -334,8 +334,13 @@ impl Host for AppHost {
     fn open_window(&self, window: Window) -> Result {
         let label = self.label(&window.name)?;
         if let Some(open) = self.app.get_webview_window(&label) {
+            // One that is still being fitted shows itself.
+            if window.height <= 0.0 && !open.is_visible().unwrap_or(true) {
+                return Ok(());
+            }
             return open.show().and_then(|_| open.set_focus()).map_err(|e| e.to_string());
         }
+        let fits = window.height <= 0.0;
         let page = Path::new(&window.page);
         if !page.components().all(|c| matches!(c, Component::Normal(_))) {
             return Err("That page is outside the feature's folder.".into());
@@ -343,22 +348,55 @@ impl Host for AppHost {
         let url = WebviewUrl::App(format!("features/{}/{}", self.area, window.page).into());
         let mut builder = WebviewWindowBuilder::new(&self.app, label, url)
             .title(&window.title)
-            .inner_size(window.width, window.height)
+            .inner_size(window.width, if fits { 200.0 } else { window.height })
             .resizable(window.resizable)
             .always_on_top(window.always_on_top)
             .focused(window.focus)
             .focusable(window.focus)
             .transparent(window.transparent)
             .shadow(!window.transparent)
-            .decorations(window.decorations)
+            .decorations(false)
             .skip_taskbar(!window.decorations)
             .visible(false);
+        if !window.transparent {
+            // Before the page has drawn, the window would flash white.
+            let state = self.app.state::<App>();
+            let light = match state.settings().appearance.as_str() {
+                "system" => self.app.get_webview_window("panel").and_then(|w| w.theme().ok()) == Some(tauri::Theme::Light),
+                chosen => chosen == "light",
+            };
+            let shade = if light { 0xf7 } else { 0x1f };
+            builder = builder.background_color(tauri::window::Color(shade, shade, shade, 255));
+        }
+        if window.decorations {
+            let bar = json!({ "title": window.title, "resizable": window.resizable });
+            builder = builder.initialization_script(format!("window.niwcastBar = {bar};"));
+        }
         if window.position.is_none() {
             builder = builder.center();
         }
         let built = builder.build().map_err(|e| e.to_string())?;
         if let Some((x, y)) = window.position {
             let _ = built.set_position(PhysicalPosition::new(x, y));
+        }
+        #[cfg(windows)]
+        if !window.transparent {
+            if let Ok(handle) = built.hwnd() {
+                windows::round_corners(handle.0 as isize);
+            }
+        }
+        if window.decorations && window.resizable {
+            follow_bar(&built);
+        }
+        if fits {
+            // A page that never calls `fit()` must not leave an invisible window behind.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if !built.is_visible().unwrap_or(true) {
+                    let _ = built.show();
+                }
+            });
+            return Ok(());
         }
         built.show().map_err(|e| e.to_string())
     }
@@ -493,4 +531,69 @@ fn toast_window(app: &AppHandle) -> Option<WebviewWindow> {
     let _ = window.set_size(LogicalSize::new(460.0, 56.0));
     let _ = loaded.recv_timeout(Duration::from_secs(5));
     Some(window)
+}
+
+/// Keeps the title bar's maximise button right: its picture, and on Windows the part that offers Snap Layouts.
+fn follow_bar(window: &tauri::WebviewWindow) {
+    let tell = {
+        let window = window.clone();
+        move |hover: bool| {
+            let maximized = window.is_maximized().unwrap_or(false);
+            let _ = window.emit_to(window.label(), "window-bar", json!({ "hover": hover, "maximized": maximized }));
+        }
+    };
+    #[cfg(windows)]
+    let place = {
+        // Style.css: the bar is 36 high, and Close, 44 wide, is to the right of this button.
+        let window = window.clone();
+        move || {
+            if let (Ok(handle), Ok(scale)) = (window.hwnd(), window.scale_factor()) {
+                let pixels = |points: f64| (points * scale).round() as i32;
+                windows::place_snap_button(handle.0 as isize, pixels(88.0), pixels(44.0), pixels(36.0));
+            }
+        }
+    };
+    #[cfg(windows)]
+    {
+        let (made, place, tell) = (window.clone(), place.clone(), tell.clone());
+        // A window belongs to the thread that makes it.
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(handle) = made.hwnd() {
+                windows::add_snap_button(handle.0 as isize, Box::new(tell));
+                place();
+            }
+        });
+    }
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
+            #[cfg(windows)]
+            place();
+            tell(false);
+        }
+    });
+}
+
+/// Gives a feature's window the height of its page. The first time, it also places the window and shows it.
+#[tauri::command(async)]
+pub fn fit_window(window: tauri::WebviewWindow, height: f64) -> Result {
+    if !window.label().starts_with("f-") {
+        return Err("Only a feature's own window can be fitted.".into());
+    }
+    let first = !window.is_visible().unwrap_or(true);
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let width = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale).width;
+    let height = height.clamp(40.0, 2000.0).ceil();
+    window.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
+    if !first {
+        return Ok(());
+    }
+    // As Tinycast's dialogs: on the screen with the pointer, a little above the middle.
+    let screen = window.cursor_position().ok().and_then(|p| window.monitor_from_point(p.x, p.y).ok().flatten());
+    if let Some(screen) = screen {
+        let (area, scale) = (screen.work_area(), screen.scale_factor());
+        let x = f64::from(area.position.x) + (f64::from(area.size.width) - width * scale) / 2.0;
+        let y = f64::from(area.position.y) + (f64::from(area.size.height) - height * scale) / 2.0 - f64::from(area.size.height) * 0.08;
+        let _ = window.set_position(PhysicalPosition::new(x as i32, y.max(f64::from(area.position.y)) as i32));
+    }
+    window.show().and_then(|_| window.set_focus()).map_err(|e| e.to_string())
 }

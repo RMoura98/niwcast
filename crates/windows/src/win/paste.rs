@@ -9,7 +9,21 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
+use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
+
+pub fn round_corners(window: isize) {
+    let round = DWMWCP_ROUND;
+    // SAFETY: Windows reads four bytes from `round`, and checks the window itself.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            HWND(window as _),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const round).cast(),
+            size_of_val(&round) as u32,
+        )
+    };
+}
 
 pub fn focused_window() -> isize {
     // SAFETY: no pointers involved.
