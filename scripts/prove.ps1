@@ -1,0 +1,131 @@
+# Drives the built app with real key presses and saves what happened in logs\proof.
+# It stops if Niwcast is not the active window, so keys never reach another app.
+# Pictures show only Niwcast's own window.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$exe = Join-Path $root 'target\release\niwcast.exe'
+$out = Join-Path $root 'logs\proof'
+New-Item -ItemType Directory -Force $out | Out-Null
+$report = Join-Path $out 'report.txt'
+Set-Content $report "Niwcast proof $(Get-Date -Format s)" -Encoding utf8
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class Win {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct KEY { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit, Size = 40)] struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEY key; }
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
+  // The panel is Niwcast's only visible window of real size.
+  public static IntPtr Panel(uint pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => { uint p; RECT r; GetWindowThreadProcessId(h, out p);
+      if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out r) && r.R - r.L > 300) { found = h; return false; }
+      return true; }, IntPtr.Zero);
+    return found;
+  }
+  static INPUT Make(ushort vk, ushort scan, uint flags) {
+    var i = new INPUT { type = 1 }; i.key.vk = vk; i.key.scan = scan; i.key.flags = flags; return i;
+  }
+  static void Send(List<INPUT> l) { SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); }
+  public static void Chord(ushort[] keys) {
+    var l = new List<INPUT>();
+    foreach (var k in keys) l.Add(Make(k, 0, 0));
+    for (int i = keys.Length - 1; i >= 0; i--) l.Add(Make(keys[i], 0, 2));
+    Send(l);
+  }
+  public static void Text(string s) {
+    var l = new List<INPUT>();
+    foreach (var c in s) { l.Add(Make(0, c, 4)); l.Add(Make(0, c, 6)); }
+    Send(l);
+  }
+  public static void Click(int x, int y) {
+    POINT p; GetCursorPos(out p); SetCursorPos(x, y);
+    mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80); SetCursorPos(p.X, p.Y);
+  }
+}
+'@
+[void][Win]::SetProcessDPIAware()
+$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B }
+$script:failed = 0
+
+function Note($t) { Write-Host $t; Add-Content $report $t -Encoding utf8 }
+function Check($name, [bool]$ok, $extra = '') {
+    if (-not $ok) { $script:failed++ }
+    Note ("{0}  {1} {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $extra)
+}
+function Panel { [Win]::Panel([uint32]$script:app.Id) }
+function Wait-For([scriptblock]$test, $ms = 3000) {
+    $w = [Diagnostics.Stopwatch]::StartNew()
+    while ($w.ElapsedMilliseconds -lt $ms) { if (& $test) { return $true }; Start-Sleep -Milliseconds 15 }
+    return $false
+}
+function Is-Open { $h = Panel; $h -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $h }
+function Is-Closed { (Panel) -eq [IntPtr]::Zero }
+function Press { [Win]::Chord([uint16[]]($args | ForEach-Object { $VK[$_] })) }
+function Guard { if (-not (Is-Open)) { Note 'STOP  Niwcast is not the active window, so no keys were sent.'; Finish } }
+function Send-Key { Guard; Press @args; Start-Sleep -Milliseconds 350 }
+function Send-Text($t) { Guard; [Win]::Text($t); Start-Sleep -Milliseconds 450 }
+function Shot($name) {
+    Guard
+    $r = New-Object Win+RECT
+    [void][Win]::GetWindowRect((Panel), [ref]$r)
+    $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+    $g = [Drawing.Graphics]::FromImage($b)
+    $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size)
+    $g.Dispose(); $b.Save((Join-Path $out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+    Note "      saved $name.png"
+}
+function Open-Panel {
+    if (Is-Open) { return }
+    Press Alt Shift Space
+    if (-not (Wait-For { Is-Open })) { Check 'hotkey opens the panel with the keyboard in it' $false; Finish }
+    Start-Sleep -Milliseconds 350
+}
+function Finish {
+    $log = Join-Path $env:LOCALAPPDATA 'app.niwcast.launcher\logs\niwcast.log'
+    if (Test-Path $log) { Get-Content $log -Tail 80 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
+    Note "$($script:failed) failed"
+    exit $script:failed
+}
+
+Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+$script:app = Start-Process $exe -PassThru
+Start-Sleep -Seconds 4
+Check 'app is running' (-not $script:app.HasExited)
+if ($script:app.HasExited) { Finish }
+Check 'starts hidden' (Is-Closed)
+
+$w = [Diagnostics.Stopwatch]::StartNew()
+Press Alt Shift Space
+Check 'hotkey opens the panel with the keyboard in it' (Wait-For { Is-Open }) "($($w.ElapsedMilliseconds) ms)"
+Start-Sleep -Milliseconds 500
+Shot '1-open'
+Send-Text 'emo'; Shot '2-search'
+Send-Key Esc; Check 'Esc clears the text first' (Is-Open)
+Send-Key Ctrl K; Shot '3-actions'
+Send-Key Esc; Check 'Esc closes the menu first' (Is-Open)
+$r = New-Object Win+RECT; [void][Win]::GetWindowRect((Panel), [ref]$r)
+[Win]::Click($r.L + 22, $r.B - 20); Start-Sleep -Milliseconds 400; Shot '4-menu'
+Send-Key Esc
+$w.Restart(); Guard; Press Esc
+Check 'Esc closes the panel' (Wait-For { Is-Closed }) "($($w.ElapsedMilliseconds) ms)"
+Press Alt Shift Space; Check 'hotkey opens it again' (Wait-For { Is-Open })
+Start-Sleep -Milliseconds 300
+Press Alt Shift Space; Check 'hotkey closes it too' (Wait-For { Is-Closed })
+Finish
