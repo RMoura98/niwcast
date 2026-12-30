@@ -3,8 +3,13 @@
 use crate::{
     calendar::{self, ics::Calendar, model, model::Meeting, model::Time, Feed, Fetched, Source},
     settings::Config,
-    sys::{self, icon, MenuItem, Picture, Tray, TrayHandler},
-    widgets::{flight::Tracker, metrics::Counters, weather::Forecast},
+    sys::{self, icon, MenuItem, Picture, Sign, Tray, TrayHandler},
+    widgets::{
+        flight::{self, Tracker},
+        layout::Card,
+        metrics::Counters,
+        weather::Forecast,
+    },
 };
 use chrono::{TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -60,6 +65,8 @@ pub struct Inner {
     pub weather_turn: Mutex<Option<(Time, String)>>,
     pub flights: Tracker,
     pub counters: Mutex<Option<(Counters, Instant)>>,
+    /// The cards before and after the last change, to take it back.
+    pub changed: Mutex<Option<(Vec<Card>, Vec<Card>)>>,
     tray: Mutex<Option<Tray>>,
     me: std::sync::Weak<Self>,
     wake: Mutex<Wake>,
@@ -89,6 +96,7 @@ impl Inner {
             weather_turn: Mutex::default(),
             flights: Tracker::default(),
             counters: Mutex::default(),
+            changed: Mutex::default(),
             tray: Mutex::default(),
             me: me.clone(),
             wake: Mutex::new(Wake { refresh: true, ..Wake::default() }),
@@ -309,7 +317,8 @@ impl Inner {
             page: "camera.html".into(),
             title: "Camera".into(),
             width: 640.0,
-            height: if camera { 420.0 } else { 150.0 },
+            // The page shows it, at its own height, once the camera is ready.
+            height: if camera { 0.0 } else { 150.0 },
             resizable: false,
             always_on_top: true,
             ..Window::default()
@@ -322,6 +331,11 @@ impl Inner {
         self.host.copy_text(&link.text)?;
         self.host.toast("Meeting link copied");
         Ok(Outcome::Close)
+    }
+
+    /// Opens a page of the settings window.
+    pub fn open_settings(&self, tab: &str) -> Result {
+        self.host.ask("settings", "showSettings", json!({ "tab": tab })).map(drop)
     }
 
     pub fn day_page(&self, meeting: &Meeting) -> Option<String> {
@@ -354,8 +368,29 @@ impl Inner {
     // Settings and calendars.
 
     pub fn settings_changed(&self, settings: &Value) {
-        let new = Config::read(settings);
+        let mut new = Config::read(settings);
+        let (typed, before) = (new.flight_number.trim().to_string(), self.config().flight_number);
+        // The settings page takes any text, so a wrong number is refused here and the old one stays.
+        new.flight_number = match flight::number(&typed) {
+            Some(number) => number,
+            None if typed.is_empty() => typed,
+            None => {
+                if typed != before {
+                    self.host.toast("Enter a flight number, such as BA282.");
+                }
+                flight::number(&before).unwrap_or_default()
+            }
+        };
+        let fixed = settings["flightNumber"].as_str().is_some_and(|t| t != new.flight_number);
         let old = std::mem::replace(&mut *lock(&self.config), new.clone());
+        if fixed {
+            // The app reports this back at once. By then it is what this feature already has.
+            let mut all = settings.clone();
+            all["flightNumber"] = json!(new.flight_number);
+            if let Err(e) = self.host.save_settings(all) {
+                self.host.log(&e);
+            }
+        }
         if old == new {
             return;
         }
@@ -445,7 +480,8 @@ impl Inner {
         let tip = match &event {
             Some(e) => Some(format!("{} • {}", model::short_title(&e.title), model::tray_countdown(e, now))),
             None if config.tray_hides_when_empty => None,
-            None => Some("No upcoming events".into()),
+            None if self.nothing_left_today(now) => Some("No upcoming events".into()),
+            None => Some("Niwcast calendar".into()),
         };
         // Windows shows no text next to an icon, so Meeting Title puts the minutes on the icon itself.
         let left = event.filter(|e| config.tray == "2" && e.start > now).map(|e| (e.start - now).num_seconds());
@@ -467,6 +503,12 @@ impl Inner {
         }
     }
 
+    fn nothing_left_today(&self, now: Time) -> bool {
+        let linked_only = self.config().tray_linked_only;
+        let events = lock(&self.events);
+        !model::agenda(&events, now).iter().any(|e| (e.link.is_some() || !linked_only) && model::same_day(e.start.max(now), now, self.tz))
+    }
+
     fn tray_meeting(&self, now: Time) -> Option<Meeting> {
         let rule = self.config().tray_rule();
         let (events, dismissed) = (lock(&self.events), lock(&self.dismissed));
@@ -477,14 +519,15 @@ impl Inner {
 impl TrayHandler for Inner {
     fn menu(&self) -> Vec<MenuItem> {
         let (now, h24) = (Utc::now(), self.h24());
-        let pick = |id: String, label: String, checked| MenuItem::Pick { id, label, checked };
+        let pick = |id: String, label: &str| MenuItem::pick(id, label);
+        let signed = |id, label, sign, color: &str| MenuItem::Signed { id, label, sign, color: rgb(color) };
         let mut items = vec![];
         if let Some(m) = self.tray_meeting(now) {
             if m.link.is_some() {
-                items.push(pick(format!("join:{}", m.id), format!("Join {}", model::short_title(&m.title)), false));
+                items.push(signed(format!("join:{}", m.id), format!("Join {}", model::short_title(&m.title)), Sign::Camera, &m.color));
             }
-            items.push(pick(format!("calendar:{}", m.id), "Open in Calendar".into(), false));
-            items.push(pick(format!("dismiss:{}", m.id), "Dismiss Event".into(), false));
+            items.push(pick(format!("calendar:{}", m.id), "Open in Calendar"));
+            items.push(pick(format!("dismiss:{}", m.id), "Dismiss Event"));
             items.push(MenuItem::Line);
         }
         let events = lock(&self.events);
@@ -496,12 +539,14 @@ impl TrayHandler for Inner {
                 day = title;
             }
             let label = format!("{}  {}", model::time_range(m, self.tz, h24), m.title);
-            items.push(pick(format!("join:{}", m.id), label, m.in_progress(now)));
+            let sign = if m.in_progress(now) { Sign::Dot } else { Sign::Ring };
+            items.push(signed(format!("join:{}", m.id), label, sign, &m.color));
         }
         if !day.is_empty() {
             items.push(MenuItem::Line);
         }
-        items.push(pick("schedule:".into(), "My Schedule".into(), false));
+        items.push(pick("schedule:".into(), "My Schedule"));
+        items.push(pick("settings:".into(), "Calendar Settings…"));
         items
     }
 
@@ -509,6 +554,7 @@ impl TrayHandler for Inner {
         let (what, id) = id.split_once(':').unwrap_or((id, ""));
         let done = match what {
             "schedule" => Ok(Outcome::View("schedule".into())),
+            "settings" => self.open_settings("calendar").map(|_| Outcome::Close),
             "dismiss" => {
                 lock(&self.dismissed).insert(id.into());
                 self.look_again();
@@ -523,6 +569,13 @@ impl TrayHandler for Inner {
             Err(e) => self.host.toast(&e),
         }
     }
+}
+
+/// `#0b8043`. Anything else becomes grey.
+fn rgb(color: &str) -> [u8; 3] {
+    let hex = color.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok());
+    let [_, r, g, b] = hex.unwrap_or(0x808080).to_be_bytes();
+    [r, g, b]
 }
 
 fn read_sources(host: &HostRef) -> Vec<Source> {
