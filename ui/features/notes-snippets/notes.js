@@ -206,7 +206,7 @@ function finishRename() {
 
 // Browsing
 
-let found = [], picked = 0, asked = 0, renaming = null;
+let found = [], searching = false, picked = 0, asked = 0, renaming = null;
 function openSwitcher() {
   $('switcher').hidden = false;
   $('find').value = '';
@@ -220,9 +220,12 @@ function closeSwitcher() { if (!$('switcher').hidden) { $('switcher').hidden = t
 async function find(keep, at = 0) {
   const mine = ++asked;
   $('clear').hidden = !$('find').value;
+  // Only said when it takes long enough to be read.
+  const slow = setTimeout(() => { if (mine === asked && !found.length) { searching = true; drawFound(); } }, 120);
   let list;
-  try { list = await ctx.call('notes.list', { query: $('find').value }); } catch (e) { return fail(e); }
+  try { list = await ctx.call('notes.list', { query: $('find').value }); } catch (e) { return fail(e); } finally { clearTimeout(slow); }
   if (mine !== asked) return;
+  searching = false;
   found = list;
   picked = found.findIndex((n) => n.id === keep);
   if (picked < 0) picked = Math.max(0, Math.min(at, found.length - 1));
@@ -268,8 +271,8 @@ function drawFound() {
     row.onclick = () => { closeSwitcher(); open(n.id); };
     return row;
   }));
-  if (!found.length) $('found').append(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'No notes found' }));
-  $('found').querySelector('.empty')?.prepend(glyph('note'));
+  if (!found.length) $('found').append(Object.assign(document.createElement('p'), { className: 'empty', textContent: searching ? 'Searching notes…' : 'No notes found' }));
+  $('found').querySelector('.empty')?.prepend(glyph(searching ? 'clock' : 'note'));
   $('found').children[picked]?.scrollIntoView({ block: 'nearest' });
   $('find').setAttribute('aria-activedescendant', found.length ? `found-${picked}` : '');
 }

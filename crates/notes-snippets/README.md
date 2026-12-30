@@ -13,7 +13,7 @@ Crate `niwcast-notes-snippets`, area `notes-snippets`. AGPL-3.0-only. Ported fil
 | `snippets.search` Search Snippets | List and preview; paste, copy, edit, pin, delete | `snippets` |
 | `snippets.create` Create Snippet | The editor. A hotkey starts it with the selected text | `snippet-editor` |
 | `define` Define Word | English dictionary, offline | `define` |
-| `snippet.<hash>` | One per enabled snippet, so each can have a hotkey. Pastes | `arguments`, if it has any |
+| `snippet.<hash>` | One per enabled snippet, so each can have a hotkey. Pastes | window `arguments`, a small dialog, if it has any |
 
 Typing `define mango` or `def mango` in the launcher also offers the dictionary.
 
@@ -24,6 +24,8 @@ to a height of their own; the button that then appears turns it back on. Double-
 and so is whether the formatting buttons are unfolded (they start folded). `niwcast://command/notes-snippets/notes.show?text=Plan.md` opens a
 note; the list copies such links.
 Deleting a note or a snippet asks first, in the page (`ui/ask.js`).
+In the snippet editor, Ctrl+Tab types a tab. In the dictionary, Enter copies the whole entry and Ctrl+Enter one sense, and a menu
+at the top right switches to the thesaurus.
 
 ## What the app has to do
 
@@ -57,6 +59,8 @@ something else was copied meanwhile. Nothing is typed or read in a password fiel
 
 Raycast import: call `snippets.import` with `{ "snippets": [{ "name", "text", "keyword" }] }`. Returns how many were new.
 Backup and sync: `collections()` lists `notes` and `snippets`, with `export` and `import`. An unknown key adds; importing twice adds nothing.
+`import` is for sync, where one file name is one note. `restore` is for a backup: a different note or snippet with that name stays, and
+the one from the backup gets a new name.
 
 ## 2. Settings and stored data
 
@@ -78,13 +82,12 @@ Deleting moves files to the Recycle Bin.
 
 **Typing is watched only while "Enable snippets" is on**, and the setting says so. The listener keeps as many characters as the longest
 keyword, in memory. It never logs or saves them, and it stops in password fields that Windows reports, and in Niwcast's own windows
-except the notes window. A program that draws its own password field without telling Windows can't be recognised.
+except the notes and the AI chat (found by title, `WRITING_WINDOWS` in `lib.rs`). A program that draws its own password field without telling Windows can't be recognised.
 
 ## 3. What Tinycast does that this doesn't
 
 | Tinycast | Here |
 |---|---|
-| Watches the snippets folder | Read again when Search Snippets opens and at startup |
 | Notes start off | On, since opening a note is always the person's own choice |
 | Imports Raycast's export file | Only `snippets.import` above; the settings thread reads the file |
 | macOS dictionary, other languages | English only, from Open English WordNet, since Windows has no dictionary to ask |
@@ -107,13 +110,13 @@ First the crate's own tests. They should take under a minute, and open small win
 | 2 | Ctrl+P, `milk`, Enter; F2, `Food`, Enter; drag the window by its top; Esc | Finds it, renames the file, moves, closes |
 | 3 | Search Notes with the window closed, then open; Ctrl+Shift+Delete, Esc; again, Enter | The list opens both times. Asks. Esc keeps the note, Enter puts it in the Recycle Bin |
 | 4 | Search Snippets, Enter to turn on, Ctrl+N. Text `Hi {argument name="Who"}, {date}{cursor}!`, name `Hello`, keyword `!hi`, Ctrl+Enter | Listed with its keyword |
-| 5 | Copy the word `mine` in Notepad. Type `!hi` | Keyword goes, Niwcast asks for Who. Type `Ana`, Enter: `Hi Ana, <date>!` with the caret before `!` |
+| 5 | Copy the word `mine` in Notepad. Type `!hi` | Keyword goes, a small dialog asks for Who. Type `Ana`, Enter: `Hi Ana, <date>!` with the caret before `!` |
 | 6 | Ctrl+V in Notepad | `mine`: the clipboard is unchanged. Nothing from step 5 is in the clipboard history |
 | 7 | A snippet of 300 characters over several lines, keyword `!long`, in Notepad, then in a browser text field, then in Windows Terminal | The whole text each time. In Terminal, no command is stopped |
 | 8 | Type `!hi` in a browser password field | Nothing happens |
 | 9 | Snippet `<{selection}>`. Select a word in Notepad, open the launcher, run it | The word with brackets around it |
 | 10 | Type `!hi` in a window running as administrator | Nothing happens, and Niwcast keeps working |
-| 11 | `define run` in the launcher, Enter; Down; Enter | Definitions, then "Copied" |
+| 11 | `define run` in the launcher, Enter; Down; Enter | Definitions, then the launcher closes. Ctrl+V gives the whole entry |
 | 12 | New note, Enter 20 times; Ctrl+A, Delete; drag the lower edge; click the button that appears | Grows downwards with its top still, shrinks, keeps your height, fits again. No flicker |
 | 13 | Move the window, close it, open it; double-click its bar | Opens where it was; goes to the corner without maximising |
 | 14 | Turn on Show in System Tray; left-click the icon twice; right-click | Yellow icon by the clock; opens and closes the note; Create Note and Search Notes. Turn off: gone |
@@ -122,16 +125,21 @@ First the crate's own tests. They should take under a minute, and open small win
 | 17 | Show Notes twice, the second time right after typing | Opens, closes, and the text was saved |
 | 18 | In the list, Copy Link; run the link with Win+R; Allow | That note opens |
 | 19 | Ctrl+O in a note; Search Snippets, Ctrl+F. Also with a space and `&` in the file name | Explorer opens with the file selected |
-| 20 | Turn off Enable snippets, type `!hi` | Stays as typed |
+| 20 | With Niwcast closed to the tray, change the keyword in `hello.md` to `!hey` with Notepad and save. Type `!hey` in another window | Works within a second, without opening Search Snippets |
+| 21 | Type `!hey` in the AI chat box, and in the launcher's search | Expands in the chat box, stays as typed in the launcher |
+| 22 | `!hey`, then Esc; again, then click another window | The dialog closes both times and nothing is typed. After Esc, Notepad has the keyboard |
+| 23 | Run `Hello` from the launcher with Notepad behind it | The launcher closes, the dialog opens, the text lands in Notepad |
+| 24 | Export a backup with Notes, change that note, import it | Your changed note stays, and the old text is there as `<name> 2` |
+| 25 | Turn off Enable snippets, type `!hey` | Stays as typed |
 
 ## 5. Tested, and only compiled
 
 Tested on Linux: notes, snippets, templates, keywords, files and dictionary (26 tests); Markdown and its editing (26 tests, with
-Tinycast's own cases); both pages in Chrome against the real Rust code, with the app's stylesheet and security policy (86 checks,
+Tinycast's own cases); both pages in Chrome against the real Rust code, with the app's stylesheet and security policy (95 checks,
 with a stand-in for resizing the window).
 
 **Only compiled, never run:** everything in `src/win/` (keyword listener, typing and pasting, clipboard loan, reading the
-selection, password check, note window size and place, tray icon), the Recycle Bin, Windows' date formats, and the ignored tests for them. Wine crashed here before it could start.
+selection, password check, note window size and place, tray icon, folder watch), the Recycle Bin, Windows' date formats, and the ignored tests for them. Wine crashed here before it could start.
 
 Known limits: Windows' own clipboard history (Win+V) may record text copied to read a selection. Reading a selection through UI
 Automation can switch on a browser's accessibility mode, which uses a little more memory. If a hotkey program types the keyword, it counts as typing.

@@ -258,3 +258,19 @@ fn odd_calls_are_refused() {
     }
     assert!(f.rows("nope", "").is_err() && f.run("city:abc", "open", "").is_err() && f.run("é:", "", "").is_err());
 }
+
+#[test]
+fn widgets_travel_but_the_weather_city_stays() {
+    let place = json!({ "name": "Porto", "latitude": 41.1, "longitude": -8.6 });
+    let (_, from) = start("widgets-out", json!({ "cards": [{ "id": "clock", "span": 12 }], "clocks": [], "weatherPlace": place }));
+    let items = from.export("widgets").unwrap();
+    assert_eq!(items.keys().collect::<Vec<_>>(), ["cards", "clocks"]);
+    let (_, to) = start("widgets-in", json!({}));
+    for (key, value) in &items {
+        to.import("widgets", key, Some(value)).unwrap();
+    }
+    assert_eq!(to.export("widgets").unwrap(), items);
+    assert!(to.import("widgets", "cards", Some(&json!("x"))).is_err());
+    to.import("widgets", "cards", None).unwrap();
+    assert_eq!(to.export("widgets").unwrap(), items);
+}
