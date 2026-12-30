@@ -83,7 +83,7 @@ const FILTERS = [['all', 'All Types', 'types', 'No files found'], ['folders', 'F
   ['archives', 'Archives', 'archive', 'No archives found']];
 
 const files = () => {
-  let root, ctx, list, pane, state = {}, rows = [], at = 0, text = '', filter = 'all', ticket = 0, look = 0, icons = new Map(), shown = null, large = false;
+  let root, ctx, list, pane, state = {}, rows = [], at = 0, text = '', filter = 'all', ticket = 0, look = 0, icons = new Map(), shown = null, large = false, plain = new Set();
 
   const search = async (keep) => {
     const mine = ++ticket;
@@ -167,11 +167,13 @@ const files = () => {
     }
     nodes[at].setAttribute('aria-selected', 'true');
     if (at === 0) list.scrollTop = 0; else nodes[at].scrollIntoView({ block: 'nearest' });
-    ctx.actions(row.actions.map((a) => ({ ...a, run: () => act(a.id) })));
+    offer(row);
     if (shown === row.path) return;
     preview(row);
     if (large) attempt(ctx, () => ctx.call('quickLook', { path: row.path }));
   };
+  /** Quick Look only where there is something to see, which the preview finds out. */
+  const offer = (row) => ctx.actions(row.actions.filter((a) => a.id !== 'quick-look' || !plain.has(row.path)).map((a) => ({ ...a, run: () => act(a.id) })));
   const act = (action) => attempt(ctx, async () => {
     const row = rows[at];
     if (!row) return;
@@ -189,6 +191,9 @@ const files = () => {
     release(pane);
     const p = await ctx.call('preview', { path: row.path }).catch(() => null);
     if (mine !== look || !root) return;
+    // While the large window is open its key has to stay, to close it.
+    if (p && !large && !p.isDir && !p.media && !p.pages && p.text == null && !p.image) plain.add(row.path); else plain.delete(row.path);
+    if (rows[at]?.path === row.path) offer(rows[at]);
     const date = (ms) => ms && new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     pane.replaceChildren(stage(p, row.path, ctx), ...information([['Name', p?.name], ['Where', p?.where], ['Type', p?.type], ['Size', p?.size],
       ['Created', date(p?.created)], ['Modified', date(p?.modified)], ['Stored', p?.online && 'Online only']]));
@@ -203,6 +208,7 @@ const files = () => {
     mount(r, c) {
       [root, ctx, rows, at, text, filter, shown, large, state] = [r, c, [], 0, '', 'all', null, false, {}];
       icons = new Map();
+      plain = new Set();
       list = el('div', 'found');
       list.setAttribute('role', 'listbox');
       pane = el('aside');
@@ -298,11 +304,17 @@ const volume = () => {
 
 /* Search Custom Commands */
 
+// A new command goes back to the list only if it was opened from there.
+let fromList = false;
+// The form as it was, while the folder dialog is open: the panel hides behind that.
+let kept = null;
+
 const commands = () => {
   let root, ctx, list, pane, rows = [], any = false, at = 0, text = '', ticket = 0;
   const create = { id: 'create', label: 'Create Custom Command', keys: ['Ctrl', 'N'], run: () => act('create') };
   const act = (action) => attempt(ctx, async () => {
     const done = await ctx.call('commandAction', { id: rows[at]?.id ?? '', action });
+    fromList = done.kind === 'view' && done.value === 'command-editor';
     if (done.kind === 'refresh') search(true); else follow(ctx, done);
   });
   const search = async (keep) => {
@@ -458,19 +470,23 @@ const SYMBOLS = ['code', 'play', 'settings', 'refresh', 'trash', 'folder', 'file
   'clock', 'calendar', 'chart', 'chat', 'star', 'text', 'clipboard', 'image', 'mic', 'camera', 'puzzle', 'shield', 'check'];
 
 const editor = () => {
-  let root, ctx, draft, onKey = () => false;
+  let root, ctx, draft, listed, onKey = () => false;
   const save = () => attempt(ctx, async () => {
     if (!draft) return;
     const saved = await ctx.call('saveCommand', draft());
+    if (listed) await ctx.open('commands'); else await ctx.back();
     ctx.status(`Saved ${saved.name}`);
-    ctx.open('commands');
   });
   return {
     placeholder: '',
     async mount(r, c) {
       [root, ctx, draft] = [r, c, null];
       ctx.searchVisible(false);
-      const old = await attempt(ctx, () => ctx.call('chosenCommand'));
+      const back = kept;
+      listed = back ? back.listed : fromList;
+      kept = null;
+      fromList = false;
+      const old = back ? back.draft : await attempt(ctx, () => ctx.call('chosenCommand'));
       if (!r.isConnected) return;
       const start = old ?? { id: '', name: '', command: '', shell: 'powerShell', isEnabled: true, showsInRootSearch: true,
         loadsShellEnvironment: false, requiresConfirmation: false, showsConfirmation: false, showsOutput: false, arguments: [],
@@ -508,6 +524,16 @@ const editor = () => {
       }
       shell.value = start.shell;
       const folder = input(start.workingDirectory, 'Home folder');
+      const choose = button('', 'Choose…', () => attempt(ctx, async () => {
+        const mine = { draft: draft(), listed };
+        const picked = await ctx.call('chooseFolder');
+        if (picked) mine.draft.workingDirectory = picked;
+        kept = mine;
+        await ctx.call('showEditor');
+      }));
+      choose.setAttribute('aria-label', 'Choose the folder to run in');
+      const place = el('div', 'line');
+      place.append(folder, choose);
 
       const args = el('div', 'arguments');
       const add = button('', 'Add Argument', () => { addArgument({ name: '', isOptional: false }).focus(); });
@@ -543,7 +569,7 @@ const editor = () => {
 
       form.append(
         field('Name & Icon', nameBox), field('Command', text, 'Example: Get-Date | Set-Clipboard'), field('Shell', shell),
-        field('Run In', folder, 'The folder the command starts in. Leave empty for your home folder.'),
+        field('Run In', place, 'The folder the command starts in. Leave empty for your home folder.'),
         field('Arguments', argBox, 'Asked for before the command runs. PowerShell reads them as $args[0], $args[1] and so on.'));
       // Clicking a word in these rows must not press the first button in them.
       form.querySelectorAll('.field').forEach((f) => { if (f.querySelector('button')) f.onclick = (e) => { if (!e.target.closest('button, input, .check')) e.preventDefault(); }; });
@@ -552,7 +578,7 @@ const editor = () => {
       draft = () => ({ ...start, name: name.value, command: text.value, shell: shell.value, workingDirectory: folder.value, symbol,
         arguments: [...args.children].map((a) => a.read()), ...Object.fromEntries(boxes.map(([key, , box]) => [key, box.checked])) });
       onKey = formKey(root, save);
-      ctx.actions([{ id: 'save', label: old ? 'Save Command' : 'Create Command', keys: ['Ctrl', 'Enter'], run: save }]);
+      ctx.actions([{ id: 'save', label: start.id ? 'Save Command' : 'Create Command', keys: ['Ctrl', 'Enter'], run: save }]);
       name.focus();
     },
     query() {},

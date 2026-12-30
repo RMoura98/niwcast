@@ -101,6 +101,12 @@
 .output nav button { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--dim); }
 .output nav button:hover, .output nav button:focus-visible { background: var(--select); color: var(--text); }
 .output .log { overflow: auto; padding: 4px 20px; font: 400 12px/17px "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; outline: 0; }
+.output .log .bold { font-weight: 700; }
+.output .log .faded { opacity: .6; }
+/* The eight terminal colours; orange stands in for yellow, as in Tinycast. */
+.output .c1 { color: var(--dim); } .output .c2 { color: #f87171; } .output .c3 { color: #34d399; } .output .c4 { color: #f5b544; }
+.output .c5 { color: #60a5fa; } .output .c6 { color: #c084fc; } .output .c7 { color: #2dd4bf; } .output .c8 { color: var(--text); }
+:root[data-theme=light] .output :is(.c2, .c3, .c4, .c5, .c6, .c7) { filter: brightness(.68) saturate(1.3); }
 .output footer { border: 0; background: none; padding: 12px 20px; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
 .output .ended { margin-left: auto; }
 .output .dot { width: 7px; height: 7px; border-radius: 50%; background: #f5b544; flex: none; }
