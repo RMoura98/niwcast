@@ -575,3 +575,31 @@ fn a_connection_turned_off() {
     rig.call("saveConnection", json!({ "connection": c }));
     assert_eq!(text(&rig.ask(&id, "back")).trim(), "You said back");
 }
+
+#[test]
+fn links_open_and_fill_but_never_send() {
+    use niwcast_feature::{Input, Outcome};
+    let rig = Rig::new(FakeText::default());
+    let (url, asked) = provider();
+    rig.connect(&url);
+    let id = rig.new_chat();
+    rig.ask(&id, "hello");
+    let before = asked.lock().unwrap().len();
+
+    assert_eq!(rig.ai.run_with("ai-chat", &Input::text("from a link")).unwrap(), Some(Outcome::Close));
+    assert_eq!(rig.call("open", json!({ "surface": "window" }))["draft"], "from a link");
+    // A window that is already there takes it, once.
+    rig.ai.run_with("ai-chat", &Input::text("again")).unwrap();
+    assert!(rig.calls().iter().any(|c| c.starts_with("emit: draft")));
+    assert_eq!([rig.call("takeDraft", json!({})), rig.call("takeDraft", json!({}))], [json!("again"), Value::Null]);
+    assert_eq!(rig.ai.run_with("ask", &Input::text("x")).unwrap(), None);
+
+    rig.new_chat();
+    rig.call("openChat", json!({ "id": id }));
+    assert_eq!(rig.call("open", json!({ "surface": "window" }))["id"], json!(id));
+    assert!(rig.ai.call("openChat", json!({ "id": "nothing" })).is_err());
+    rig.call("copyLink", json!({ "id": id }));
+    assert!(rig.calls().contains(&format!("copy_text: niwcast://chat/{id}")));
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(asked.lock().unwrap().len(), before, "a link asked the provider something");
+}

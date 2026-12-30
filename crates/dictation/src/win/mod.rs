@@ -4,7 +4,7 @@ mod mic;
 mod sound;
 
 pub use keys::{held_keys, hold_key, is_down, others_down, Keys, POLL};
-pub use mic::{microphones, record};
+pub use mic::{is_blocked, microphones, record};
 pub use sound::{play, Speakers};
 
 use windows::Win32::{

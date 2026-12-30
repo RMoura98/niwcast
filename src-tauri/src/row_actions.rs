@@ -123,8 +123,12 @@ impl Results {
         for row in rows {
             let Some(key) = favorite_key(&row.id) else { continue };
             let ranked = engine.usage.usage(key, now()).frecency > 0.0;
+            let window = features.settings_window();
             // A quicklink's own switch for the main search is in its editor.
-            if let Some(window) = features.settings_window().filter(|_| !row.id.starts_with("link:")) {
+            if row.id.starts_with("link:") {
+                row.actions.extend(window.map(|_| Action { keys: vec![], ..act("copy-deeplink") }));
+                row.actions.extend(ranked.then(|| act("reset-ranking")));
+            } else if let Some(window) = window {
                 let command = command_key(&row.id);
                 if window.has_link(&command) {
                     let mut link = act("copy-deeplink");

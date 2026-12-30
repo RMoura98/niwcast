@@ -1,6 +1,6 @@
 //! A stand-in app for tests and the preview: a few areas shaped like the real ones, all in memory.
 #![allow(dead_code)]
-use niwcast_feature::{json, Collection, Command, Control, Field, Result, Value};
+use niwcast_feature::{json, Collection, Command, Control, Field, Input, Result, Value};
 use niwcast_settings::{shell::{Area, InstalledApp, Shell}, system::{OnShortcut, Pick, Plan, System}};
 use std::{collections::{BTreeMap, BTreeSet, HashSet}, path::{Path, PathBuf}, sync::Mutex};
 
@@ -113,6 +113,13 @@ impl Shell for Demo {
     }
     fn run(&self, command: &str, query: &str) -> Result {
         self.note(format!("run {command} [{query}]"));
+        Ok(())
+    }
+    fn takes(&self, _: &str, input: &Input) -> bool {
+        input.text.as_deref() != Some("refused")
+    }
+    fn run_with(&self, command: &str, input: &Input) -> Result {
+        self.note(format!("run {command} with {}", input.text.as_deref().unwrap_or("values")));
         Ok(())
     }
     fn toggle_panel(&self) {

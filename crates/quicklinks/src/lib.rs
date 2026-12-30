@@ -13,7 +13,7 @@ use niwcast_core::{
     quicklinks::{has_placeholder, Destination, Quicklink, QuicklinkError, QuicklinkLibrary, ID_PREFIX},
     Context,
 };
-use niwcast_feature::{Collection, Command, Control, Feature, Field, HostRef, Outcome, Result};
+use niwcast_feature::{Collection, Command, Context as LinkContext, Control, Feature, Field, HostRef, Input, Outcome, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -97,6 +97,8 @@ struct Page {
     selected: Option<String>,
     /// The id being edited, or None for a new one.
     editing: Option<String>,
+    /// What a new one starts with, from a link.
+    offered: Option<Value>,
     importing: Vec<Quicklink>,
 }
 
@@ -122,6 +124,10 @@ enum Way {
 impl Inner {
     fn link(&self, id: &str) -> Result<Quicklink> {
         lock(&self.store).library.get(id).cloned().ok_or_else(|| text(QuicklinkError::NotFound))
+    }
+
+    fn by_command(&self, id: &str) -> Result<Quicklink> {
+        lock(&self.store).library.links().iter().find(|l| command_id(&l.id) == id).cloned().ok_or_else(|| text(QuicklinkError::NotFound))
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut QuicklinkLibrary) -> Result<T>) -> Result<T> {
@@ -174,6 +180,13 @@ impl Inner {
             }
         }
         let destination = link.resolve(&values, &context, &self.system.home()).map_err(text)?;
+        if let Destination::Deeplink(url) = &destination {
+            if url.get(..8).is_some_and(|start| start.eq_ignore_ascii_case("niwcast:")) {
+                self.host.ask("settings", "openOwnLink", json!({ "url": url }))?;
+                // The panel stays as the link left it: closed, or on what it opened.
+                return Ok(Outcome::Refresh);
+            }
+        }
         let program = link.open_with.as_deref().filter(|_| way != Way::DefaultProgram);
         if let Some(program) = program.filter(|p| !self.system.exists(p)) {
             return Err(format!("{} isn't installed any more. Ctrl+Enter in Search Quicklinks opens it with the default app.", self.program_name(program)));
@@ -208,9 +221,16 @@ impl Inner {
                 self.host.copy_text(&self.link(id)?.link)?;
                 Ok(Outcome::Status("Link copied".into()))
             }
+            // A link of Niwcast's own that opens this quicklink.
+            "copy-deeplink" => {
+                self.link(id)?;
+                self.host.ask("settings", "copyLink", json!({ "command": format!("quicklinks:{}", command_id(id)) }))?;
+                Ok(Outcome::Close)
+            }
             "edit" => {
                 self.link(id)?;
-                lock(&self.page).editing = Some(id.into());
+                let mut page = lock(&self.page);
+                (page.editing, page.offered) = (Some(id.into()), None);
                 Ok(Outcome::View("editor".into()))
             }
             "pin" => {
@@ -358,10 +378,8 @@ impl Inner {
     fn choose_import(&self) -> Result {
         let Some(path) = self.system.choose_file()? else { return Ok(()) };
         let mut links = store::read_archive(&path)?;
-        let programs = self.programs();
         for link in &mut links {
-            // A file from elsewhere may only name programs that are installed here.
-            link.open_with = link.open_with.take().filter(|w| programs.iter().any(|p| p.path.eq_ignore_ascii_case(w)));
+            link.open_with = self.installed(link.open_with.take());
         }
         if self.new_ones(&links).is_empty() {
             self.host.toast(if links.is_empty() {
@@ -374,6 +392,40 @@ impl Inner {
         lock(&self.page).importing = links;
         self.host.show_view("import");
         Ok(())
+    }
+
+    /// What comes from elsewhere may only name programs that are installed here.
+    fn installed(&self, program: Option<String>) -> Option<String> {
+        program.filter(|w| self.programs().iter().any(|p| p.path.eq_ignore_ascii_case(w)))
+    }
+
+    /// A `niwcast://` link offers new quicklinks. One fills in the editor, and a list shows what is in it first.
+    /// Nothing is saved before the person says so.
+    fn offer(&self, input: &Input) -> Option<Outcome> {
+        let Some(LinkContext::Many(list)) = &input.context else {
+            let link = input.field("link").or(input.text.as_deref())?;
+            let program = self.installed(input.field("openWith").map(String::from));
+            let draft = json!({ "name": input.field("name").unwrap_or_default(), "link": link, "openWith": program });
+            let mut page = lock(&self.page);
+            (page.editing, page.offered) = (None, Some(draft));
+            return Some(Outcome::View("editor".into()));
+        };
+        let field = |fields: &BTreeMap<String, String>, name: &str| fields.get(name).map(|v| v.trim().to_owned()).unwrap_or_default();
+        let links: Vec<Quicklink> = list
+            .iter()
+            .map(|fields| {
+                let (name, link) = (field(fields, "name"), field(fields, "link"));
+                let open_with = self.installed(fields.get("openWith").cloned());
+                Quicklink { open_with, ..Quicklink::new(if name.is_empty() { &link } else { &name }, &link) }
+            })
+            .filter(|l| !l.link.is_empty())
+            .collect();
+        if self.new_ones(&links).is_empty() {
+            self.host.toast("Nothing to import");
+            return Some(Outcome::Close);
+        }
+        lock(&self.page).importing = links;
+        Some(Outcome::View("import".into()))
     }
 
     fn new_ones(&self, links: &[Quicklink]) -> Vec<Quicklink> {
@@ -494,7 +546,8 @@ impl Feature for Quicklinks {
         match id {
             "search" => Ok(Outcome::View("search".into())),
             "create" => {
-                lock(&it.page).editing = None;
+                let mut page = lock(&it.page);
+                (page.editing, page.offered) = (None, None);
                 Ok(Outcome::View("editor".into()))
             }
             "import" | "export" => {
@@ -506,12 +559,33 @@ impl Feature for Quicklinks {
                 Ok(Outcome::Refresh)
             }
             _ if id.starts_with(LINK_COMMAND) => {
-                let link = lock(&it.store).library.links().iter().find(|l| command_id(&l.id) == id).map(|l| l.id.clone());
-                let link = link.ok_or_else(|| text(QuicklinkError::NotFound))?;
+                let link = it.by_command(id)?.id;
                 if action == "open" { it.open(&link, HashMap::new(), Way::Hotkey) } else { it.act(&link, action, query) }
             }
             _ => it.act(id, action, query),
         }
+    }
+
+    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+        let it = &self.0;
+        if id == "create" {
+            return Ok(it.offer(input));
+        }
+        if !id.starts_with(LINK_COMMAND) || (input.arguments.is_none() && input.text.is_none()) {
+            return Ok(None);
+        }
+        let link = it.by_command(id)?;
+        if input.arguments.is_none() {
+            // The text goes to the first field that needs one, as from "Use … with".
+            return it.act(&link.id, "open", input.text.as_deref().unwrap_or_default()).map(Some);
+        }
+        let arguments = link.arguments();
+        let names: Vec<&str> = arguments.iter().map(|a| a.name.as_str()).collect();
+        // A list of choices takes only one of its own. For anything else the person is asked.
+        let values = arguments.iter().zip(input.values(&names)).filter_map(|(a, value)| {
+            Some((a.name.clone(), value.filter(|v| a.options.is_empty() || a.options.contains(v))?))
+        });
+        it.open(&link.id, values.collect(), Way::Normal).map(Some)
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {
@@ -530,14 +604,18 @@ impl Feature for Quicklinks {
                 Ok(json!(it.act(&args.id, &args.action, "")?))
             }
             "create" => {
-                lock(&it.page).editing = None;
+                let mut page = lock(&it.page);
+                (page.editing, page.offered) = (None, None);
                 Ok(Value::Null)
             }
             "draft" => {
-                let id = lock(&it.page).editing.clone();
+                let (id, offered) = {
+                    let page = lock(&it.page);
+                    (page.editing.clone(), page.offered.clone())
+                };
                 Ok(match id {
                     Some(id) => json!(it.link(&id)?),
-                    None => Value::Null,
+                    None => offered.unwrap_or_default(),
                 })
             }
             "kind" => Ok(it.kind(parse::<Args>(args)?.link.trim()).into()),

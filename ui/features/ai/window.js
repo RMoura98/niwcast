@@ -162,12 +162,13 @@ function actions(item) {
   const c = item ?? (chat.now?.saved || chat.now?.entries.length ? chat.now : null);
   const run = (method, args, done) => chat.run(async () => { const out = await ctx.call(method, { id: c.id, ...args }); if (done) say(typeof done === 'function' ? done(out) : done); });
   const own = c ? [
+    (item || c.saved) && { title: 'Copy Deeplink', run: () => chat.run(() => ctx.call('copyLink', { id: c.id })) },
     { title: 'Rename…', run: () => dialog('Name of the chat', c.title, (name) => run('rename', { name })) },
     { title: c.pinned ? 'Unpin' : 'Pin', run: () => run('pin', { pinned: !c.pinned }) },
     { title: 'Copy Chat', run: () => run('copy', {}, 'Chat copied') },
     { title: 'Export to Downloads', run: () => run('export', {}, (name) => `Saved as ${name}`) },
     { title: 'Delete…', run: () => confirm(`Delete “${c.title}”? It can't be undone.`, 'Delete', () => run('delete')) },
-  ] : [];
+  ].filter(Boolean) : [];
   const all = { title: 'Delete All Chats…', run: () => confirm("Delete every chat that isn't pinned? It can't be undone.", 'Delete All', () => chat.run(async () => say(`${await ctx.call('deleteAll')} chats deleted`))) };
   pick(root, { title: item ? item.title : 'Search actions…', items: item ? own : [...commands(), ...own, all], onPick: (a) => a.run() });
 }
@@ -233,6 +234,12 @@ root.ondragover = (e) => e.preventDefault();
 root.ondrop = (e) => e.preventDefault();
 
 ctx.on('chats', list);
+// Text from a link joins what is typed already.
+ctx.on('draft', async () => {
+  const more = await ctx.call('takeDraft').catch(() => null);
+  if (more) { line.value = line.value ? `${line.value}\n${more}` : more; fit(); }
+  line.focus();
+});
 ctx.on('continue', async () => { const c = await chat.load(); if (c?.draft) { line.value = c.draft; fit(); } line.focus(); });
 window.addEventListener('pagehide', () => { if (listening) ctx.call('dictateEnd', { drop: true }); ctx.call('leave', { surface: 'window' }); });
 chat.load().then((c) => { if (c?.draft) { line.value = c.draft; fit(); } line.focus(); }).catch((e) => say(message(e), true));

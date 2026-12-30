@@ -107,6 +107,7 @@ const search = {
       action('open', 'Open Quicklink', '', () => this.open(l)),
       l.openWith && action('open', 'Open With Default App', 'Ctrl+Enter', () => this.open(l, true)),
       action('copy', 'Copy Link', 'Ctrl+Shift+C', () => this.act(l, 'copy')),
+      action('link', 'Copy Deeplink', '', () => this.act(l, 'copy-deeplink')),
       action('edit', 'Edit Quicklink', 'Ctrl+E', () => this.act(l, 'edit')),
       this.creating(),
       action('plus', 'Duplicate Quicklink', 'Ctrl+D', () => this.act(l, 'duplicate')),

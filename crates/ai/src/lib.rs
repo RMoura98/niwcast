@@ -225,6 +225,13 @@ impl Feature for Ai {
         })
     }
 
+    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+        let Some(text) = input.text.as_deref().filter(|_| id == "ai-chat") else { return Ok(None) };
+        self.engine.draft_for_window(text);
+        self.window()?;
+        Ok(Some(Outcome::Close))
+    }
+
     fn call(&self, method: &str, args: Value) -> Result<Value> {
         let (e, r) = (&self.engine, &self.runner);
         let id = || text(&args, "id");
@@ -251,6 +258,22 @@ impl Feature for Ai {
                 e.to_window(id()?, args["draft"].as_str().unwrap_or(""));
                 self.window()?;
                 e.host.hide_panel();
+                Ok(Value::Null)
+            }
+            "takeDraft" => Ok(json!(e.take_draft("window"))),
+            // From a `niwcast://chat/<id>` link.
+            "openChat" => {
+                if !e.has(id()?) {
+                    return Err("That chat no longer exists.".into());
+                }
+                e.to_window(id()?, "");
+                self.window()?;
+                e.host.hide_panel();
+                Ok(Value::Null)
+            }
+            "copyLink" => {
+                e.host.copy_text(&format!("niwcast://chat/{}", id()?))?;
+                e.host.toast("Deeplink copied");
                 Ok(Value::Null)
             }
             "chats" => e.list(args["query"].as_str().unwrap_or("")),

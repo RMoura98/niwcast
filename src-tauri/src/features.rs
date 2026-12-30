@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Window};
+use niwcast_feature::{Command, Feature, Host, HostRef, Input, Outcome, Result, Row, Value, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -180,6 +180,20 @@ impl Features {
             Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
             other => other,
         })
+    }
+
+    /// Whether a link may give this command that input.
+    pub fn takes(&self, path: &str, input: &Input) -> bool {
+        self.route(path).is_ok_and(|(feature, id)| feature.takes(id, input))
+    }
+
+    /// `None` when the feature has nothing of its own to do with it.
+    pub fn run_with(&self, path: &str, input: &Input) -> Result<Option<Outcome>> {
+        let (feature, id) = self.route(path)?;
+        Ok(feature.run_with(id, input)?.map(|done| match done {
+            Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
+            other => other,
+        }))
     }
 
     pub fn icon(&self, path: &str) -> Option<Vec<u8>> {
@@ -384,6 +398,17 @@ impl Host for AppHost {
             builder = builder.center();
         }
         let built = builder.build().map_err(|e| e.to_string())?;
+        let (app, area, name) = (self.app.clone(), self.area, window.name.clone());
+        built.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let (app, name) = (app.clone(), name.clone());
+                std::thread::spawn(move || {
+                    if let Ok(feature) = app.state::<App>().features.get(area) {
+                        feature.window_closed(&name);
+                    }
+                });
+            }
+        });
         if let Some((x, y)) = window.position {
             let _ = built.set_position(PhysicalPosition::new(x, y));
         }

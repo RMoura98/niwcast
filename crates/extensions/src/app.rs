@@ -47,6 +47,12 @@ pub struct Launch {
 }
 
 impl Launch {
+    /// The first required argument that has no value yet.
+    fn blank(&self) -> Option<&manifest::Argument> {
+        let empty = |a: &manifest::Argument| self.arguments.get(&a.name).is_none_or(|v| v.as_str().is_none_or(str::is_empty));
+        self.command.arguments.iter().find(|a| a.required && empty(a))
+    }
+
     /// Adds what `launchCommand` was given.
     pub fn with(mut self, options: &Value) -> Self {
         self.arguments = options["arguments"].as_object().cloned().unwrap_or_default();
@@ -284,7 +290,8 @@ impl App {
         if launch.command.mode == Mode::MenuBar {
             return Err("Menu bar commands are not supported in Niwcast.".into());
         }
-        let unanswered = launch.arguments.is_empty() && !launch.command.arguments.is_empty();
+        // A link may bring only some of them. The form then shows those and asks for the rest.
+        let unanswered = !launch.command.arguments.is_empty() && (launch.arguments.is_empty() || launch.blank().is_some());
         if self.missing(&launch) || unanswered {
             self.close_current();
             *self.setup.lock().unwrap() = Some(launch);
@@ -631,6 +638,7 @@ impl App {
             state["extension"] = json!(m.name);
             state["preferences"] = json!(self.fields(&m.name, &self.preferences(m, &launch.command)).into_iter().filter(|f| f["missing"] == true).collect::<Vec<_>>());
             state["arguments"] = json!(launch.command.arguments);
+            state["given"] = json!(launch.arguments);
         } else if let Some(session) = self.current.lock().unwrap().as_ref() {
             state["phase"] = json!("running");
             state["running"] = session.state();
@@ -720,8 +728,7 @@ impl App {
                     }
                 }
                 launch.arguments = args["arguments"].as_object().cloned().unwrap_or_default();
-                let blank = |a: &&manifest::Argument| a.required && launch.arguments.get(&a.name).is_none_or(|v| v.as_str().is_none_or(str::is_empty));
-                if let Some(argument) = launch.command.arguments.iter().find(blank) {
+                if let Some(argument) = launch.blank() {
                     return Err(format!("{} is required.", argument.placeholder));
                 }
                 if self.missing(&launch) {
