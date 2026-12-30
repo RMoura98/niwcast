@@ -97,6 +97,15 @@ const TINTS = [
   [/\/notes\./, 'yellow'], [/\/(define$|snippet)/, 'brown'],
   [/\/(cmd\.|create-command|search-commands|command-output|import-scripts)/, 'graphite'],
   [/^f:navigation\//, 'graphite'],
+  // Tinycast/Features/SystemActions/Model/SystemAction.swift, tint(for:)
+  [/\/sys\.(lock-screen|toggle-system-appearance)$/, 'graphite'],
+  [/\/sys\.(sleep|hibernate|sleep-displays)$/, 'indigo'],
+  [/\/sys\.restart$/, 'orange'],
+  [/\/sys\.show-screen-saver$/, 'cyan'],
+  [/\/sys\.(play-pause|next-track|previous-track)$/, 'pink'],
+  [/\/sys\.(log-out|open-trash|eject-all-disks)$/, 'gray'],
+  [/\/sys\.(show-desktop|toggle-hidden-files|hide-all-apps-except-frontmost|unhide-all-hidden-apps|toggle-bluetooth)$/, 'blue'],
+  [/\/sys\./, 'red'],
   [/^(cmd|win|f):/, 'gray'],
 ];
 function icon(row) {
