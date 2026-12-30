@@ -55,13 +55,16 @@
 
 .f-calendar-widgets .cw-icon.cw-orange { color: #fb923c; }
 .f-calendar-widgets .cw-icon.cw-accent { color: var(--accent); }
+.f-calendar-widgets .cw-icon.busy { animation: cw-busy 1.2s ease-in-out infinite; }
+@keyframes cw-busy { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .f-calendar-widgets .cw-icon.busy { animation: none; } }
 .f-calendar-widgets .cw-limits { display: flex; align-items: center; gap: 12px; }
 .f-calendar-widgets .cw-limit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .f-calendar-widgets .cw-limit > :last-child { min-width: 0; display: grid; }
 .f-calendar-widgets .cw-limit b { font-size: 14px; line-height: 18px; font-weight: 600; white-space: nowrap; }
 .f-calendar-widgets .cw-limit small { overflow: hidden; text-overflow: ellipsis; }
 .f-calendar-widgets .cw-gauge { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; color: var(--text); }
-.f-calendar-widgets .cw-gauge > svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.f-calendar-widgets .cw-gauge > svg { position: absolute; inset: 0; width: 32px; height: 32px; transform: rotate(-90deg); }
 .f-calendar-widgets .cw-gauge circle { fill: none; stroke: currentColor; stroke-width: 2.5; }
 .f-calendar-widgets .cw-gauge .track { color: var(--text); opacity: .14; }
 .f-calendar-widgets .level1.cw-gauge .fill, .f-calendar-widgets .cw-event.level1 b { color: #fbbf24; }

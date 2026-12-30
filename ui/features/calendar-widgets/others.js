@@ -36,7 +36,7 @@ function recent({ id, area, icon, empty, what, first }) {
       if (!now.items.length) return strip.note(card, ...empty);
       if (strip.home.hideTitles) return strip.note(card, title, `${now.items.length}${now.items.length === 32 ? '+' : ''}`);
       return strip.columns(strip.visible(card), 2, (item) => {
-        const mark = draw(item.busy ? 'typing' : icon, area === 'notes' ? 'cw-orange' : 'cw-accent');
+        const mark = draw(item.busy ? 'typing' : icon, `${area === 'notes' ? 'cw-orange' : 'cw-accent'}${item.busy ? ' busy' : ''}`);
         const node = h('div', 'cw-event', mark, h('span', 'cw-title', item.title),
           [4, 8].includes(card.span) ? h('small', 'right', item.busy ? 'Replying' : age(item.at)) : null);
         node.title = item.busy ? `${item.title} · Replying` : item.title;
