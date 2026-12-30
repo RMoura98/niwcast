@@ -13,7 +13,10 @@
     <input id="query" type="text" autocomplete="off" spellcheck="false" role="combobox"
       aria-expanded="true" aria-controls="list" aria-label="Search" placeholder="Search for apps or commands...">
   </header>
+  <div id="body">
+  <div id="strips"></div>
   <section id="list" role="listbox" aria-label="Results"></section>
+  </div>
   <footer>
     <button id="menu-button" type="button" aria-label="Niwcast menu" aria-haspopup="menu"></button>
     <p id="status" role="status"></p>
@@ -26,6 +29,8 @@
     <input id="menu-query" type="text" autocomplete="off" spellcheck="false" aria-label="Search for actions" placeholder="Search for actions...">
   </div>
 </main>
+<script src="icons.js"></script>
+<script src="bridge.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

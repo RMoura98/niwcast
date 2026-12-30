@@ -1,0 +1,47 @@
+'use strict';
+// Niwcast's own drawings, on an 18 x 18 grid. A command's `symbol` is one of these names, or an emoji.
+(() => {
+const SHAPES = {
+  back: 'M11 4 6 9l5 5', menu: 'M3 7h12M3 11h7',
+  clipboard: 'M6 4H4.5v11h9V4H12M6 2.5h6v3H6z',
+  emoji: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M6 11c1.5 2 4.5 2 6 0M6.5 7v.01M11.5 7v.01',
+  settings: 'M3 5h6m3 0h3M3 13h3m3 0h6M9 3v4M6 11v4', log: 'M5 2.5h5l3 3v10H5zM7.5 8.5h3M7.5 11.5h3',
+  quit: 'M9 2.5v6M5 5a6 6 0 1 0 8 0', about: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 8.5v4M9 5.5v.01',
+  link: 'M7.5 10.5l3-3M8 5.5l1.5-1.5a3 3 0 0 1 4.5 4.5L12.5 10M10 12.5 8.5 14A3 3 0 0 1 4 9.5L5.5 8',
+  text: 'M4 5h10M4 9h10M4 13h6', app: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
+  open: 'M7 4H4v10h10v-3M10 3.5h4.5V8M14 4 8 10', copy: 'M6.5 6.5h8v8h-8zM4 11.5h-.5v-8h8V4',
+  folder: 'M2.5 5h5l1.5 2h6.5v7.5h-13z', shield: 'M9 2.5 14.5 5v4c0 3.5-2.5 5.5-5.5 6.5C6 14.5 3.5 12.5 3.5 9V5z',
+  image: 'M2.5 3.5h13v11h-13zM3 12.5l3.5-4 3 3 2-2 3.5 3.5M11.5 6.5v.01', trash: 'M3.5 5h11M7 5V3h4v2M5 5l.7 10h6.6L13 5',
+  play: 'M6 3.5 14 9l-8 5.5z',
+  mic: 'M9 2.5a2 2 0 0 0-2 2V9a2 2 0 0 0 4 0V4.5a2 2 0 0 0-2-2M4.5 9a4.5 4.5 0 0 0 9 0M9 13.5V16',
+  camera: 'M2.5 5.5H6L7 4h4l1 1.5h3.5V14h-13zM11.5 9.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+  calendar: 'M3 4h12v11H3zM3 7.5h12M6 2.5v3M12 2.5v3',
+  clock: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 5v4l3 2',
+  chat: 'M3 3.5h12V12H8l-3.5 3v-3H3z',
+  star: 'M9 2.5 11 6.7l4.6.6-3.4 3.2.9 4.6L9 12.9l-4.1 2.2.9-4.6-3.4-3.2 4.6-.6z',
+  search: 'M12 7.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0M11 11l4 4',
+  edit: 'M3 15l1-4 7.5-7.5 3 3L7 14z',
+  plus: 'M9 3.5v11M3.5 9h11',
+  check: 'M3.5 9.5 7 13l7.5-8',
+  close: 'M4.5 4.5l9 9M13.5 4.5l-9 9',
+  refresh: 'M14.5 9a5.5 5.5 0 1 1-2-4.2M14.5 2.5V6H11',
+  lock: 'M4 8h10v7H4zM6 8V5.5a3 3 0 0 1 6 0V8',
+  file: 'M5 2.5h5l3 3v10H5z',
+  code: 'M6 5 2.5 9 6 13M12 5l3.5 4-3.5 4',
+  puzzle: 'M3 6h3.5a1.7 1.7 0 1 1 3 0H13v3a1.7 1.7 0 1 1 0 3v3H3z',
+  chart: 'M3 15V9M7 15V4M11 15v-4M15 15V6',
+  volume: 'M3 7v4h2.5L9 14V4L5.5 7zM11.5 6.5a3.5 3.5 0 0 1 0 5',
+  moon: 'M14 11A6 6 0 0 1 7 4a6 6 0 1 0 7 7',
+  window: 'M2.5 4h13v10h-13zM2.5 7h13',
+};
+Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
+const drawing = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 18 18');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', SHAPES[name]);
+  svg.append(path);
+  return svg;
+};
+window.niwcast = { ...window.niwcast, SHAPES, drawing };
+})();

@@ -1,6 +1,5 @@
 'use strict';
 const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -9,27 +8,7 @@ const el = (tag, cls, text) => {
   return node;
 };
 
-const SHAPES = {
-  back: 'M11 4 6 9l5 5', menu: 'M3 7h12M3 11h7',
-  clipboard: 'M6 4H4.5v11h9V4H12M6 2.5h6v3H6z',
-  emoji: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M6 11c1.5 2 4.5 2 6 0M6.5 7v.01M11.5 7v.01',
-  settings: 'M3 5h6m3 0h3M3 13h3m3 0h6M9 3v4M6 11v4', log: 'M5 2.5h5l3 3v10H5zM7.5 8.5h3M7.5 11.5h3',
-  quit: 'M9 2.5v6M5 5a6 6 0 1 0 8 0', about: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 8.5v4M9 5.5v.01',
-  link: 'M7.5 10.5l3-3M8 5.5l1.5-1.5a3 3 0 0 1 4.5 4.5L12.5 10M10 12.5 8.5 14A3 3 0 0 1 4 9.5L5.5 8',
-  text: 'M4 5h10M4 9h10M4 13h6', app: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
-  open: 'M7 4H4v10h10v-3M10 3.5h4.5V8M14 4 8 10', copy: 'M6.5 6.5h8v8h-8zM4 11.5h-.5v-8h8V4',
-  folder: 'M2.5 5h5l1.5 2h6.5v7.5h-13z', shield: 'M9 2.5 14.5 5v4c0 3.5-2.5 5.5-5.5 6.5C6 14.5 3.5 12.5 3.5 9V5z',
-  image: 'M2.5 3.5h13v11h-13zM3 12.5l3.5-4 3 3 2-2 3.5 3.5M11.5 6.5v.01', trash: 'M3.5 5h11M7 5V3h4v2M5 5l.7 10h6.6L13 5',
-};
-Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });
-const drawing = (name) => {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 18 18');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', SHAPES[name]);
-  svg.append(path);
-  return svg;
-};
+const { SHAPES, drawing } = window.niwcast;
 
 const VIEWS = {
   root: 'Search for apps or commands...',
@@ -38,6 +17,7 @@ const VIEWS = {
 };
 const COLUMNS = 10;
 let view = 'root', rows = [], selected = 0, ticket = 0, menu = null, info = { version: '', hotkey: '', problems: [] };
+let custom = null, strips = []; // A feature's own view, and what features show above an empty search.
 let pointer = null; // Ignore hover until the mouse really moves, so rows appearing under it are not picked.
 
 const status = (text = '', error = false) => {
@@ -135,17 +115,27 @@ function select(i, scroll = true) {
   document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
   selected = i;
   const node = $('r' + i), row = rows[i];
-  $('primary').hidden = $('actions-button').hidden = !row;
+  footer();
   $('query').setAttribute('aria-activedescendant', node ? node.id : '');
   if (!row) return;
   node.setAttribute('aria-selected', 'true');
   if (scroll) i === 0 ? ($('list').scrollTop = 0) : node.scrollIntoView({ block: 'nearest' });
-  $('primary').firstElementChild.textContent = row.actions[0].label;
   if (view === 'emoji') status(row.title);
+}
+
+const actionsNow = () => custom
+  ? custom.actions
+  : (rows[selected]?.actions ?? []).map((a) => ({ ...a, run: () => act(a.id) }));
+function footer() {
+  const [first] = actionsNow();
+  $('primary').hidden = $('actions-button').hidden = !first;
+  $('primary').firstElementChild.textContent = first?.label ?? '';
 }
 
 async function search(keep = false) {
   const mine = ++ticket;
+  drawStrips();
+  if (custom) return void guard(() => custom.view.query?.($('query').value, custom.ctx));
   try {
     const found = await invoke('search', { view, query: $('query').value });
     if (mine !== ticket) return; // A newer keystroke already asked again.
@@ -156,15 +146,94 @@ async function search(keep = false) {
 }
 
 function open(next, query = '') {
+  closeCustom();
   view = next;
   $('back').hidden = view === 'root';
   $('logo').hidden = view !== 'root';
-  $('query').placeholder = VIEWS[view];
+  $('query').placeholder = VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search...';
   $('query').value = query;
   status(view === 'root' ? info.problems[0] : '', view === 'root' && info.problems.length > 0);
   closeMenu();
+  $('query').hidden = false;
   $('query').focus();
+  if (pages.has(view)) openCustom(view);
   return search();
+}
+
+// Views and strips that features draw themselves. See "A custom view" in the feature notes.
+const pages = new Map(), homes = new Map();
+function guard(work) {
+  try { return work(); } catch (e) { status(`This view has a problem: ${e.message}`, true); }
+}
+function context(area, onActions) {
+  const base = niwcast.feature(area), stops = [];
+  return {
+    ...base,
+    on(event, fn) { stops.push(base.on(event, fn)); },
+    close: () => invoke('hide'),
+    back: () => open('root'),
+    open: (name) => open(`${area}/${name}`),
+    setQuery(text) { $('query').value = text; return search(); },
+    status,
+    actions: onActions,
+    searchVisible(show) { $('query').hidden = !show; if (show) $('query').focus(); },
+    release() { stops.forEach((stop) => stop()); },
+  };
+}
+function openCustom(name) {
+  const area = name.split('/')[0], root = el('div', `f-${area}`);
+  const view = pages.get(name);
+  rows = [];
+  $('list').replaceChildren(root);
+  $('list').classList.add('custom');
+  const ctx = context(area, (actions) => { if (custom?.ctx === ctx) { custom.actions = actions; footer(); } });
+  custom = { view, ctx, actions: [] };
+  footer();
+  guard(() => view.mount(root, ctx));
+}
+function closeCustom() {
+  dropStrips();
+  if (!custom) return;
+  const { view, ctx } = custom;
+  custom = null;
+  guard(() => view.unmount?.());
+  ctx.release();
+  $('list').classList.remove('custom');
+  $('list').replaceChildren();
+}
+function drawStrips() {
+  const wanted = view === 'root' && !$('query').value && document.hasFocus();
+  if (!wanted) return dropStrips();
+  if (strips.length) return;
+  for (const [area, home] of homes) {
+    const root = el('div', `f-${area}`), ctx = context(area, () => {});
+    const strip = { home, ctx, root };
+    strips.push(strip);
+    if (guard(() => home.mount(root, ctx)) === false) { ctx.release(); strips.pop(); } else $('strips').append(root);
+  }
+}
+function dropStrips() {
+  strips.forEach(({ home, ctx }) => { guard(() => home.unmount?.()); ctx.release(); });
+  strips = [];
+  stripFocus = null;
+  $('strips').replaceChildren();
+}
+let stripFocus = null;
+async function loadPages(features) {
+  await Promise.all(features.map(async ({ id, view, style }) => {
+    if (style) {
+      const link = el('link');
+      link.rel = 'stylesheet';
+      link.href = `features/${id}/style.css`;
+      document.head.append(link);
+    }
+    if (!view) return;
+    try {
+      const { home, ...views } = (await import(`./features/${id}/view.js`)).default;
+      if (home) homes.set(id, home);
+      for (const [name, page] of Object.entries(views)) pages.set(`${id}/${name}`, page);
+    } catch (e) { console.error(id, e); }
+  }));
 }
 
 async function act(action, id) {
@@ -178,6 +247,7 @@ async function act(action, id) {
     if (done.kind === 'view') await open(done.value);
     else if (done.kind === 'fill') { $('query').value = done.value; await search(); }
     else if (done.kind === 'refresh') await search(true);
+    else if (done.kind === 'status') status(done.value);
   } catch (e) { status(String(e), true); }
 }
 
@@ -197,12 +267,12 @@ function about() {
 }
 function toggleMenu(kind) {
   if (menu?.kind === kind) return closeMenu();
-  const row = rows[selected];
-  if (kind === 'actions' && !row) return;
+  const actions = actionsNow();
+  if (kind === 'actions' && !actions.length) return;
   closeMenu();
   menu = kind === 'app'
     ? { kind, heading: `Niwcast v${info.version}`, all: APP_MENU() }
-    : { kind, heading: row.title, all: row.actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => act(a.id) })) };
+    : { kind, heading: custom ? 'Actions' : rows[selected].title, all: actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => { closeMenu(); a.run(); } })) };
   $('menu').className = kind === 'app' ? 'left' : 'right';
   $(kind === 'app' ? 'menu-button' : 'actions-button').setAttribute('aria-expanded', 'true');
   $('menu').hidden = false;
@@ -250,7 +320,8 @@ function escape() {
     $('menu-query').value = '';
     return drawMenu();
   }
-  if ($('query').value) { $('query').value = ''; return search(); }
+  if (custom && guard(() => custom.view.back?.(custom.ctx))) return;
+  if ($('query').value && !$('query').hidden) { $('query').value = ''; return search(); }
   if (view !== 'root') return open('root');
   return invoke('hide');
 }
@@ -268,6 +339,27 @@ document.addEventListener('keydown', (e) => {
     else if (key === 'ArrowUp' || key === 'Shift+Tab') { stop(); if (n) pick((menu.at + n - 1) % n); }
     else if (key === 'Enter') { stop(); menu.items[menu.at]?.run(); }
     return;
+  }
+  if (stripFocus) {
+    if (guard(() => stripFocus.home.key?.(e, stripFocus.ctx))) return stop();
+    if (key === 'ArrowDown') { stop(); stripFocus = null; $('query').focus(); return select(selected); }
+    if (key === 'ArrowUp') return stop();
+    stripFocus = null;
+    $('query').focus();
+  }
+  if (custom) {
+    if (guard(() => custom.view.key?.(e, custom.ctx))) return stop();
+    const mine = custom.actions.find((a, i) => (i === 0 && key === 'Enter') || (a.keys ?? []).join('+') === key);
+    // Enter in a feature's own text box types a new line.
+    if (mine && !(key === 'Enter' && document.activeElement.tagName === 'TEXTAREA')) { stop(); return mine.run(); }
+    if (key === 'Backspace' && document.activeElement === $('query') && !$('query').value) { stop(); escape(); }
+    return;
+  }
+  if (key === 'ArrowUp' && selected === 0 && strips.length) {
+    stop();
+    [stripFocus] = strips;
+    document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
+    return guard(() => stripFocus.home.focus?.(stripFocus.ctx));
   }
   const n = rows.length, step = view === 'emoji' ? COLUMNS : 1;
   const go = (to) => { stop(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
@@ -290,19 +382,21 @@ let pending = null;
 async function enter() { await pending; act(); }
 $('query').addEventListener('input', () => { closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
 $('menu-query').addEventListener('input', drawMenu);
-$('back').onclick = () => open('root');
+$('back').onclick = () => { if (!(custom && guard(() => custom.view.back?.(custom.ctx)))) open('root'); };
 $('menu-button').onclick = () => toggleMenu('app');
 $('actions-button').onclick = () => toggleMenu('actions');
-$('primary').onclick = () => act();
+$('primary').onclick = () => actionsNow()[0]?.run();
 document.addEventListener('mousedown', (e) => {
   if (menu && !e.target.closest('#menu, #menu-button, #actions-button')) closeMenu();
-  if (!e.target.closest('input')) e.preventDefault(); // Typing always goes to the search field.
+  if (!custom && !e.target.closest('input')) e.preventDefault(); // Typing always goes to the search field.
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
-window.addEventListener('focus', () => (menu ? $('menu-query') : $('query')).focus());
+window.addEventListener('focus', () => { (menu ? $('menu-query') : $('query')).focus(); drawStrips(); });
 
 $('back').append(drawing('back'));
 $('menu-button').append(drawing('menu'));
-listen('panel-reset', () => { pointer = null; open('root'); });
-listen('results-changed', ({ payload }) => { if (!menu && payload === view) search(true); });
-invoke('info').then((i) => { info = i; return open('root'); }).then(() => invoke('ui_ready'));
+const { listen } = window.__TAURI__.event;
+listen('panel-reset', ({ payload }) => { pointer = null; open(payload || 'root'); });
+listen('panel-hidden', closeCustom);
+listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
+invoke('info').then(async (i) => { info = i; await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));

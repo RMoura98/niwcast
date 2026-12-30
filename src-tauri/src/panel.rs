@@ -20,6 +20,10 @@ pub fn anchor(area: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
 }
 
 pub fn show(app: &AppHandle, reason: &str) {
+    show_view(app, "root", reason);
+}
+
+pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
     let state = app.state::<App>();
     let Some(win) = window(app) else { return };
     if !state.visible.load(Ordering::SeqCst) {
@@ -42,7 +46,7 @@ pub fn show(app: &AppHandle, reason: &str) {
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
     }
-    let _ = app.emit("panel-reset", ());
+    let _ = app.emit("panel-reset", view);
     let shown = win.show().and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);
     match shown {
@@ -59,6 +63,7 @@ pub fn hide(app: &AppHandle, reason: &str) {
     if let Some(win) = window(app) {
         let _ = win.hide();
     }
+    let _ = app.emit("panel-hidden", ());
     state.log.write(format!("panel hidden by {reason}"));
 }
 

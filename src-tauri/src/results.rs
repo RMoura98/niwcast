@@ -1,9 +1,15 @@
 //! Turns what was typed into rows, and runs the row that was picked.
-use crate::{log::Log, panel, settings::Settings, App};
+use crate::{
+    features::Features,
+    log::Log,
+    panel,
+    settings::{save, Settings},
+    App,
+};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use niwcast_core::{emoji, quicklinks::Quicklink, Engine, Hit, Item};
+use niwcast_feature::{Action, Outcome, Row};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
-use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
@@ -23,54 +29,20 @@ const ICON_SIZE: u32 = 64;
 /// A copied picture larger than this keeps its drawing instead of a preview.
 const PREVIEW_BYTES: usize = 3 * 1024 * 1024;
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Action {
-    pub id: &'static str,
-    pub label: &'static str,
-    /// Key caps, such as `["Ctrl", "Enter"]`.
-    pub keys: &'static [&'static str],
-}
-
-const fn action(id: &'static str, label: &'static str, keys: &'static [&'static str]) -> Action {
-    Action { id, label, keys }
-}
-
-const OPEN: Action = action("open", "Open", &["Enter"]);
-const LAUNCH: Action = action("open", "Open Application", &["Enter"]);
-const ADMIN: Action = action("admin", "Run as Administrator", &["Ctrl", "Shift", "Enter"]);
-const COPY_PATH: Action = action("copy-path", "Copy Path", &["Ctrl", "Shift", "C"]);
-const COPY_ANSWER: Action = action("copy", "Copy Answer", &["Enter"]);
-const PASTE: Action = action("paste", "Paste to Active App", &["Enter"]);
-const COPY: Action = action("copy", "Copy to Clipboard", &["Ctrl", "Enter"]);
-const PIN: Action = action("pin", "Pin Entry", &["Ctrl", "Shift", "P"]);
-const UNPIN: Action = action("pin", "Unpin Entry", &["Ctrl", "Shift", "P"]);
-const DELETE: Action = action("delete", "Delete Entry", &["Ctrl", "Shift", "X"]);
-
-#[derive(Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Row {
-    pub id: String,
-    pub title: String,
-    pub subtitle: String,
-    pub accessory: String,
-    pub section: String,
-    /// The panel asks for the picture with `icon`, once per id.
-    pub has_icon: bool,
-    /// A drawing the panel ships, or an emoji.
-    pub symbol: String,
-    /// `[start, end)` in UTF-16 units.
-    pub highlights: Vec<(usize, usize)>,
-    pub actions: Vec<Action>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind", content = "value")]
-pub enum Outcome {
-    Close,
-    View(String),
-    Fill(String),
-    Refresh,
+fn act(id: &str) -> Action {
+    let (label, keys) = match id {
+        "launch" => return Action::new("open", "Open Application", "Enter"),
+        "answer" => return Action::new("copy", "Copy Answer", "Enter"),
+        "unpin" => return Action::new("pin", "Unpin Entry", "Ctrl+Shift+P"),
+        "admin" => ("Run as Administrator", "Ctrl+Shift+Enter"),
+        "copy-path" => ("Copy Path", "Ctrl+Shift+C"),
+        "paste" => ("Paste to Active App", "Enter"),
+        "copy" => ("Copy to Clipboard", "Ctrl+Enter"),
+        "pin" => ("Pin Entry", "Ctrl+Shift+P"),
+        "delete" => ("Delete Entry", "Ctrl+Shift+X"),
+        _ => ("Open", "Enter"),
+    };
+    Action::new(id, label, keys)
 }
 
 struct Command {
@@ -105,6 +77,7 @@ struct Shared {
     engine: Mutex<Engine>,
     apps: RwLock<HashMap<String, windows::App>>,
     scanned: Mutex<Option<Instant>>,
+    app_items: Mutex<Vec<Item>>,
     clipboard: Option<ClipboardHistory>,
     /// Recording stops when this is dropped.
     _watcher: Option<ClipboardWatcher>,
@@ -122,7 +95,25 @@ fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+impl Shared {
+    fn refresh_items(&self, features: &Features) {
+        let mut items = command_items(&features.commands());
+        items.extend(lock(&self.app_items).iter().cloned());
+        lock(&self.engine).set_items(items);
+    }
+}
+
 impl Results {
+    /// A feature's commands changed.
+    pub fn refresh_items(&self, features: &Features) {
+        self.0.refresh_items(features);
+    }
+
+    /// The window to paste into while the panel is open.
+    pub fn before(&self) -> isize {
+        self.0.before.load(Ordering::SeqCst)
+    }
+
     pub fn start(app: &AppHandle, settings: &Settings, log: &Log, problems: &mut Vec<String>) -> Self {
         let dir = app.path().app_local_data_dir().unwrap_or_default();
         let config = app.path().app_config_dir().unwrap_or_default();
@@ -137,7 +128,7 @@ impl Results {
             log.write(format!("quicklinks: {e}"));
             problems.push(format!("Quicklinks: {e}"));
         }
-        engine.set_items(command_items());
+        engine.set_items(command_items(&[]));
 
         let (mut clipboard, mut watcher) = (None, None);
         if settings.clipboard_history {
@@ -161,6 +152,7 @@ impl Results {
             engine: Mutex::new(engine),
             apps: RwLock::default(),
             scanned: Mutex::new(None),
+            app_items: Mutex::default(),
             clipboard,
             _watcher: watcher,
             before: AtomicIsize::new(0),
@@ -189,14 +181,15 @@ impl Results {
             let start = Instant::now();
             let found = windows::installed_apps();
             let store = found.iter().filter(|a| a.kind == AppKind::Store).count();
-            let mut items = command_items();
+            let mut items = vec![];
             items.extend(found.iter().map(|a| {
                 Item::new(format!("app:{}", a.id), &a.name).keywords(a.keywords.iter().map(String::as_str))
             }));
             let count = found.len();
             *shared.apps.write().unwrap_or_else(|e| e.into_inner()) =
                 found.into_iter().map(|a| (format!("app:{}", a.id), a)).collect();
-            lock(&shared.engine).set_items(items);
+            *lock(&shared.app_items) = items;
+            shared.refresh_items(&app.state::<App>().features);
             app.state::<App>()
                 .log
                 .write(format!("apps found={count} store={store} ms={}", start.elapsed().as_millis()));
@@ -204,51 +197,62 @@ impl Results {
         });
     }
 
-    pub fn search(&self, view: &str, query: &str) -> Vec<Row> {
-        match view {
+    pub fn search(&self, features: &Features, view: &str, query: &str) -> Result<Vec<Row>, String> {
+        Ok(match view {
             "clipboard" => self.clipboard_rows(query),
             "emoji" => emoji_rows(query),
-            _ => self.root_rows(query),
-        }
+            "root" => self.root_rows(features, query),
+            _ => features.rows(view, query)?,
+        })
     }
 
-    fn root_rows(&self, query: &str) -> Vec<Row> {
+    fn root_rows(&self, features: &Features, query: &str) -> Vec<Row> {
         let blank = query.trim().is_empty();
         let hits = lock(&self.0.engine).query(query, now(), RESULTS);
         // Only quicklinks means nothing matched, or a keyword such as `g` was used.
         let only_links = hits.iter().all(|h| matches!(h, Hit::Quicklink { .. }));
-        let mut rows: Vec<Row> = hits.into_iter().filter_map(|h| self.row(h, only_links)).collect();
+        let commands = features.commands();
+        let mut rows: Vec<Row> =
+            hits.into_iter().filter_map(|h| self.row(h, only_links, &commands)).collect();
         if blank {
             rows.retain(|r| r.id.starts_with("app:"));
             rows.truncate(SUGGESTIONS);
             rows.iter_mut().for_each(|r| r.section = "Suggestions".into());
+            rows.splice(0..0, features.home_rows());
             rows.extend(COMMANDS.iter().map(|c| command_row(c.id, c.title, "Commands")));
+            rows.extend(commands.iter().map(|(id, c)| feature_row(id, c, "Commands")));
+        } else {
+            rows.extend(features.search(query));
         }
         rows
     }
 
-    fn row(&self, hit: Hit, only_links: bool) -> Option<Row> {
+    fn row(&self, hit: Hit, only_links: bool, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
         Some(match hit {
             Hit::Calculation { expression, display, copy, .. } => Row {
                 id: format!("calc:{copy}"),
                 title: display,
                 subtitle: expression,
                 section: "Calculator".into(),
-                actions: vec![COPY_ANSWER],
+                actions: vec![act("answer")],
                 ..Row::default()
             },
             Hit::Item { id, title, highlights, .. } if id.starts_with("cmd:") => {
                 Row { highlights: spans(highlights), ..command_row(&id, &title, "Results") }
             }
+            Hit::Item { id, highlights, .. } if id.starts_with("f:") => {
+                let (_, command) = commands.iter().find(|(known, _)| *known == id)?;
+                Row { highlights: spans(highlights), ..feature_row(&id, command, "Results") }
+            }
             Hit::Item { id, title, highlights, .. } => {
                 let apps = self.0.apps.read().unwrap_or_else(|e| e.into_inner());
                 let app = apps.get(&id)?;
-                let mut actions = vec![LAUNCH];
+                let mut actions = vec![act("launch")];
                 if app.kind == AppKind::Desktop {
-                    actions.push(ADMIN);
+                    actions.push(act("admin"));
                 }
                 if app.path.is_some() {
-                    actions.push(COPY_PATH);
+                    actions.push(act("copy-path"));
                 }
                 Row {
                     subtitle: app.subtitle.clone().unwrap_or_default(),
@@ -269,7 +273,7 @@ impl Results {
                 accessory: "Quicklink".into(),
                 section: if only_links { "Quicklinks" } else { "Results" }.into(),
                 symbol: "link".into(),
-                actions: vec![OPEN],
+                actions: vec![act("open")],
                 ..Row::default()
             },
             Hit::Emoji { char, name, .. } => emoji_row(&char, &name, "Emoji"),
@@ -283,8 +287,10 @@ impl Results {
     }
 
     /// A data URL for the row's picture. Slow, so the panel asks for each visible row on its own.
-    pub fn icon(&self, id: &str) -> Option<String> {
-        let png = if let Some(clip) = id.strip_prefix("clip:") {
+    pub fn icon(&self, features: &Features, id: &str) -> Option<String> {
+        let png = if let Some(rest) = id.strip_prefix("f:") {
+            features.icon(rest)?
+        } else if let Some(clip) = id.strip_prefix("clip:") {
             self.0.clipboard.as_ref()?.image_png(clip).filter(|p| p.len() <= PREVIEW_BYTES)?
         } else {
             let app = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(id)?.clone();
@@ -297,6 +303,13 @@ impl Results {
         let (kind, rest) = id.split_once(':').unwrap_or((id, ""));
         match (kind, action) {
             ("cmd", _) => self.command(app, rest),
+            ("f", _) => {
+                let done = app.state::<App>().features.run(rest, action, query)?;
+                if action == "open" {
+                    self.used(app, query, id);
+                }
+                Ok(done)
+            }
             ("app", _) => {
                 let gone = "That app is no longer installed.";
                 let found = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned().ok_or(gone)?;
@@ -384,8 +397,20 @@ impl Results {
     }
 }
 
-fn command_items() -> Vec<Item> {
-    COMMANDS.iter().map(|c| Item::new(c.id, c.title).keywords(c.keywords.iter().copied())).collect()
+fn command_items(features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
+    let own = COMMANDS.iter().map(|c| Item::new(c.id, c.title).keywords(c.keywords.iter().copied()));
+    let added = features.iter().map(|(id, c)| Item::new(id, &c.title).keywords(c.keywords.iter().map(String::as_str)));
+    own.chain(added).collect()
+}
+
+/// Every command a hotkey can be given to: id, title and suggested keys.
+pub fn commands(features: &Features) -> Vec<(String, String, Option<String>)> {
+    let own = COMMANDS.iter().map(|c| (c.id.to_string(), c.title.to_string(), None));
+    own.chain(features.commands().into_iter().map(|(id, c)| (id, c.title, c.suggested_hotkey))).collect()
+}
+
+fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
+    Row { subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) }
 }
 
 fn command_row(id: &str, title: &str, section: &str) -> Row {
@@ -395,7 +420,7 @@ fn command_row(id: &str, title: &str, section: &str) -> Row {
         accessory: "Command".into(),
         section: section.into(),
         symbol: symbol(id).into(),
-        actions: vec![OPEN],
+        actions: vec![act("open")],
         ..Row::default()
     }
 }
@@ -406,7 +431,7 @@ fn emoji_row(char: &str, name: &str, section: &str) -> Row {
         title: name.into(),
         section: section.into(),
         symbol: char.into(),
-        actions: vec![PASTE, COPY],
+        actions: vec![act("paste"), act("copy")],
         ..Row::default()
     }
 }
@@ -434,7 +459,7 @@ fn clip_row(item: ClipItem, now: u64) -> Row {
         section: if pinned { "Pinned" } else { "Recent" }.into(),
         has_icon: item.kind == ClipKind::Image,
         symbol: symbol.into(),
-        actions: vec![PASTE, COPY, if pinned { UNPIN } else { PIN }, DELETE],
+        actions: vec![act("paste"), act("copy"), if pinned { act("unpin") } else { act("pin") }, act("delete")],
         ..Row::default()
     }
 }
@@ -455,16 +480,6 @@ fn host(url: &str) -> String {
 
 fn spans<T: Into<(usize, usize)>>(spans: Vec<T>) -> Vec<(usize, usize)> {
     spans.into_iter().map(Into::into).collect()
-}
-
-/// Writes beside the file and swaps it in, so a crash cannot leave half a file.
-fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let part = path.with_extension("part");
-    path.parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|_| fs::write(&part, bytes))
-        .and_then(|_| fs::rename(&part, path))
-        .map_err(|e| e.to_string())
 }
 
 fn load_quicklinks(engine: &mut Engine, path: &Path) -> Result<(), String> {

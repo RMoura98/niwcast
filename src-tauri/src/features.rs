@@ -1,0 +1,404 @@
+//! Loads the feature crates and gives each one its own `Host`.
+use crate::{
+    panel,
+    settings::{merge, save},
+    App,
+};
+use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Window};
+use niwcast_windows as windows;
+use serde_json::json;
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, OnceLock, RwLock,
+    },
+    time::Duration,
+};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+type Create = fn(HostRef) -> Result<Box<dyn Feature>>;
+
+/// Every area that is joined. Add one line for each.
+const AREAS: &[(&str, Create)] = &[];
+
+struct Loaded {
+    id: &'static str,
+    feature: std::result::Result<Box<dyn Feature>, String>,
+}
+
+#[derive(Default)]
+pub struct Features {
+    loaded: OnceLock<Vec<Loaded>>,
+    commands: RwLock<Vec<(String, Command)>>,
+}
+
+impl Features {
+    /// Runs once, after `App` is in place, because a feature may use its host straight away.
+    pub fn load(&self, app: &AppHandle) {
+        let state = app.state::<App>();
+        let loaded = AREAS.iter().map(|&(id, create)| {
+            let host = Arc::new(AppHost { app: app.clone(), area: id });
+            let feature = fs::create_dir_all(host.data_dir()).map_err(|e| e.to_string()).and_then(|_| create(host));
+            match &feature {
+                Ok(_) => state.log.write(format!("feature {id} loaded")),
+                Err(e) => state.log.write(format!("feature {id} failed: {e}")),
+            }
+            Loaded { id, feature }
+        });
+        let _ = self.loaded.set(loaded.collect());
+        for (id, feature) in self.each() {
+            feature.settings_changed(&self.settings(app, id));
+        }
+        self.read_commands();
+    }
+
+    fn each(&self) -> impl Iterator<Item = (&'static str, &dyn Feature)> {
+        self.loaded.get().into_iter().flatten().filter_map(|l| Some((l.id, l.feature.as_deref().ok()?)))
+    }
+
+    fn get(&self, area: &str) -> Result<&dyn Feature> {
+        match self.loaded.get().into_iter().flatten().find(|l| l.id == area).map(|l| &l.feature) {
+            Some(Ok(feature)) => Ok(feature.as_ref()),
+            Some(Err(e)) => Err(e.clone()),
+            None => Err("That feature is not part of this version.".into()),
+        }
+    }
+
+    /// `area/rest` to the feature and `rest`.
+    fn route<'a>(&self, path: &'a str) -> Result<(&dyn Feature, &'a str)> {
+        let (area, rest) = path.split_once('/').ok_or("Unknown result.")?;
+        Ok((self.get(area)?, rest))
+    }
+
+    fn read_commands(&self) {
+        let all = self
+            .each()
+            .flat_map(|(area, f)| f.commands().into_iter().map(move |c| (format!("f:{area}/{}", c.id), c)))
+            .collect();
+        *self.commands.write().unwrap_or_else(|e| e.into_inner()) = all;
+    }
+
+    /// Full ids, such as `f:notes/search`.
+    pub fn commands(&self) -> Vec<(String, Command)> {
+        self.commands.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn search(&self, query: &str) -> Vec<Row> {
+        self.each().flat_map(|(area, f)| f.search(query).into_iter().map(move |r| own(area, r))).collect()
+    }
+
+    pub fn home_rows(&self) -> Vec<Row> {
+        self.each().flat_map(|(area, f)| f.home_rows().into_iter().map(move |r| own(area, r))).collect()
+    }
+
+    pub fn rows(&self, view: &str, query: &str) -> Result<Vec<Row>> {
+        let (feature, name) = self.route(view)?;
+        let area = feature.id();
+        Ok(feature.rows(name, query)?.into_iter().map(|r| own(area, r)).collect())
+    }
+
+    pub fn run(&self, path: &str, action: &str, query: &str) -> Result<Outcome> {
+        let (feature, id) = self.route(path)?;
+        Ok(match feature.run(id, action, query)? {
+            Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
+            other => other,
+        })
+    }
+
+    pub fn icon(&self, path: &str) -> Option<Vec<u8>> {
+        let (feature, id) = self.route(path).ok()?;
+        feature.icon(id)
+    }
+
+    pub fn call(&self, area: &str, method: &str, args: Value) -> Result<Value> {
+        self.get(area)?.call(method, args)
+    }
+
+    pub fn settings(&self, app: &AppHandle, area: &str) -> Value {
+        let defaults = self.get(area).map_or_else(|_| json!({}), |f| f.default_settings());
+        merge(defaults, app.state::<App>().settings().features.get(area))
+    }
+
+    pub fn save_settings(&self, app: &AppHandle, area: &str, settings: Value) -> Result {
+        if !settings.is_object() {
+            return Err("Settings must be an object.".into());
+        }
+        app.state::<App>().change_settings(|s| {
+            s.features.insert(area.into(), settings);
+        })?;
+        if let Ok(feature) = self.get(area) {
+            feature.settings_changed(&self.settings(app, area));
+        }
+        Ok(())
+    }
+
+    /// For the settings page: every area with its fields, or why it did not start.
+    pub fn describe(&self, app: &AppHandle) -> Vec<Value> {
+        let describe = |l: &Loaded| {
+            let (schema, error) = match &l.feature {
+                Ok(f) => (f.settings_schema(), None),
+                Err(e) => (vec![], Some(e)),
+            };
+            json!({ "id": l.id, "schema": schema, "values": self.settings(app, l.id), "error": error })
+        };
+        self.loaded.get().into_iter().flatten().map(describe).collect()
+    }
+
+    /// Which areas ship `view.js` and `style.css`.
+    pub fn pages(&self, app: &AppHandle) -> Vec<Value> {
+        let has = |id: &str, file: &str| app.asset_resolver().get(format!("features/{id}/{file}")).is_some();
+        self.each()
+            .map(|(id, _)| json!({ "id": id, "view": has(id, "view.js"), "style": has(id, "style.css") }))
+            .collect()
+    }
+
+    pub fn stop(&self) {
+        self.each().for_each(|(_, f)| f.stop());
+    }
+}
+
+fn own(area: &str, mut row: Row) -> Row {
+    row.id = format!("f:{area}/{}", row.id);
+    if row.actions.is_empty() {
+        row.actions.push(niwcast_feature::Action::new("open", "Open", "Enter"));
+    }
+    row
+}
+
+struct AppHost {
+    app: AppHandle,
+    area: &'static str,
+}
+
+impl AppHost {
+    fn secrets_path(&self) -> PathBuf {
+        secrets_path(&self.app, self.area)
+    }
+}
+
+fn secrets_path(app: &AppHandle, area: &str) -> PathBuf {
+    app.path().app_local_data_dir().unwrap_or_default().join("secrets").join(format!("{area}.bin"))
+}
+
+type Secrets = std::collections::BTreeMap<String, String>;
+
+fn read_secrets(path: &Path) -> Secrets {
+    fs::read(path)
+        .ok()
+        .and_then(|b| windows::unprotect(&b).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// One at a time, so two saves cannot lose each other's change.
+static SECRETS: Mutex<()> = Mutex::new(());
+
+impl Host for AppHost {
+    fn data_dir(&self) -> PathBuf {
+        self.app.path().app_local_data_dir().unwrap_or_default().join("features").join(self.area)
+    }
+
+    fn settings(&self) -> Value {
+        self.app.state::<App>().features.settings(&self.app, self.area)
+    }
+
+    fn save_settings(&self, settings: Value) -> Result {
+        self.app.state::<App>().features.save_settings(&self.app, self.area, settings)
+    }
+
+    fn secret(&self, name: &str) -> Option<String> {
+        let _guard = SECRETS.lock();
+        read_secrets(&self.secrets_path()).remove(name)
+    }
+
+    fn set_secret(&self, name: &str, value: Option<&str>) -> Result {
+        set_secret(&self.app, self.area, name, value)
+    }
+
+    fn emit(&self, event: &str, payload: Value) {
+        let _ = self.app.emit("feature", json!({ "area": self.area, "event": event, "payload": payload }));
+        if event == "home" {
+            let _ = self.app.emit("results-changed", "root");
+        }
+    }
+
+    fn commands_changed(&self) {
+        let (app, area) = (self.app.clone(), self.area);
+        // On its own thread: a feature may call this while it holds a lock that `commands()` needs.
+        std::thread::spawn(move || {
+            let state = app.state::<App>();
+            state.features.read_commands();
+            state.results.refresh_items(&state.features);
+            state.log.write(format!("feature {area} changed its commands"));
+            let _ = app.emit("results-changed", "root");
+        });
+    }
+
+    fn log(&self, message: &str) {
+        self.app.state::<App>().log.write(format!("[{}] {message}", self.area));
+    }
+
+    fn ask(&self, area: &str, method: &str, args: Value) -> Result<Value> {
+        self.app.state::<App>().features.call(area, method, args)
+    }
+
+    fn toast(&self, message: &str) {
+        toast(&self.app, message);
+    }
+
+    fn show_view(&self, view: &str) {
+        panel::show_view(&self.app, &format!("{}/{view}", self.area), self.area);
+    }
+
+    fn hide_panel(&self) {
+        panel::hide(&self.app, self.area);
+    }
+
+    fn open_window(&self, window: Window) -> Result {
+        let label = self.label(&window.name)?;
+        if let Some(open) = self.app.get_webview_window(&label) {
+            return open.show().and_then(|_| open.set_focus()).map_err(|e| e.to_string());
+        }
+        let page = Path::new(&window.page);
+        if !page.components().all(|c| matches!(c, Component::Normal(_))) {
+            return Err("That page is outside the feature's folder.".into());
+        }
+        let url = WebviewUrl::App(format!("features/{}/{}", self.area, window.page).into());
+        let mut builder = WebviewWindowBuilder::new(&self.app, label, url)
+            .title(&window.title)
+            .inner_size(window.width, window.height)
+            .resizable(window.resizable)
+            .always_on_top(window.always_on_top)
+            .focused(window.focus)
+            .focusable(window.focus)
+            .transparent(window.transparent)
+            .shadow(!window.transparent)
+            .decorations(window.decorations)
+            .skip_taskbar(!window.decorations)
+            .visible(false);
+        if window.position.is_none() {
+            builder = builder.center();
+        }
+        let built = builder.build().map_err(|e| e.to_string())?;
+        if let Some((x, y)) = window.position {
+            let _ = built.set_position(PhysicalPosition::new(x, y));
+        }
+        built.show().map_err(|e| e.to_string())
+    }
+
+    fn close_window(&self, name: &str) {
+        if let Some(open) = self.label(name).ok().and_then(|l| self.app.get_webview_window(&l)) {
+            let _ = open.close();
+        }
+    }
+
+    fn target_window(&self) -> isize {
+        let state = self.app.state::<App>();
+        if state.visible.load(Ordering::SeqCst) {
+            state.results.before()
+        } else {
+            windows::focused_window()
+        }
+    }
+
+    fn paste_text(&self, text: &str) -> Result {
+        let target = self.target_window();
+        windows::set_clipboard_text(text)?;
+        panel::hide(&self.app, self.area);
+        windows::paste_into(target)
+    }
+
+    fn copy_text(&self, text: &str) -> Result {
+        windows::set_clipboard_text(text)
+    }
+
+    fn open_url(&self, url: &str) -> Result {
+        windows::open_url(url)
+    }
+}
+
+impl AppHost {
+    fn label(&self, name: &str) -> Result<String> {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err("A window name can only have letters, digits, - and _.".into());
+        }
+        Ok(format!("f-{}-{name}", self.area))
+    }
+}
+
+pub fn set_secret(app: &AppHandle, area: &str, name: &str, value: Option<&str>) -> Result {
+    let _guard = SECRETS.lock();
+    let path = secrets_path(app, area);
+    let mut all = read_secrets(&path);
+    match value {
+        Some(v) => all.insert(name.into(), v.into()),
+        None => all.remove(name),
+    };
+    let json = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
+    save(&path, &windows::protect(&json)?)
+}
+
+static TOAST: AtomicU64 = AtomicU64::new(0);
+static TOAST_WINDOW: Mutex<()> = Mutex::new(());
+
+/// Shows a message near the bottom of the screen for about two seconds, without taking focus.
+pub fn toast(app: &AppHandle, message: &str) {
+    let mine = TOAST.fetch_add(1, Ordering::SeqCst) + 1;
+    let (app, message) = (app.clone(), message.to_string());
+    std::thread::spawn(move || {
+        let Some(window) = toast_window(&app) else { return };
+        let monitor = app
+            .cursor_position()
+            .ok()
+            .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+            .or_else(|| app.primary_monitor().ok().flatten());
+        if let (Some(m), Ok(size)) = (monitor, window.outer_size()) {
+            let area = m.work_area();
+            let _ = window.set_position(PhysicalPosition::new(
+                area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+                area.position.y + area.size.height as i32 - size.height as i32 - 24,
+            ));
+        }
+        let _ = window.emit("toast", &message);
+        let _ = window.show();
+        std::thread::sleep(Duration::from_millis(2400));
+        if TOAST.load(Ordering::SeqCst) == mine {
+            let _ = window.hide();
+        }
+    });
+}
+
+fn toast_window(app: &AppHandle) -> Option<WebviewWindow> {
+    let _guard = TOAST_WINDOW.lock();
+    if let Some(window) = app.get_webview_window("toast") {
+        return Some(window);
+    }
+    let (ready, loaded) = std::sync::mpsc::channel();
+    let window = WebviewWindowBuilder::new(app, "toast", WebviewUrl::App("toast.html".into()))
+        .title("Niwcast message")
+        .inner_size(460.0, 56.0)
+        .resizable(false)
+        .always_on_top(true)
+        .focused(false)
+        .focusable(false)
+        .transparent(true)
+        .shadow(false)
+        .decorations(false)
+        .skip_taskbar(true)
+        .visible(false)
+        .on_page_load(move |_, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = ready.send(());
+            }
+        })
+        .build()
+        .ok()?;
+    let _ = window.set_ignore_cursor_events(true);
+    let _ = window.set_size(LogicalSize::new(460.0, 56.0));
+    let _ = loaded.recv_timeout(Duration::from_secs(5));
+    Some(window)
+}
