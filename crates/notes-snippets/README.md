@@ -9,7 +9,7 @@ Crate `niwcast-notes-snippets`, area `notes-snippets`. AGPL-3.0-only. Ported fil
 |---|---|---|
 | `notes.show` Show Notes | Opens the floating editor on the last note | window `notes`, page `notes.html` |
 | `notes.create` Create Note | Opens it on a new note | the same window |
-| `notes.search` Search Notes | Lists notes by title and text | `notes`, drawn by the app from `rows()` |
+| `notes.search` Search Notes | Lists notes by title and text | `notes` |
 | `snippets.search` Search Snippets | List and preview; paste, copy, edit, pin, delete | `snippets` |
 | `snippets.create` Create Snippet | The editor. A hotkey starts it with the selected text | `snippet-editor` |
 | `define` Define Word | English dictionary, offline | `define` |
@@ -19,7 +19,9 @@ Typing `define mango` or `def mango` in the launcher also offers the dictionary.
 
 Keys in the notes window: Ctrl+N new, Ctrl+P browse, Ctrl+O folder, Ctrl+F find, F2 rename, Esc or Ctrl+W close, Ctrl+B/I/E/K bold,
 italic, code, link, Ctrl+Shift+X strikethrough, Ctrl+Shift+B quote, Ctrl+Shift+C code block, Ctrl+Shift+7/8/9 lists,
-Ctrl+Shift+0 to 3 headings, Ctrl+Shift+T formatting bar.
+Ctrl+Shift+0 to 3 headings, Ctrl+Shift+T formatting bar. The window grows with its note from 180 to 860 high, until someone drags it
+to a height of their own; the button that then appears turns it back on. Double-click the bar: to the corner. Its place is remembered.
+Deleting a note or a snippet asks first, in the page (`ui/ask.js`).
 
 ## What the app has to do
 
@@ -31,6 +33,11 @@ Ctrl+Shift+0 to 3 headings, Ctrl+Shift+T formatting bar.
    `../../style.css`, `../../icons.js` and `../../bridge.js`. For a light theme it needs the same `data-theme` on `<html>` as the panel.
 4. The panel must let `ctx.searchVisible(false)` views keep the focus. They handle their own keys and clicks and stop them from
    bubbling, except Esc, Ctrl+K and Ctrl+comma.
+5. `Command.actions` and `kind`, from `patches/files-system-app.patch`, give snippets Edit (Ctrl+E) and Copy in the main search. Once
+   that feature crate is in, apply `patches/notes-snippets-actions.patch`. `run("snippet.<hash>", "edit" or "copy")` works already.
+6. `ctx.back()` from `snippet-editor` to the main search should keep what was typed there. From Search Snippets, this crate
+   restores the search itself.
+7. Tinycast's tints: `notes.*` yellow; `snippets.*`, `snippet.*` and `define` brown.
 
 ### Text in other apps, for other areas: `niwcast_notes_snippets::text`
 
@@ -47,6 +54,7 @@ Short text is typed as Unicode keys. Longer text goes through the clipboard, and
 something else was copied meanwhile. Nothing is typed or read in a password field, or if another window came to the front.
 
 Raycast import: call `snippets.import` with `{ "snippets": [{ "name", "text", "keyword" }] }`. Returns how many were new.
+Backup and sync: `collections()` lists `notes` and `snippets`, with `export` and `import`. An unknown key adds; importing twice adds nothing.
 
 ## 2. Settings and stored data
 
@@ -55,13 +63,15 @@ Raycast import: call `snippets.import` with `{ "snippets": [{ "name", "text", "k
 | `notesEnabled` | Enable Notes | on |
 | `notesRendersMarkdown` | Render Markdown | on |
 | `notesShowsFormattingBar` | Show Formatting Bar | on |
+| `notesShowsInTray` | Show in System Tray | off |
 | `notesFolder` | Notes Folder | empty: `Notes` in the data folder |
 | `snippetsEnabled` | Enable snippets | **off** |
 | `snippetsShowInLauncher` | Show in launcher | on |
 | `snippetDefaultAction` | Default action | Paste (or Copy to Clipboard) |
 | `snippetsFolder` | Snippets Folder | empty: `Snippets` in the data folder |
 
-Notes and snippets are plain `.md` files; a note's file name is its title. `current-note.txt` remembers the last note.
+Notes and snippets are plain `.md` files; a note's file name is its title. `current-note.txt` remembers the last note,
+`notes-window.json` the window's place.
 Deleting moves files to the Recycle Bin.
 
 **Typing is watched only while "Enable snippets" is on**, and the setting says so. The listener keeps as many characters as the longest
@@ -72,10 +82,9 @@ except the notes window. A program that draws its own password field without tel
 
 | Tinycast | Here |
 |---|---|
-| Show in Menu Bar (notes) | Left out: features have no tray icon of their own |
 | Watches the snippets folder | Read again when Search Snippets opens and at startup |
 | Copy Deeplink to a note | Left out: Niwcast has no links of its own |
-| Fit Window to Note, double-click moves to the corner, remembers its place | Left out: a feature can't move or resize its window |
+| Notes start off | On, since opening a note is always the person's own choice |
 | Imports Raycast's export file | Only `snippets.import` above; the settings thread reads the file |
 | macOS dictionary, other languages | English only, from Open English WordNet, since Windows has no dictionary to ask |
 | ⌥⌘1 to 3 and ⌥⌘C | Ctrl+Shift, because Ctrl+Alt is AltGr and types characters on many keyboards |
@@ -95,7 +104,7 @@ First the crate's own tests. They should take under a minute, and open small win
 |---|---|---|
 | 1 | Create Note. Type `# Shop`, Enter, `[] milk`, Enter, `eggs`. Click the first box | Large heading, two checkboxes, the first ticked. `Untitled.md` has the same text within a second |
 | 2 | Ctrl+P, `milk`, Enter; F2, `Food`, Enter; drag the window by its top; Esc | Finds it, renames the file, moves, closes |
-| 3 | Search Notes, open the menu, Move to Recycle Bin | Gone from the list, there in the Recycle Bin |
+| 3 | Search Notes, Ctrl+Shift+Delete, Esc; again, Enter | Asks. Esc keeps the note, Enter puts it in the Recycle Bin |
 | 4 | Search Snippets, Enter to turn on, Ctrl+N. Text `Hi {argument name="Who"}, {date}{cursor}!`, name `Hello`, keyword `!hi`, Ctrl+Enter | Listed with its keyword |
 | 5 | Copy the word `mine` in Notepad. Type `!hi` | Keyword goes, Niwcast asks for Who. Type `Ana`, Enter: `Hi Ana, <date>!` with the caret before `!` |
 | 6 | Ctrl+V in Notepad | `mine`: the clipboard is unchanged. Nothing from step 5 is in the clipboard history |
@@ -104,15 +113,21 @@ First the crate's own tests. They should take under a minute, and open small win
 | 9 | Snippet `<{selection}>`. Select a word in Notepad, open the launcher, run it | The word with brackets around it |
 | 10 | Type `!hi` in a window running as administrator | Nothing happens, and Niwcast keeps working |
 | 11 | `define run` in the launcher, Enter; Down; Enter | Definitions, then "Copied" |
-| 12 | Turn off Enable snippets, type `!hi` | Stays as typed |
+| 12 | New note, Enter 20 times; Ctrl+A, Delete; drag the lower edge; click the button that appears | Grows downwards with its top still, shrinks, keeps your height, fits again. No flicker |
+| 13 | Move the window, close it, open it; double-click its bar | Opens where it was; goes to the corner without maximising |
+| 14 | Turn on Show in System Tray; left-click the icon twice; right-click | Yellow icon by the clock; opens and closes the note; Create Note and Search Notes. Turn off: gone |
+| 15 | Search Snippets, type `hel`, Ctrl+E, change the text, Ctrl+Enter | "Snippet saved", and the search `hel` is still there |
+| 16 | Find `Hello` in the main search, Ctrl+E, Esc | The editor, then the main search as it was (needs points 5 and 6 above) |
+| 17 | Turn off Enable snippets, type `!hi` | Stays as typed |
 
 ## 5. Tested, and only compiled
 
-Tested on Linux: notes, snippets, templates, keywords, files and dictionary (25 tests); Markdown and its editing (26 tests, with
-Tinycast's own cases); both pages in Chrome against the real Rust code, with the app's stylesheet and security policy.
+Tested on Linux: notes, snippets, templates, keywords, files and dictionary (26 tests); Markdown and its editing (26 tests, with
+Tinycast's own cases); both pages in Chrome against the real Rust code, with the app's stylesheet and security policy (75 checks,
+with a stand-in for resizing the window).
 
 **Only compiled, never run:** everything in `src/win/` (keyword listener, typing and pasting, clipboard loan, reading the
-selection, password check), the Recycle Bin, Windows' date formats, and the ignored tests for them. Wine crashed here before it could start.
+selection, password check, note window size and place, tray icon), the Recycle Bin, Windows' date formats, and the ignored tests for them. Wine crashed here before it could start.
 
 Known limits: Windows' own clipboard history (Win+V) may record text copied to read a selection. Reading a selection through UI
 Automation can switch on a browser's accessibility mode, which uses a little more memory. If a hotkey program types the keyword, it counts as typing.

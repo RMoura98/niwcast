@@ -47,6 +47,11 @@ pub fn list(folder: &Path) -> Result<Vec<Found>, String> {
         .collect())
 }
 
+/// Every file with its text. Fails unless all of them can be read, since sync takes a missing one as deleted.
+pub fn read_all(folder: &Path) -> Result<Vec<(String, String)>, String> {
+    list(folder)?.into_iter().map(|f| Ok((f.name, read(&f.path)?))).collect()
+}
+
 pub fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| error("read", path, &e))?;
     String::from_utf8(bytes).map_err(|_| error("read", path, &std::io::Error::other("it isn't UTF-8 text")))

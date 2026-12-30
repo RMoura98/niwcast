@@ -210,7 +210,7 @@ fn main() {
             let log = Log::open(&paths::logs(&handle));
             let settings_path = paths::config(&handle).join("settings.json");
             let (settings, problem) = Settings::load(&settings_path);
-            let mut problems: Vec<String> = problem.into_iter().collect();
+            let problems: Vec<String> = problem.into_iter().collect();
             log.write(format!("start version={} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()));
 
             let open = MenuItem::with_id(app, "open", "Open Niwcast", true, None::<&str>)?;
@@ -246,7 +246,7 @@ fn main() {
             }
             tray.build(app)?;
 
-            let results = Results::start(app.handle(), &log, &mut problems);
+            let results = Results::start(app.handle(), &log);
             app.manage(App {
                 log,
                 settings: Mutex::new(settings),
@@ -261,6 +261,7 @@ fn main() {
             let state = app.state::<App>();
             state.results.lend_clipboard(&handle);
             state.features.load(&handle);
+            state.results.take_quicklinks(&state.features);
             follow_settings(&handle);
             state.results.scan(&handle);
             std::thread::spawn(move || {

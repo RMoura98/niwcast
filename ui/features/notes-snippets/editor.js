@@ -98,9 +98,10 @@ function drawLine(markdown, index, isRevealed, add) {
 
 /**
  * Makes the editor in `parent`.
+ * `sized()` runs when the text may need more or less room.
  * `changed()` runs after every edit, `moved(formatting)` when the selection or text changed, `open(url)` for a clicked link.
  */
-export function createEditor(parent, { changed, moved, open }) {
+export function createEditor(parent, { changed, moved, open, sized }) {
   let renders = true;
 
   const drawing = ViewPlugin.fromClass(class {
@@ -210,6 +211,7 @@ export function createEditor(parent, { changed, moved, open }) {
     keymap.of([...searchKeymap.filter((k) => ['Mod-f', 'F3', 'Mod-g', 'Escape'].includes(k.key)), ...defaultKeymap, ...historyKeymap]),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) changed();
+      if (update.docChanged || update.geometryChanged || update.transactions.length) sized();
       if (update.docChanged || update.selectionSet) report();
     }),
   ];
@@ -222,6 +224,8 @@ export function createEditor(parent, { changed, moved, open }) {
   const view = new EditorView({ parent, state: EditorState.create({ extensions }) });
   return {
     act, view,
+    /** How much higher the page has to be to show all of the text. Negative when there is room to spare. */
+    lacks: () => view.contentHeight - view.scrollDOM.clientHeight,
     focus: () => view.focus(),
     text: () => view.state.doc.sliceString(0, view.state.doc.length, lineBreak),
     /** Shows another note, with an undo history of its own. */

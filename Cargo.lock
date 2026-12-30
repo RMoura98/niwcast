@@ -2239,6 +2239,7 @@ dependencies = [
  "niwcast-feature",
  "niwcast-files-system",
  "niwcast-notes-snippets",
+ "niwcast-quicklinks",
  "niwcast-settings",
  "niwcast-windows",
  "serde",
@@ -2295,6 +2296,19 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "uuid",
+ "windows",
+]
+
+[[package]]
+name = "niwcast-quicklinks"
+version = "0.1.0"
+dependencies = [
+ "niwcast-core",
+ "niwcast-feature",
+ "niwcast-notes-snippets",
+ "niwcast-windows",
+ "serde",
+ "serde_json",
  "windows",
 ]
 

@@ -199,6 +199,23 @@ impl Settings {
         lock(&self.0.failures).values().cloned().collect()
     }
 
+    /// The command is gone for good, such as a deleted quicklink, so its hotkey and alias go too.
+    pub fn forget(&self, command: &str) {
+        let known = |p: &Prefs| p.shortcuts.contains_key(command) || p.aliases.contains_key(command) || p.hidden.contains(command);
+        if !known(&lock(&self.0.prefs)) {
+            return;
+        }
+        let _one = lock(&self.0.changing);
+        let done = self.0.change_prefs(|p| {
+            p.shortcuts.remove(command);
+            p.aliases.remove(command);
+            p.hidden.remove(command);
+        });
+        if let Err(e) = done {
+            self.0.host.log(&format!("a deleted command keeps its shortcut: {e}"));
+        }
+    }
+
     /// Opens Settings on a page, such as `general` or `backup`.
     pub fn show(&self, tab: &str) {
         self.0.show_settings(tab);

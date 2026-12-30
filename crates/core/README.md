@@ -120,6 +120,8 @@ When a result has `usesCalendar`, its answer moves with the clock, so ask again 
 ## Changed since the first version
 
 - `calc::calculate` takes `now` as a third argument. `Engine::query` already passes it.
+- Third version, for the quicklinks feature: `Quicklink::created_at`, `QuicklinkLibrary::put` (adds or replaces by id),
+  `Engine::set_quicklinks` (a deleted one loses its favorite slot and ranking), `quicklinks::has_placeholder`. Nothing was removed.
 - `Quicklink::is_fallback` is gone, and `query` no longer adds fallbacks. Call `fallbacks(query)`.
 - `Hit::Emoji` has `text`, and there are three new kinds of hit.
 

@@ -8,19 +8,19 @@ use crate::{
     App,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{Datelike, Local, Timelike};
+use chrono::Local;
 use niwcast_core::{
     calc::{calculate, Answer, CalcResult, Feed, NumberFormat, RateStatus},
     color::Color,
-    quicklinks::{Destination, Quicklink, QuicklinkLibrary},
-    Context, Engine, Hit, Item, LocalTime,
+    quicklinks::QuicklinkLibrary,
+    Engine, Hit, Item,
 };
 use niwcast_feature::{Action, Outcome, Row, Value};
 use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -38,12 +38,16 @@ const RESCAN_AFTER: Duration = Duration::from_secs(300);
 const ICON_SIZE: u32 = 64;
 /// Clipboard entries listed at once. Searching reaches the older ones.
 const CLIPS: usize = 300;
+/// Commands for one quicklink each, there for their hotkeys. Search finds the quicklinks themselves.
+const SINGLE_LINK: &str = "f:quicklinks/link.";
 
 pub fn act(id: &str) -> Action {
     let (label, keys) = match id {
         "launch" => return Action::new("open", "Open Application", "Enter"),
         "command" => return Action::new("open", "Run Command", "Enter"),
         "link" => return Action::new("open", "Open Quicklink", "Enter"),
+        "edit-link" => return Action::new("edit", "Edit Quicklink", "Ctrl+E"),
+        "copy-link" => return Action::new("copy", "Copy Link", "Ctrl+Shift+C"),
         "answer" => return Action::new("copy", "Copy Answer", "Enter"),
         "unpin" => return Action::new("pin", "Unpin Entry", "Ctrl+."),
         "favorite" => ("Add to Favorites", "Ctrl+."),
@@ -76,7 +80,6 @@ const COMMANDS: &[Command] = &[
     Command { id: "cmd:clipboard", title: "Clipboard History", keywords: &["paste", "copied"] },
     Command { id: "cmd:paste-next", title: "Paste Sequentially", keywords: &["clipboard", "queue"] },
     Command { id: "cmd:emoji", title: "Search Emoji & Symbols", keywords: &["symbols", "smileys"] },
-    Command { id: "cmd:quicklinks", title: "Edit Quicklinks", keywords: &["links", "bookmarks"] },
     Command { id: "cmd:log", title: "Show Log", keywords: &["debug"] },
     Command { id: "cmd:quit", title: "Quit Niwcast", keywords: &["exit"] },
 ];
@@ -85,7 +88,6 @@ fn symbol(command: &str) -> &'static str {
     match command {
         "cmd:clipboard" | "cmd:paste-next" => "clipboard",
         "cmd:emoji" => "emoji",
-        "cmd:quicklinks" => "link",
         "cmd:log" => "log",
         _ => "quit",
     }
@@ -106,8 +108,6 @@ struct Shared {
     /// The window to paste into.
     before: AtomicIsize,
     memory_path: PathBuf,
-    quicklinks_path: PathBuf,
-    quicklinks_read: Mutex<Option<SystemTime>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -142,7 +142,7 @@ impl Shared {
             ..Item::default()
         }));
         if let Some(window) = features.settings_window() {
-            items.retain(|item| !window.is_hidden(&command_key(&item.id)));
+            items.retain(|item| !item.id.starts_with(SINGLE_LINK) && !window.is_hidden(&command_key(&item.id)));
             for item in &mut items {
                 let key = command_key(&item.id);
                 item.alias = window.alias(&key);
@@ -165,11 +165,9 @@ impl Results {
     }
 
     /// `follow` comes next, once `App` is in place.
-    pub fn start(app: &AppHandle, log: &Log, problems: &mut Vec<String>) -> Self {
+    pub fn start(app: &AppHandle, log: &Log) -> Self {
         let dir = paths::data(app);
-        let config = paths::config(app);
         let memory_path = dir.join("memory.json");
-        let quicklinks_path = config.join("quicklinks.json");
 
         let language = sys_locale::get_locale().unwrap_or_default();
         let mut engine = Engine::new(&[language.as_str()]);
@@ -178,10 +176,6 @@ impl Results {
                 log.write(format!("memory.json is damaged, starting fresh: {e}"));
                 let _ = fs::rename(&memory_path, memory_path.with_extension("damaged.json"));
             }
-        }
-        if let Err(e) = load_quicklinks(&mut engine, &quicklinks_path) {
-            log.write(format!("quicklinks: {e}"));
-            problems.push(format!("Quicklinks: {e}"));
         }
         Self(Arc::new(Shared {
             app: app.clone(),
@@ -193,8 +187,6 @@ impl Results {
             clipboard: Mutex::default(),
             before: AtomicIsize::new(0),
             memory_path,
-            quicklinks_path,
-            quicklinks_read: Mutex::default(),
         }))
     }
 
@@ -273,35 +265,6 @@ impl Results {
         all
     }
 
-    /// Quicklinks for backup and sync, by id.
-    pub fn quicklinks(&self) -> Result<BTreeMap<String, Value>, String> {
-        let engine = lock(&self.0.engine);
-        engine.quicklinks.links().iter().map(|l| Ok((l.id.clone(), serde_json::to_value(l).map_err(|e| e.to_string())?))).collect()
-    }
-
-    /// Adds, replaces or deletes one quicklink. An unknown id adds a new one.
-    pub fn import_quicklink(&self, id: &str, value: Option<&Value>) -> Result<(), String> {
-        let mut engine = lock(&self.0.engine);
-        let before = engine.quicklinks.clone();
-        match value {
-            None => engine.quicklinks.remove(id),
-            Some(value) => {
-                let mut link = value.clone();
-                let fields = link.as_object_mut().ok_or("That quicklink can't be read.")?;
-                fields.insert("id".into(), id.into());
-                let link: Quicklink = serde_json::from_value(link).map_err(|_| "That quicklink can't be read.")?;
-                if engine.quicklinks.get(id).is_some() {
-                    engine.quicklinks.update(link).map_err(|e| e.to_string())?;
-                } else {
-                    // Its own id is new, so the same link coming twice is only added once.
-                    engine.quicklinks.merge(vec![link]);
-                }
-            }
-        }
-        let json = serde_json::to_vec_pretty(&engine.quicklinks).map_err(|e| e.to_string())?;
-        save(&self.0.quicklinks_path, &json).inspect_err(|_| engine.quicklinks = before)
-    }
-
     /// Call just before the panel takes focus.
     pub fn opening(&self, app: &AppHandle) {
         self.0.before.store(windows::focused_window(), Ordering::SeqCst);
@@ -312,21 +275,7 @@ impl Results {
             let format = if english { NumberFormat::ENGLISH } else { region.format };
             (settings.clock, settings.format, settings.region) = (region.clock, format, region.currency);
         }
-        self.reload_quicklinks(app);
         self.scan(app);
-    }
-
-    /// Picks up changes made to quicklinks.json in an editor.
-    fn reload_quicklinks(&self, app: &AppHandle) {
-        let changed = fs::metadata(&self.0.quicklinks_path).and_then(|m| m.modified()).ok();
-        let mut seen = lock(&self.0.quicklinks_read);
-        if changed.is_none() || *seen == changed {
-            return;
-        }
-        *seen = changed;
-        if let Err(e) = load_quicklinks(&mut lock(&self.0.engine), &self.0.quicklinks_path) {
-            app.state::<App>().log.write(format!("quicklinks: {e}"));
-        }
     }
 
     /// Reads the installed apps in the background, unless that was done moments ago.
@@ -405,7 +354,8 @@ impl Results {
             rows.splice(0..0, favorites.into_iter().chain(features.home_rows()));
             let hidden = |id: &str| features.settings_window().is_some_and(|w| w.is_hidden(&command_key(id)));
             let own = available(&settings).map(|c| command_row(c.id, c.title, "Commands"));
-            let added = commands.iter().map(|(id, c)| feature_row(id, c, "Commands"));
+            let added = commands.iter().filter(|(id, _)| !id.starts_with(SINGLE_LINK));
+            let added = added.map(|(id, c)| feature_row(id, c, "Commands"));
             rows.extend(own.chain(added).filter(|r| !pinned.contains(&r.id) && !hidden(&r.id)));
         } else {
             rows.retain(|r| settings.emoji_search || !r.id.starts_with("emoji:"));
@@ -477,14 +427,14 @@ impl Results {
                     ..Row::default()
                 }
             }
-            Hit::Quicklink { id, name, text, .. } => Row {
+            Hit::Quicklink { id, name, icon, text, .. } => Row {
                 id: format!("link:{id}"),
                 title: name,
                 subtitle: text,
                 accessory: "Quicklink".into(),
                 section: "Results".into(),
-                symbol: "link".into(),
-                actions: vec![act("link")],
+                symbol: icon.unwrap_or("link".into()),
+                actions: vec![act("link"), act("edit-link"), act("copy-link")],
                 ..Row::default()
             },
             hit @ Hit::Emoji { .. } => emoji_row(hit, "Emoji", false)?,
@@ -653,8 +603,8 @@ impl Results {
                 self.used(query, id);
                 Ok(Outcome::Close)
             }
-            ("link", _) => self.open_quicklink(rest, query),
-            ("fallback", _) => self.open_link(rest, query, query),
+            ("link", _) => self.open_quicklink(rest, action, query),
+            ("fallback", _) => self.open_link(rest, "open", query, query),
             ("web", _) => windows::open_url(rest).map(|_| Outcome::Close),
             ("color", _) => {
                 let formats = Color::parse(rest).ok_or("That colour is no longer available.")?.formats();
@@ -722,10 +672,9 @@ impl Results {
         }
     }
 
-    fn open_quicklink(&self, id: &str, query: &str) -> Result<Outcome, String> {
+    fn open_quicklink(&self, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
         let text = {
             let engine = lock(&self.0.engine);
-            let link = engine.quicklinks.get(id).ok_or("That quicklink is no longer available.")?;
             let text = engine
                 .query(query, now(), RESULTS)
                 .into_iter()
@@ -734,35 +683,51 @@ impl Results {
                     _ => None,
                 })
                 .unwrap_or_default();
-            if text.is_empty() && link.arguments().iter().any(|a| !a.is_optional) {
-                return Ok(match &link.alias {
-                    Some(alias) => Outcome::Fill(format!("{alias} ")),
-                    None => Outcome::Status(format!("Add an alias to {} to type text after it.", link.name)),
-                });
-            }
             text
         };
-        self.open_link(id, &text, query)
+        self.open_link(id, action, &text, query)
     }
 
-    fn open_link(&self, id: &str, text: &str, query: &str) -> Result<Outcome, String> {
-        let destination = {
-            let engine = lock(&self.0.engine);
-            let context = Context { clipboard: self.recent_text(), now: local_time(), ..Context::default() };
-            let home = std::env::var("USERPROFILE").unwrap_or_default();
-            engine.open_quicklink(id, text, &context, &home).map_err(|e| e.to_string())?
-        };
-        match destination {
-            Destination::Web(url) => windows::open_url(&url)?,
-            Destination::Network(t) | Destination::Deeplink(t) | Destination::Path(t) => windows::open_target(&t)?,
+    /// The quicklinks feature knows how: which values are missing, which program, and the selected text.
+    fn open_link(&self, id: &str, action: &str, text: &str, query: &str) -> Result<Outcome, String> {
+        let done = self.0.app.state::<App>().features.run(&format!("quicklinks/{id}"), action, text)?;
+        if action == "open" && done == Outcome::Close {
+            self.used(query, id);
         }
-        self.used(query, id);
-        Ok(Outcome::Close)
+        Ok(done)
+    }
+
+    /// The quicklinks feature owns the list. Without it the four starter searches stay.
+    pub fn take_quicklinks(&self, features: &Features) {
+        let read = features.call("quicklinks", "library", Value::Null);
+        let read = read.and_then(|list| QuicklinkLibrary::from_json(&list.to_string()).map_err(|e| e.to_string()));
+        let library = match read {
+            Ok(library) => library,
+            Err(e) => return self.0.app.state::<App>().log.write(format!("quicklinks not read: {e}")),
+        };
+        let gone: Vec<String> = {
+            let mut engine = lock(&self.0.engine);
+            let gone = engine.quicklinks.links().iter().filter(|l| library.get(&l.id).is_none()).map(|l| l.id.clone());
+            let gone = gone.collect();
+            engine.set_quicklinks(library);
+            gone
+        };
+        if let Some(window) = features.settings_window() {
+            for id in gone {
+                window.forget(&format!("quicklinks:{}", niwcast_quicklinks::command_id(&id)));
+            }
+        }
     }
 
     /// Snippets borrow the clipboard to paste, and what they put there is kept out of the history.
     pub fn lend_clipboard(&self, app: &AppHandle) {
         let (pausing, reading) = (app.clone(), app.clone());
+        let copied = app.clone();
+        niwcast_quicklinks::connect_clipboard(move |count| {
+            let mut texts = copied.state::<App>().results.recent_text();
+            texts.truncate(count);
+            texts
+        });
         connect_clipboard(ClipboardLink {
             borrowing: Box::new(move |on| {
                 if let Some(history) = &pausing.state::<App>().results.0.history() {
@@ -835,7 +800,6 @@ impl Results {
                 let pasted = history.paste_next(target)?;
                 Ok(if pasted { Outcome::Close } else { Outcome::Status("Nothing left to paste".into()) })
             }
-            "quicklinks" => open_file(&self.0.quicklinks_path),
             "log" => open_file(state.log.path()),
             "quit" => {
                 app.exit(0);
@@ -943,33 +907,6 @@ fn download(url: &str) -> Result<String, (bool, String)> {
     };
     let mut answer = ureq::Agent::from(config).get(url).call().map_err(failed)?;
     answer.body_mut().with_config().limit(1024 * 1024).read_to_string().map_err(failed)
-}
-
-fn local_time() -> LocalTime {
-    let t = Local::now();
-    LocalTime {
-        year: t.year(),
-        month: t.month(),
-        day: t.day(),
-        hour: t.hour(),
-        minute: t.minute(),
-        second: t.second(),
-    }
-}
-
-fn load_quicklinks(engine: &mut Engine, path: &Path) -> Result<(), String> {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            engine.quicklinks =
-                QuicklinkLibrary::from_json(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let json = serde_json::to_vec_pretty(&engine.quicklinks).map_err(|e| e.to_string())?;
-            save(path, &json)
-        }
-        Err(e) => Err(e.to_string()),
-    }
 }
 
 fn show_in_folder(path: &str) -> Result<(), String> {

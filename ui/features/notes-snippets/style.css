@@ -2,10 +2,11 @@
 .f-notes-snippets { --slot: 26px; }
 .f-notes-snippets .split { display: grid; grid-template-columns: 290px 1fr; height: 100%; }
 .f-notes-snippets .list { overflow-y: auto; padding: 6px 8px 8px; border-right: 1px solid var(--line); }
+.f-notes-snippets .list.full { height: 100%; border: 0; }
 .f-notes-snippets .row.off .title { color: var(--faint); }
 .f-notes-snippets .preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .f-notes-snippets .preview pre { flex: 1; overflow: auto; padding: 14px 16px; font: 400 13px/19px "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.f-notes-snippets .preview dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 16px; border-top: 1px solid var(--line); font-weight: 400; }
+.f-notes-snippets .preview dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; padding: 10px 16px; border-top: 1px solid var(--line); font-weight: 400; }
 .f-notes-snippets .preview dt { color: var(--dim); }
 .f-notes-snippets .about { padding: 0 110px; gap: 8px; }
 .f-notes-snippets .about p:first-child { color: var(--text); font-size: 15px; font-weight: 600; }
@@ -41,6 +42,17 @@
 .f-notes-snippets .words button:hover { color: var(--accent); }
 .f-notes-snippets .source { padding: 10px 8px 0; color: var(--faint); font-size: 11px; font-weight: 400; }
 
+.f-notes-snippets .preview .heading { grid-column: 1 / -1; font-size: 12px; font-weight: 600; }
+.f-notes-snippets .preview dd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+
+.f-notes-snippets .shade { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(0 0 0 / .4); }
+.f-notes-snippets .question { width: min(330px, calc(100% - 32px)); padding: 16px; border-radius: 14px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); color: var(--dim); font-weight: 400; text-align: center; overflow-wrap: anywhere; }
+.f-notes-snippets .question-title { margin-bottom: 4px; color: var(--text); font-weight: 600; }
+.f-notes-snippets .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.f-notes-snippets .buttons button { height: 32px; border-radius: 8px; background: var(--select); color: var(--text); font-weight: 500; }
+.f-notes-snippets .buttons .danger { background: #c93a3a; color: #fff; }
+.f-notes-snippets .buttons button:focus { outline: 2px solid var(--text); outline-offset: 1px; }
+
 /* The notes window */
 .f-notes-snippets.notes { display: flex; flex-direction: column; }
 .f-notes-snippets .bar { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 8px 0 16px; }
@@ -67,7 +79,7 @@
 .f-notes-snippets #headings { position: absolute; bottom: 42px; width: 130px; padding: 5px; border-radius: 10px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 8px 24px rgb(0 0 0 / .4); z-index: 5; }
 .f-notes-snippets #headings button { display: block; width: 100%; height: 28px; padding: 0 10px; border-radius: 6px; text-align: left; }
 .f-notes-snippets #headings button:is(:hover, [aria-checked=true]) { background: var(--select); }
-.f-notes-snippets #switcher { position: absolute; top: 44px; left: 12px; right: 12px; max-height: calc(100% - 100px); display: flex; flex-direction: column; border-radius: 10px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); overflow: hidden; z-index: 5; }
+.f-notes-snippets #switcher { position: absolute; top: 44px; left: 12px; right: 12px; max-height: calc(100% - 56px); display: flex; flex-direction: column; border-radius: 10px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); overflow: hidden; z-index: 5; }
 .f-notes-snippets #find { flex: none; height: 36px; padding: 0 14px; border-bottom: 1px solid var(--line); font-weight: 400; user-select: text; }
 .f-notes-snippets #found { overflow-y: auto; padding: 6px; }
 .f-notes-snippets #found .row { height: 34px; }

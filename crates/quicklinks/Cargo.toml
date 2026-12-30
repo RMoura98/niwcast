@@ -1,0 +1,29 @@
+[package]
+name = "niwcast-quicklinks"
+description = "The quicklinks list, editor, import and export for Niwcast"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+niwcast-core = { path = "../core" }
+niwcast-feature = { path = "../feature" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+niwcast-notes-snippets = { path = "../notes-snippets" }
+niwcast-windows = { path = "../windows" }
+
+# Same version Tauri 2.13 uses, so the app builds it once.
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62.2"
+features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+]

@@ -1,0 +1,59 @@
+/* Sizes follow Tinycast (AGPL-3.0): DesignSystem/Theme.swift and Features/Quicklinks/UI. */
+.f-quicklinks .split { display: grid; grid-template-columns: 290px 1fr; height: 100%; }
+.f-quicklinks .list { overflow-y: auto; padding: 6px 8px 8px; outline: 0; }
+.f-quicklinks .split .list { border-right: 1px solid var(--line); }
+.f-quicklinks .row { height: 44px; }
+.f-quicklinks .names { flex: 1; min-width: 0; display: grid; line-height: 17px; }
+.f-quicklinks .names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-quicklinks .names small { font-size: 11px; font-weight: 400; line-height: 15px; color: var(--faint); }
+.f-quicklinks .glyph { font: 16px/22px "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.f-quicklinks .hidden-mark { color: var(--faint); font-size: 11px; font-weight: 400; }
+.f-quicklinks .detail { display: flex; flex-direction: column; min-width: 0; overflow-y: auto; padding: 0 16px 10px; }
+.f-quicklinks .stage { flex: 1; min-height: 100px; display: grid; place-items: center; }
+.f-quicklinks .stage svg { width: 64px; height: 64px; stroke-width: .8; color: var(--dim); }
+.f-quicklinks .stage .glyph { font-size: 56px; line-height: 70px; }
+.f-quicklinks .detail h2 { padding: 0 0 4px; }
+.f-quicklinks dl div { display: flex; gap: 16px; justify-content: space-between; padding: 6px 0; font-weight: 400; }
+.f-quicklinks dl div + div { border-top: 1px solid var(--line); }
+.f-quicklinks dt { flex: none; color: var(--dim); }
+.f-quicklinks dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The values a link needs, over the right end of the search field */
+.f-quicklinks .arguments { position: fixed; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: 460px; }
+.f-quicklinks .arguments:empty { display: none; }
+.f-quicklinks .arguments > * { flex: 0 1 150px; min-width: 60px; width: 150px; }
+.f-quicklinks :is(.arguments, .form) :is(input, select, textarea) { font: 400 13px/18px inherit; font-family: inherit; color: var(--text); background: var(--hover); border: 1px solid var(--line); border-radius: 8px; outline: 0; height: 32px; padding: 0 10px; user-select: text; }
+.f-quicklinks :is(.arguments, .form) :is(input, select, textarea):focus { border-color: var(--accent); }
+.f-quicklinks .arguments .missing:is(input, select) { border-color: #ef4444; }
+.f-quicklinks option { background: var(--raised); color: var(--text); }
+
+.f-quicklinks .form { height: 100%; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 16px 24px; font-weight: 400; }
+.f-quicklinks .side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.f-quicklinks .side + .side { gap: 14px; }
+.f-quicklinks .form label:not(.check), .f-quicklinks .group { display: grid; gap: 6px; min-width: 0; }
+.f-quicklinks .form label:not(.check) > span, .f-quicklinks .group > span { color: var(--dim); font-size: 12px; font-weight: 600; }
+.f-quicklinks .form :is(input:not([type=checkbox]), select) { width: 100%; }
+.f-quicklinks .form .side textarea:not([type=checkbox]) { width: 100%; height: 92px; padding: 8px 10px; resize: none; overflow-wrap: anywhere; }
+.f-quicklinks small { display: block; font-size: 12px; line-height: 16px; color: var(--dim); }
+.f-quicklinks .pair { display: grid; grid-template-columns: 1fr 130px; gap: 10px; }
+.f-quicklinks .icons { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; }
+.f-quicklinks .icons button { height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); border: 1px solid transparent; }
+.f-quicklinks .icons button:hover { background: var(--hover); }
+.f-quicklinks .icons button[aria-checked=true] { background: var(--select); color: var(--text); border-color: var(--accent); }
+.f-quicklinks .icons button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.f-quicklinks .icons svg { width: 16px; height: 16px; }
+.f-quicklinks .check { display: flex; gap: 10px; font-weight: 500; }
+.f-quicklinks .check small { font-weight: 400; }
+.f-quicklinks .check input { width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
+.f-quicklinks .check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.f-quicklinks .problem, .f-quicklinks small.problem { color: #d97706; }
+
+.f-quicklinks h1 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.f-quicklinks .ask { height: 100%; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 8px; text-align: center; overflow-wrap: anywhere; }
+.f-quicklinks .ask p, .f-quicklinks .review p { color: var(--dim); font-weight: 400; }
+.f-quicklinks .buttons { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+.f-quicklinks .buttons button { height: 30px; min-width: 120px; border-radius: 7px; background: var(--select); }
+.f-quicklinks .buttons .danger { background: #b42318; color: #fff; }
+.f-quicklinks .review { height: 100%; display: flex; flex-direction: column; padding: 14px 16px 0; }
+.f-quicklinks .review > :is(h1, p) { padding: 0 8px; }
+.f-quicklinks .review .list { flex: 1; min-height: 0; padding: 8px 0; }

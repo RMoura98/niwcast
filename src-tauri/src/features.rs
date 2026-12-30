@@ -26,6 +26,7 @@ type Create = fn(HostRef) -> Result<Box<dyn Feature>>;
 const AREAS: &[(&str, Create)] = &[
     ("files-system", niwcast_files_system::create),
     ("notes-snippets", niwcast_notes_snippets::create),
+    ("quicklinks", niwcast_quicklinks::create),
 ];
 
 struct Loaded {
@@ -44,6 +45,10 @@ impl Features {
     /// Runs once, after `App` is in place, because a feature may use its host straight away.
     pub fn load(&self, app: &AppHandle) {
         let state = app.state::<App>();
+        let links = AppHost { app: app.clone(), area: "quicklinks" }.data_dir();
+        if let Err(e) = niwcast_quicklinks::adopt(&crate::paths::config(app).join("quicklinks.json"), &links) {
+            state.log.write(format!("earlier quicklinks not taken over: {e}"));
+        }
         let loaded = AREAS.iter().map(|&(id, create)| {
             let host = Arc::new(AppHost { app: app.clone(), area: id });
             let feature = fs::create_dir_all(host.data_dir()).map_err(|e| e.to_string()).and_then(|_| create(host));
@@ -294,6 +299,9 @@ impl Host for AppHost {
         std::thread::spawn(move || {
             let state = app.state::<App>();
             state.features.read_commands();
+            if area == "quicklinks" {
+                state.results.take_quicklinks(&state.features);
+            }
             state.features.refresh_settings_window(&app);
             state.results.refresh_items(&state.features);
             state.log.write(format!("feature {area} changed its commands"));
