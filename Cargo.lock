@@ -1909,6 +1909,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "niwcast-core",
+ "niwcast-feature",
  "niwcast-windows",
  "serde",
  "serde_json",
@@ -1920,6 +1921,14 @@ dependencies = [
 
 [[package]]
 name = "niwcast-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "niwcast-feature"
 version = "0.1.0"
 dependencies = [
  "serde",

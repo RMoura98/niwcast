@@ -1,0 +1,383 @@
+//! What a Niwcast feature gives the app ([`Feature`]) and gets from it ([`Host`]).
+//! No Tauri here, so a feature crate builds and tests on its own.
+use serde::{Deserialize, Serialize};
+pub use serde_json::{json, Value};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+pub type HostRef = Arc<dyn Host>;
+/// The error is shown to the person as it is, so write it as a plain sentence.
+pub type Result<T = (), E = String> = std::result::Result<T, E>;
+
+/// Every method may be called from any thread, also at the same time. None runs on the UI thread.
+/// Each crate also has `pub fn create(host: HostRef) -> Result<Box<dyn Feature>>`. It must return
+/// quickly: start slow work on a thread, then call `host.commands_changed()` or `host.emit(..)`.
+pub trait Feature: Send + Sync {
+    /// The area's folder name, such as `notes`. It prefixes command ids, events and calls.
+    fn id(&self) -> &'static str;
+
+    /// What search finds by title, and what a hotkey can be given to.
+    /// Read at start and again after `host.commands_changed()`.
+    fn commands(&self) -> Vec<Command>;
+
+    /// Live results for the main search, such as file names. Called on each keystroke with
+    /// non-empty text, so answer from memory within about 10 ms, with at most 10 rows.
+    fn search(&self, _query: &str) -> Vec<Row> {
+        vec![]
+    }
+
+    /// Rows above everything else while the search is empty, such as a call about to start. The first is
+    /// selected. Read when the panel opens, after `host.commands_changed()` and after `host.emit("home", ..)`.
+    fn home_rows(&self) -> Vec<Row> {
+        vec![]
+    }
+
+    /// The rows of a view the app draws itself: a plain list needs no JavaScript.
+    fn rows(&self, _view: &str, _query: &str) -> Result<Vec<Row>> {
+        Ok(vec![])
+    }
+
+    /// Someone picked a command or row. `id` is yours, without the area prefix. `action` is an
+    /// [`Action::id`], or `open` for a command run by Enter or by its hotkey.
+    fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome>;
+
+    /// A call from this feature's own UI: `ctx.call(method, args)`.
+    /// The arguments come from a web page, so check them.
+    fn call(&self, method: &str, _args: Value) -> Result<Value> {
+        Err(format!("Unknown call {method}."))
+    }
+
+    /// PNG bytes for a row with `has_icon`. Asked for once per id.
+    fn icon(&self, _id: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Settings with their defaults, as a JSON object. The settings page is built from `settings_schema`.
+    fn default_settings(&self) -> Value {
+        json!({})
+    }
+
+    fn settings_schema(&self) -> Vec<Field> {
+        vec![]
+    }
+
+    /// The settings changed, here or in the file. `settings` has the defaults filled in.
+    fn settings_changed(&self, _settings: &Value) {}
+
+    /// What backup and folder sync can carry, such as notes or snippets.
+    fn collections(&self) -> Vec<Collection> {
+        vec![]
+    }
+
+    /// Every item by its stable key, without secrets. If the items can't be read, return an error,
+    /// never an empty map: sync would take that as everything deleted.
+    fn export(&self, _collection: &str) -> Result<BTreeMap<String, Value>> {
+        Err("This has nothing to export.".into())
+    }
+
+    /// Adds or replaces one item. `None` deletes it.
+    fn import(&self, _collection: &str, _key: &str, _value: Option<&Value>) -> Result {
+        Err("This has nothing to import.".into())
+    }
+
+    /// Niwcast is quitting. Take at most a second.
+    fn stop(&self) {}
+}
+
+/// What the app does for a feature. Paths, settings, secrets and events are the feature's own.
+pub trait Host: Send + Sync {
+    /// `%LOCALAPPDATA%\app.niwcast.launcher\features\<area>`, already created. Nothing here leaves the PC.
+    fn data_dir(&self) -> PathBuf;
+    /// This feature's settings, with defaults filled in.
+    fn settings(&self) -> Value;
+    /// Saves the whole object, then calls `settings_changed`.
+    fn save_settings(&self, settings: Value) -> Result;
+    /// Kept encrypted for this Windows user. For API keys and tokens, which never go in settings.
+    fn secret(&self, name: &str) -> Option<String>;
+    /// `None` deletes it.
+    fn set_secret(&self, name: &str, value: Option<&str>) -> Result;
+
+    /// Reaches `ctx.on(event, ..)` in every open page of this feature.
+    fn emit(&self, event: &str, payload: Value);
+    /// Reads `commands()` again.
+    fn commands_changed(&self);
+    /// Events and counts only: never what someone typed, copied, said or stored.
+    fn log(&self, message: &str);
+    /// A short message on screen that disappears by itself. Works with the panel closed.
+    fn toast(&self, message: &str);
+
+    /// Another feature's `call`, for showing its data. An error if that area is missing or did not start,
+    /// so work without it. Don't hold a lock while asking: the other area may ask back.
+    fn ask(&self, area: &str, method: &str, args: Value) -> Result<Value>;
+
+    /// Opens the panel on one of this feature's views.
+    fn show_view(&self, view: &str);
+    fn hide_panel(&self);
+    /// Opens one of this feature's own windows, or brings it to the front.
+    fn open_window(&self, window: Window) -> Result;
+    fn close_window(&self, name: &str);
+
+    /// The window that was active before the panel opened, as an HWND, or the active one if it is closed.
+    fn target_window(&self) -> isize;
+    /// Hides the panel, then pastes into `target_window`. The text goes through the clipboard.
+    fn paste_text(&self, text: &str) -> Result;
+    fn copy_text(&self, text: &str) -> Result;
+    /// http and https only.
+    fn open_url(&self, url: &str) -> Result;
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Command {
+    /// Stable, since hotkeys, favourites and ranking are stored under it. Letters, digits, `-`, `_`, `.`.
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub keywords: Vec<String>,
+    /// A name from the icon list in `ui/icons.js`, or an emoji.
+    pub symbol: String,
+    /// A suggestion shown in settings. It is never set without asking.
+    pub suggested_hotkey: Option<String>,
+}
+
+impl Command {
+    pub fn new(id: impl Into<String>, title: impl Into<String>, symbol: impl Into<String>) -> Self {
+        Self { id: id.into(), title: title.into(), symbol: symbol.into(), ..Self::default() }
+    }
+    pub fn keywords<S: Into<String>>(mut self, words: impl IntoIterator<Item = S>) -> Self {
+        self.keywords = words.into_iter().map(Into::into).collect();
+        self
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Row {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    /// Grey text on the right.
+    pub accessory: String,
+    /// The heading. Rows with the same one must be next to each other.
+    pub section: String,
+    /// The app then asks `icon(id)`. `symbol` shows until it arrives.
+    pub has_icon: bool,
+    pub symbol: String,
+    /// `[start, end)` in UTF-16 units of `title`.
+    pub highlights: Vec<(usize, usize)>,
+    /// The first runs on Enter. Empty means a plain `Open`.
+    pub actions: Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+    /// `["Ctrl", "Shift", "C"]`. Modifiers in the order Ctrl, Alt, Shift. Enter is the first action's.
+    pub keys: Vec<String>,
+}
+
+impl Action {
+    /// `keys` is written as `Ctrl+Shift+C`, or empty.
+    pub fn new(id: &str, label: &str, keys: &str) -> Self {
+        let keys = keys.split('+').filter(|k| !k.is_empty()).map(String::from).collect();
+        Self { id: id.into(), label: label.into(), keys }
+    }
+}
+
+/// What the panel does after `run`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "value")]
+pub enum Outcome {
+    Close,
+    /// Shows one of this feature's views.
+    View(String),
+    /// Puts text in the search field.
+    Fill(String),
+    /// Stays open and reads the rows again.
+    Refresh,
+    /// Stays open and shows this at the bottom.
+    Status(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    pub id: String,
+    pub title: String,
+    /// Such as clipboard history. It starts unticked in backups.
+    pub sensitive: bool,
+}
+
+/// One control on the settings page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+    /// The key in the settings object.
+    pub key: String,
+    pub label: String,
+    pub help: String,
+    pub control: Control,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum Control {
+    Toggle,
+    Text,
+    Number { min: f64, max: f64 },
+    /// Pairs of value and label.
+    Choice { options: Vec<(String, String)> },
+    Folder,
+    /// Stored with `set_secret` under the field's key. The page never reads it back.
+    Secret,
+}
+
+/// A window of the feature's own, such as a floating note.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Window {
+    /// Unique within the feature.
+    pub name: String,
+    /// A file in the feature's `ui` folder.
+    pub page: String,
+    pub title: String,
+    pub width: f64,
+    pub height: f64,
+    /// Physical pixels of the top-left corner. `None` centres it.
+    pub position: Option<(i32, i32)>,
+    pub resizable: bool,
+    pub always_on_top: bool,
+    /// Off for overlays that must not take the keyboard.
+    pub focus: bool,
+    pub transparent: bool,
+    pub decorations: bool,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Self {
+            name: "main".into(),
+            page: "window.html".into(),
+            title: "Niwcast".into(),
+            width: 440.0,
+            height: 320.0,
+            position: None,
+            resizable: true,
+            always_on_top: false,
+            focus: true,
+            transparent: false,
+            decorations: false,
+        }
+    }
+}
+
+/// A [`Host`] for tests and examples. It keeps everything in memory and records what was asked of it.
+pub mod testing {
+    use super::*;
+    use std::{collections::HashMap, sync::Mutex};
+
+    #[derive(Default)]
+    pub struct TestHost {
+        pub dir: PathBuf,
+        pub settings: Mutex<Value>,
+        pub secrets: Mutex<HashMap<String, String>>,
+        /// Such as `toast: Saved`, oldest first.
+        pub calls: Mutex<Vec<String>>,
+    }
+
+    impl TestHost {
+        /// `dir` must exist and be the test's own.
+        pub fn new(dir: impl Into<PathBuf>, settings: Value) -> Arc<Self> {
+            Arc::new(Self { dir: dir.into(), settings: Mutex::new(settings), ..Self::default() })
+        }
+        fn note(&self, call: String) {
+            self.calls.lock().unwrap().push(call);
+        }
+    }
+
+    impl Host for TestHost {
+        fn data_dir(&self) -> PathBuf {
+            self.dir.clone()
+        }
+        fn settings(&self) -> Value {
+            self.settings.lock().unwrap().clone()
+        }
+        fn save_settings(&self, settings: Value) -> Result {
+            *self.settings.lock().unwrap() = settings;
+            Ok(())
+        }
+        fn secret(&self, name: &str) -> Option<String> {
+            self.secrets.lock().unwrap().get(name).cloned()
+        }
+        fn set_secret(&self, name: &str, value: Option<&str>) -> Result {
+            let mut secrets = self.secrets.lock().unwrap();
+            match value {
+                Some(v) => secrets.insert(name.into(), v.into()),
+                None => secrets.remove(name),
+            };
+            Ok(())
+        }
+        fn emit(&self, event: &str, payload: Value) {
+            self.note(format!("emit: {event} {payload}"));
+        }
+        fn commands_changed(&self) {
+            self.note("commands_changed".into());
+        }
+        fn log(&self, message: &str) {
+            self.note(format!("log: {message}"));
+        }
+        fn toast(&self, message: &str) {
+            self.note(format!("toast: {message}"));
+        }
+        fn ask(&self, area: &str, method: &str, _args: Value) -> Result<Value> {
+            self.note(format!("ask: {area} {method}"));
+            Err("That feature is not part of this version.".into())
+        }
+        fn show_view(&self, view: &str) {
+            self.note(format!("show_view: {view}"));
+        }
+        fn hide_panel(&self) {
+            self.note("hide_panel".into());
+        }
+        fn open_window(&self, window: Window) -> Result {
+            self.note(format!("open_window: {}", window.name));
+            Ok(())
+        }
+        fn close_window(&self, name: &str) {
+            self.note(format!("close_window: {name}"));
+        }
+        fn target_window(&self) -> isize {
+            0
+        }
+        fn paste_text(&self, text: &str) -> Result {
+            self.note(format!("paste_text: {text}"));
+            Ok(())
+        }
+        fn copy_text(&self, text: &str) -> Result {
+            self.note(format!("copy_text: {text}"));
+            Ok(())
+        }
+        fn open_url(&self, url: &str) -> Result {
+            self.note(format!("open_url: {url}"));
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_keys() {
+        assert_eq!(Action::new("c", "Copy", "Ctrl+Shift+C").keys, ["Ctrl", "Shift", "C"]);
+        assert!(Action::new("c", "Copy", "").keys.is_empty());
+    }
+
+    #[test]
+    fn outcome_shape() {
+        assert_eq!(serde_json::to_value(Outcome::Close).unwrap(), json!({ "kind": "close" }));
+        assert_eq!(serde_json::to_value(Outcome::View("a".into())).unwrap(), json!({ "kind": "view", "value": "a" }));
+    }
+}

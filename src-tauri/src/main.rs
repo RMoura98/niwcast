@@ -1,56 +1,71 @@
 // Niwcast, a launcher for Windows. Copyright (C) 2026 the Niwcast authors. AGPL-3.0-only.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod features;
+mod hotkeys;
 mod log;
 mod panel;
 mod results;
 mod settings;
 
-use crate::{
-    log::Log,
-    results::{Outcome, Results, Row},
-    settings::Settings,
+use crate::{features::Features, log::Log, results::Results, settings::Settings};
+use niwcast_feature::{Outcome, Row};
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Mutex},
 };
-use serde::Serialize;
-use std::{path::PathBuf, sync::atomic::AtomicBool};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, State, WindowEvent,
+    AppHandle, Manager, RunEvent, State, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub struct App {
     pub log: Log,
-    pub settings: Settings,
+    settings: Mutex<Settings>,
     pub settings_path: PathBuf,
     pub visible: AtomicBool,
     pub results: Results,
+    pub features: Features,
     /// Shown in the panel, such as a hotkey another app holds.
-    pub problems: Vec<String>,
+    problems: Mutex<Vec<String>>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Info {
-    version: &'static str,
-    hotkey: String,
-    problems: Vec<String>,
-}
+impl App {
+    pub fn settings(&self) -> Settings {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 
-#[tauri::command]
-fn info(state: State<App>) -> Info {
-    Info {
-        version: env!("CARGO_PKG_VERSION"),
-        hotkey: state.settings.hotkey.clone(),
-        problems: state.problems.clone(),
+    /// Changes the settings and saves them. Nothing changes if saving fails.
+    pub fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        let mut current = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = current.clone();
+        change(&mut next);
+        next.save(&self.settings_path)?;
+        *current = next;
+        Ok(())
+    }
+
+    fn set_problems(&self, problems: Vec<String>) {
+        *self.problems.lock().unwrap_or_else(|e| e.into_inner()) = problems;
     }
 }
 
+#[tauri::command]
+fn info(app: AppHandle, state: State<App>) -> Value {
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "hotkey": state.settings().hotkey,
+        "problems": *state.problems.lock().unwrap_or_else(|e| e.into_inner()),
+        "features": state.features.pages(&app),
+    })
+}
+
 #[tauri::command(async)]
-fn search(state: State<App>, view: String, query: String) -> Vec<Row> {
+fn search(state: State<App>, view: String, query: String) -> Result<Vec<Row>, String> {
     let start = std::time::Instant::now();
-    let rows = state.results.search(&view, &query);
+    let rows = state.results.search(&state.features, &view, &query)?;
     // Length only: what was typed stays out of the log.
     state.log.write(format!(
         "search view={view} chars={} rows={} ms={:.1}",
@@ -58,7 +73,7 @@ fn search(state: State<App>, view: String, query: String) -> Vec<Row> {
         rows.len(),
         start.elapsed().as_secs_f64() * 1000.0
     ));
-    rows
+    Ok(rows)
 }
 
 #[tauri::command(async)]
@@ -83,7 +98,74 @@ fn run(
 
 #[tauri::command(async)]
 fn icon(state: State<App>, id: String) -> Option<String> {
-    state.results.icon(&id)
+    state.results.icon(&state.features, &id)
+}
+
+/// From a feature's own page.
+#[tauri::command(async)]
+fn feature_call(state: State<App>, area: String, method: String, args: Value) -> Result<Value, String> {
+    state.features.call(&area, &method, args)
+}
+
+/// Everything the settings page shows. Secrets are never included.
+#[tauri::command(async)]
+fn settings_get(app: AppHandle, state: State<App>) -> Value {
+    let settings = state.settings();
+    let commands: Vec<Value> = results::commands(&state.features)
+        .into_iter()
+        .map(|(id, title, suggested)| json!({ "keys": settings.shortcuts.get(&id), "id": id, "title": title, "suggested": suggested }))
+        .collect();
+    json!({
+        "general": {
+            "hotkey": settings.hotkey,
+            "hideOnBlur": settings.hide_on_blur,
+            "clipboardHistory": settings.clipboard_history,
+        },
+        "commands": commands,
+        "features": state.features.describe(&app),
+    })
+}
+
+/// `area` is `general` or a feature. Returns problems to show, such as a hotkey in use.
+#[tauri::command(async)]
+fn settings_set(app: AppHandle, state: State<App>, area: String, values: Value) -> Result<Vec<String>, String> {
+    if area != "general" {
+        return state.features.save_settings(&app, &area, values).map(|_| vec![]);
+    }
+    let text = |key: &str| values.get(key).and_then(Value::as_str).map(str::to_string);
+    let flag = |key: &str| values.get(key).and_then(Value::as_bool);
+    state.change_settings(|s| {
+        s.hotkey = text("hotkey").unwrap_or_else(|| s.hotkey.clone());
+        s.hide_on_blur = flag("hideOnBlur").unwrap_or(s.hide_on_blur);
+        s.clipboard_history = flag("clipboardHistory").unwrap_or(s.clipboard_history);
+    })?;
+    Ok(apply_hotkeys(&app, vec![]))
+}
+
+/// `keys: null` takes the hotkey away.
+#[tauri::command(async)]
+fn shortcut_set(app: AppHandle, state: State<App>, id: String, keys: Option<String>) -> Result<Vec<String>, String> {
+    state.change_settings(|s| {
+        match keys {
+            Some(keys) => s.shortcuts.insert(id, keys),
+            None => s.shortcuts.remove(&id),
+        };
+    })?;
+    Ok(apply_hotkeys(&app, vec![]))
+}
+
+#[tauri::command(async)]
+fn secret_set(app: AppHandle, area: String, name: String, value: Option<String>) -> Result<(), String> {
+    if area.is_empty() || !area.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Unknown area.".into());
+    }
+    features::set_secret(&app, &area, &name, value.as_deref())
+}
+
+fn apply_hotkeys(app: &AppHandle, mut problems: Vec<String>) -> Vec<String> {
+    problems.extend(hotkeys::apply(app));
+    app.state::<App>().set_problems(problems.clone());
+    problems
 }
 
 #[tauri::command]
@@ -101,7 +183,7 @@ fn main() {
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| panel::show(app, "second launch")))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![info, search, icon, run, hide, ui_ready])
+        .invoke_handler(tauri::generate_handler![info, search, icon, run, hide, ui_ready, feature_call, settings_get, settings_set, shortcut_set, secret_set])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&app.path().app_log_dir()?);
@@ -109,19 +191,6 @@ fn main() {
             let (settings, problem) = Settings::load(&settings_path);
             let mut problems: Vec<String> = problem.into_iter().collect();
             log.write(format!("start version={} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()));
-
-            let hotkey = settings.hotkey.clone();
-            match app.global_shortcut().on_shortcut(hotkey.as_str(), |app, _, event| {
-                if event.state == ShortcutState::Pressed {
-                    panel::toggle(app, "hotkey");
-                }
-            }) {
-                Ok(()) => log.write(format!("hotkey {hotkey} registered")),
-                Err(e) => {
-                    log.write(format!("hotkey {hotkey} failed: {e}"));
-                    problems.push(format!("{hotkey} is not available. Choose another shortcut in Settings."));
-                }
-            }
 
             let open = MenuItem::with_id(app, "open", "Open Niwcast", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -151,17 +220,31 @@ fn main() {
             tray.build(app)?;
 
             let results = Results::start(app.handle(), &settings, &log, &mut problems);
+            app.manage(App {
+                log,
+                settings: Mutex::new(settings),
+                settings_path,
+                visible: AtomicBool::new(false),
+                results,
+                features: Features::default(),
+                problems: Mutex::default(),
+            });
+            let state = app.state::<App>();
+            state.features.load(&handle);
+            state.results.refresh_items(&state.features);
+            let problems = apply_hotkeys(&handle, problems);
+            state.results.scan(&handle);
             let show_now = !problems.is_empty() || std::env::args().any(|a| a == "--show");
-            app.manage(App { log, settings, settings_path, visible: AtomicBool::new(false), results, problems });
-            app.state::<App>().results.scan(&handle);
             if show_now {
                 panel::show(&handle, "startup");
             }
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            // A feature's own window closes and loses focus like any other.
+            _ if window.label() != "panel" => {}
             WindowEvent::Focused(false) => {
-                if window.state::<App>().settings.hide_on_blur {
+                if window.state::<App>().settings().hide_on_blur {
                     panel::hide(window.app_handle(), "focus loss");
                 }
             }
@@ -172,6 +255,12 @@ fn main() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("Niwcast could not start");
+        .build(tauri::generate_context!())
+        .expect("Niwcast could not start")
+        .run(|app, event| match event {
+            // Closing a feature's window must not quit the launcher. Only `app.exit` does.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            RunEvent::Exit => app.state::<App>().features.stop(),
+            _ => {}
+        });
 }

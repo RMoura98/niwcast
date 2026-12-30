@@ -67,3 +67,13 @@ pub fn focused_window() -> isize {
 pub fn paste_into(window: isize) -> Result<(), String> {
     win::paste::paste_into(window)
 }
+
+/// Encrypts for the signed-in Windows user, as clipboard history does. Used for API keys.
+pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+    win::secret::protect(plain)
+}
+
+/// Undoes `protect`. Fails for another user or a damaged value.
+pub fn unprotect(secret: &[u8]) -> Result<Vec<u8>, String> {
+    win::secret::unprotect(secret)
+}
