@@ -566,7 +566,7 @@ impl Feature for Quicklinks {
         }
     }
 
-    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
         let it = &self.0;
         if id == "create" {
             return Ok(it.offer(input));

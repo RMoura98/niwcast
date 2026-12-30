@@ -75,7 +75,7 @@ impl Feature for Extensions {
         !id.starts_with("cmd.") || self.launch(id).is_some_and(|l| l.command.from_link(input).is_some())
     }
 
-    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
         let Some(mut launch) = self.launch(id) else { return Ok(None) };
         launch.arguments = launch.command.from_link(input).ok_or("That link doesn't fit this command.")?;
         self.app.open(launch)?;

@@ -225,7 +225,7 @@ impl Feature for Ai {
         })
     }
 
-    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
         let Some(text) = input.text.as_deref().filter(|_| id == "ai-chat") else { return Ok(None) };
         self.engine.draft_for_window(text);
         self.window()?;

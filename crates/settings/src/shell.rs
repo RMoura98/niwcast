@@ -44,7 +44,7 @@ pub trait Shell: Send + Sync {
     /// Whether a link may give this command that input.
     fn takes(&self, command: &str, input: &Input) -> bool;
     /// The same as `run` with an empty query, but with what a link brought along.
-    fn run_with(&self, command: &str, input: &Input) -> Result;
+    fn run_from_link(&self, command: &str, input: &Input) -> Result;
     fn toggle_panel(&self);
     /// Opens the panel with this text typed.
     fn show_panel(&self, query: &str);

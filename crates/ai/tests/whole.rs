@@ -586,13 +586,13 @@ fn links_open_and_fill_but_never_send() {
     rig.ask(&id, "hello");
     let before = asked.lock().unwrap().len();
 
-    assert_eq!(rig.ai.run_with("ai-chat", &Input::text("from a link")).unwrap(), Some(Outcome::Close));
+    assert_eq!(rig.ai.run_from_link("ai-chat", &Input::text("from a link")).unwrap(), Some(Outcome::Close));
     assert_eq!(rig.call("open", json!({ "surface": "window" }))["draft"], "from a link");
     // A window that is already there takes it, once.
-    rig.ai.run_with("ai-chat", &Input::text("again")).unwrap();
+    rig.ai.run_from_link("ai-chat", &Input::text("again")).unwrap();
     assert!(rig.calls().iter().any(|c| c.starts_with("emit: draft")));
     assert_eq!([rig.call("takeDraft", json!({})), rig.call("takeDraft", json!({}))], [json!("again"), Value::Null]);
-    assert_eq!(rig.ai.run_with("ask", &Input::text("x")).unwrap(), None);
+    assert_eq!(rig.ai.run_from_link("ask", &Input::text("x")).unwrap(), None);
 
     rig.new_chat();
     rig.call("openChat", json!({ "id": id }));

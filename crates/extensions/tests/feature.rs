@@ -232,13 +232,13 @@ fn a_link_fills_in_arguments() {
         (Input { context: Some(Context::One(Default::default())), ..Input::default() }, false),
     ] {
         assert_eq!(b.feature.takes(greet, &input), fits, "{input:?}");
-        assert!(fits || b.feature.run_with(greet, &input).is_err());
+        assert!(fits || b.feature.run_from_link(greet, &input).is_err());
     }
     // Empty where something is required: the form asks.
-    b.feature.run_with(greet, &named(&[("who", "")])).unwrap();
+    b.feature.run_from_link(greet, &named(&[("who", "")])).unwrap();
     let state = b.call("state", json!({}));
     assert_eq!((&state["phase"], &state["given"]), (&json!("setup"), &json!({ "who": "" })));
-    b.feature.run_with(greet, &Input::text("Grace")).unwrap();
+    b.feature.run_from_link(greet, &Input::text("Grace")).unwrap();
     b.finish(false);
     b.until("the message", |b| b.said("toast: Hello Grace"));
 }

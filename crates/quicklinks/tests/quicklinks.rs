@@ -263,7 +263,7 @@ fn a_link_brings_values() {
     let b = bench("link-values", json!([{ "id": "quicklink:s", "name": "Search", "link": link }, { "id": "quicklink:p", "name": "Plain", "link": "https://p.test" }]));
     let command = command_id("quicklink:s");
     let give = |pairs: &[(&str, &str)]| Input { arguments: Some(Arguments::Named(named(pairs))), ..Input::default() };
-    let run = |input: &Input| b.it.run_with(&command, input).unwrap();
+    let run = |input: &Input| b.it.run_from_link(&command, input).unwrap();
     assert_eq!(run(&give(&[("what", "cats"), ("kind", "b"), ("other", "x")])), Some(Outcome::Close));
     assert_eq!(b.opened(), ["https://x.test/cats/b|-|web"]);
     // Something missing, or a choice that isn't offered: the list asks, with what is known filled in.
@@ -273,8 +273,8 @@ fn a_link_brings_values() {
     }
     assert!(b.opened().is_empty());
     let one = Input { context: Some(Context::One(named(&[]))), ..Input::default() };
-    assert_eq!(b.it.run_with(&command, &one).unwrap(), None);
-    assert!(b.it.run_with("link.gone", &Input::text("x")).is_err());
+    assert_eq!(b.it.run_from_link(&command, &one).unwrap(), None);
+    assert!(b.it.run_from_link("link.gone", &Input::text("x")).is_err());
 }
 
 #[test]
@@ -282,11 +282,11 @@ fn a_link_offers_new_ones() {
     let b = bench("link-offers", json!([{ "id": "quicklink:p", "name": "Plain", "link": "https://p.test" }]));
     let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
     let one = |pairs: &[(&str, &str)]| Input { context: Some(Context::One(named(pairs))), ..Input::default() };
-    assert_eq!(b.it.run_with("create", &one(&[("name", "N"), ("link", "https://n.test"), ("openWith", edge)])).unwrap(), Some(Outcome::View("editor".into())));
+    assert_eq!(b.it.run_from_link("create", &one(&[("name", "N"), ("link", "https://n.test"), ("openWith", edge)])).unwrap(), Some(Outcome::View("editor".into())));
     assert_eq!(b.call("draft", Value::Null), json!({ "name": "N", "link": "https://n.test", "openWith": edge }));
-    b.it.run_with("create", &one(&[("link", "https://n.test"), ("openWith", r"C:\evil.exe")])).unwrap();
+    b.it.run_from_link("create", &one(&[("link", "https://n.test"), ("openWith", r"C:\evil.exe")])).unwrap();
     assert_eq!(b.call("draft", Value::Null)["openWith"], Value::Null);
-    b.it.run_with("create", &Input::text("https://t.test")).unwrap();
+    b.it.run_from_link("create", &Input::text("https://t.test")).unwrap();
     assert_eq!(b.call("draft", Value::Null)["link"], "https://t.test");
     // An ordinary Create starts empty again.
     b.it.run("create", "open", "").unwrap();
@@ -295,13 +295,13 @@ fn a_link_offers_new_ones() {
 
     let many = |list: Vec<_>| Input { context: Some(Context::Many(list)), ..Input::default() };
     let list = many(vec![named(&[("name", "A"), ("link", "https://a.test")]), named(&[("link", "https://p.test")]), named(&[("name", "no link")])]);
-    assert_eq!(b.it.run_with("create", &list).unwrap(), Some(Outcome::View("import".into())));
+    assert_eq!(b.it.run_from_link("create", &list).unwrap(), Some(Outcome::View("import".into())));
     let review = b.call("import.review", Value::Null);
     assert_eq!((review["links"].as_array().unwrap().len(), &review["skipped"]), (1, &json!(1)));
     assert_eq!(b.names(), ["Plain"]);
     b.call("import.add", Value::Null);
     assert_eq!(b.names().len(), 2);
-    assert_eq!(b.it.run_with("create", &list).unwrap(), Some(Outcome::Close));
+    assert_eq!(b.it.run_from_link("create", &list).unwrap(), Some(Outcome::Close));
     assert!(b.said("toast: Nothing to import"));
 }
 

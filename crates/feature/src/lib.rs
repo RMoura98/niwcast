@@ -47,7 +47,7 @@ pub trait Feature: Send + Sync {
 
     /// A `niwcast://` link runs a command with an input, which the person has allowed. `None` runs it as its
     /// hotkey would. The app itself types the text into the search screens, so those need nothing here.
-    fn run_with(&self, _id: &str, _input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, _id: &str, _input: &Input) -> Result<Option<Outcome>> {
         Ok(None)
     }
 

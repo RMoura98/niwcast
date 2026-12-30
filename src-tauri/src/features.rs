@@ -188,9 +188,9 @@ impl Features {
     }
 
     /// `None` when the feature has nothing of its own to do with it.
-    pub fn run_with(&self, path: &str, input: &Input) -> Result<Option<Outcome>> {
+    pub fn run_from_link(&self, path: &str, input: &Input) -> Result<Option<Outcome>> {
         let (feature, id) = self.route(path)?;
-        Ok(feature.run_with(id, input)?.map(|done| match done {
+        Ok(feature.run_from_link(id, input)?.map(|done| match done {
             Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
             other => other,
         }))

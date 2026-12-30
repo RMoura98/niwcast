@@ -104,10 +104,10 @@ impl Shell for AppShell {
         results::row_of(command).strip_prefix("f:").is_none_or(|path| self.state().features.takes(path, input))
     }
 
-    fn run_with(&self, command: &str, input: &Input) -> Result {
+    fn run_from_link(&self, command: &str, input: &Input) -> Result {
         let state = self.state();
         let row = results::row_of(command);
-        let own = row.strip_prefix("f:").and_then(|path| state.features.run_with(path, input).transpose());
+        let own = row.strip_prefix("f:").and_then(|path| state.features.run_from_link(path, input).transpose());
         let typed = input.text.as_deref().filter(|_| TYPES_INTO.contains(&command)).unwrap_or_default();
         self.finish(own.unwrap_or_else(|| state.results.run(&self.0, &row, "open", "")), typed)
     }

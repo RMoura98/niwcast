@@ -118,7 +118,7 @@ impl Shell for Demo {
     fn takes(&self, _: &str, input: &Input) -> bool {
         input.text.as_deref() != Some("refused")
     }
-    fn run_with(&self, command: &str, input: &Input) -> Result {
+    fn run_from_link(&self, command: &str, input: &Input) -> Result {
         self.note(format!("run {command} with {}", input.text.as_deref().unwrap_or("values")));
         Ok(())
     }

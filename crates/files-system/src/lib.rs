@@ -261,7 +261,7 @@ impl Feature for FilesSystem {
         id != SET_VOLUME || typed_volume(input).is_none_or(|v| volume_level(&v).is_some())
     }
 
-    fn run_with(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
         let inner = &self.0;
         if id == SET_VOLUME {
             let Some(typed) = typed_volume(input) else { return Ok(None) };
