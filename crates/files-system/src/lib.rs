@@ -163,6 +163,7 @@ impl Feature for FilesSystem {
                     Action::new("hide", "Hide from Search", ""),
                 ],
                 unlisted: !(shown && c.shows_in_root_search),
+                inputs: inputs(&c),
                 ..Command::new(format!("cmd.{}", c.id), c.name, c.symbol)
             }));
         }
@@ -207,7 +208,11 @@ impl Feature for FilesSystem {
             return inner.system(system::find(id).ok_or("That command doesn't exist.")?.action);
         }
         if let Some(id) = id.strip_prefix("cmd.") {
-            return inner.command_action(id, action);
+            let done = inner.command_action(id, action)?;
+            // Asked for beside the search box. A hidden command has no row there, so it keeps its form.
+            let command = format!("cmd.{id}");
+            let asks = done == Outcome::View("command-arguments".into()) && self.commands().iter().any(|c| c.id == command && !c.unlisted);
+            return Ok(if asks { Outcome::Ask { id: command, values: Values::new() } } else { done });
         }
         if let Some(id) = id.strip_prefix("app:") {
             return inner.app_action(id, action);
@@ -239,6 +244,16 @@ impl Feature for FilesSystem {
                 Ok(Outcome::Close)
             }
             _ => Err("That command doesn't exist.".into()),
+        }
+    }
+
+    fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
+        match id.strip_prefix("cmd.").filter(|_| action == "open") {
+            Some(id) => {
+                let count = self.0.library.get(id).map_or(0, |c| c.arguments.len());
+                self.0.run_command(id, (0..count).map(|i| values.get(&i.to_string()).cloned().unwrap_or_default()).collect())
+            }
+            None => self.run(id, action, query),
         }
     }
 
@@ -931,6 +946,7 @@ impl Inner {
             vec![Action::new("toggle", "Enable Command", ""), edit, create, delete]
         };
         json!({ "id": c.id, "name": c.name, "command": c.command, "symbol": c.symbol, "isEnabled": c.is_enabled, "info": info,
+                "inputs": if c.is_enabled { inputs(c) } else { vec![] },
                 "highlights": query::highlights(text.as_str().unwrap_or(""), &c.name), "actions": actions })
     }
 
@@ -976,9 +992,7 @@ impl Inner {
         if !command.is_enabled {
             return Err("That command is disabled.".into());
         }
-        // An optional value deserves a chance to be typed too, so only an answered form skips the form.
-        let answered = !command.arguments.is_empty() && values.len() == command.arguments.len();
-        let Some(values) = command.complete(&values).filter(|_| answered || command.arguments.is_empty()) else {
+        let Some(values) = command.complete(&values) else {
             *lock(&self.chosen) = Some(id.into());
             return Ok(Outcome::View("command-arguments".into()));
         };
@@ -1298,6 +1312,11 @@ impl Inner {
         }
         Ok(Outcome::Close)
     }
+}
+
+/// Named by position, since two arguments may share a name.
+fn inputs(c: &CustomCommand) -> Vec<Input> {
+    c.arguments.iter().enumerate().map(|(i, a)| Input { is_optional: a.is_optional, ..Input::new(i.to_string(), &a.name) }).collect()
 }
 
 const NOT_FROM_HERE: &str = "That file can't be opened from here.";

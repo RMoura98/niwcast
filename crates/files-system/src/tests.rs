@@ -294,19 +294,28 @@ fn command_library_flow() {
     let saved = save(json!({ "name": "Greet", "command": "'hi'", "requiresConfirmation": true, "arguments": [{ "name": "Who" }] })).unwrap();
     let id = format!("cmd.{}", saved["id"].as_str().unwrap());
     assert!(a.feature.commands().iter().any(|c| c.id == id && c.title == "Greet" && c.kind == "Custom Command" && c.actions[1].id == "edit"));
-    assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::View("command-arguments".into())));
+    let listed = || a.feature.commands().into_iter().find(|c| c.id == id).unwrap();
+    assert_eq!(listed().inputs, [Input::new("0", "Who")]);
+    // A hotkey: the main search asks for the value.
+    assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::Ask { id: id.clone(), values: Values::new() }));
+    let typed = |text: &str| Values::from([("0".to_string(), text.to_string())]);
+    assert_eq!(a.feature.run_with(&id, "open", "", &typed("me")), Ok(Outcome::View("confirm".into())));
+    a.answer(false).unwrap();
+    assert_eq!(a.feature.run_with(&id, "open", "", &typed("")), Ok(Outcome::View("command-arguments".into())), "checked here too");
+    assert_eq!(a.feature.run_with(&id, "edit", "", &typed("")), Ok(Outcome::View("command-editor".into())));
     let next = a.feature.call("runCommand", json!({ "id": saved["id"], "values": ["you"] })).unwrap();
     assert_eq!(next["value"], "confirm");
     a.answer(false).unwrap();
     assert_eq!(a.feature.call("output", json!({})).unwrap(), Value::Null, "nothing ran");
     // Hidden from search, but its hotkey and links still find it.
-    let unlisted = || a.feature.commands().into_iter().find(|c| c.id == id).unwrap().unlisted;
+    let unlisted = || listed().unlisted;
     assert!(!unlisted());
     a.host.settings.lock().unwrap()["customCommandsShowInLauncher"] = json!(false);
     assert!(unlisted());
     a.host.settings.lock().unwrap()["customCommandsShowInLauncher"] = json!(true);
     a.feature.run(&id, "hide", "").unwrap();
     assert!(unlisted());
+    assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::View("command-arguments".into())), "it has no row to ask on");
     a.feature.run(&id, "toggle", "").unwrap();
     assert!(a.feature.commands().iter().all(|c| c.id != id));
     assert!(a.feature.run(&id, "open", "").is_err());

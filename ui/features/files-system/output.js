@@ -62,6 +62,14 @@ function write(text) {
     else log.append(words);
   }
 }
+let waiting = '';
+function flush() {
+  if (!waiting) return;
+  const following = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+  write(waiting);
+  waiting = '';
+  if (following) log.scrollTop = log.scrollHeight;
+}
 const work = (method, args) => api.call(method, args).catch((e) => say(String(e)));
 
 async function load() {
@@ -85,6 +93,7 @@ async function load() {
   command.textContent = now.command;
   look = { color: 0, bold: false, dim: false };
   returned = false;
+  waiting = '';
   log.replaceChildren();
   write(now.log);
   log.scrollTop = log.scrollHeight;
@@ -96,6 +105,7 @@ async function load() {
   tick();
 }
 const copy = button('copy', 'Copy Output', async () => {
+  flush();
   try { await navigator.clipboard.writeText(log.textContent); } catch (e) { return say(String(e)); }
   copy.replaceChildren(api.icon('check'));
   setTimeout(() => copy.replaceChildren(api.icon('copy')), 1200);
@@ -114,10 +124,10 @@ api.on('output', (o) => {
   if (o.run !== now.run || o.revision <= revision) return;
   // A missed step, or a log whose start was dropped: read it whole.
   if (o.trimmed || o.revision !== revision + 1) return void load();
-  const following = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
-  write(o.text);
   revision = o.revision;
-  if (following) log.scrollTop = log.scrollHeight;
+  // Drawn once a frame: measuring a long log for every line would fall behind the command.
+  if (!waiting) requestAnimationFrame(flush);
+  waiting += o.text;
 });
 api.on('command-started', load);
 api.on('command-done', (o) => { if (!now || o.run >= now.run) load(); });

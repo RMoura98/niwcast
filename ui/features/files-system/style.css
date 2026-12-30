@@ -93,7 +93,7 @@
 
 /* Command Output, a window of its own */
 .output { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-.output header { border: 0; padding: 12px 20px 10px; gap: 12px; }
+.output header { display: flex; align-items: center; border: 0; padding: 12px 20px 10px; gap: 12px; }
 .output header div { flex: 1; min-width: 0; }
 .output strong { display: block; font-size: 14px; line-height: 20px; font-weight: 600; }
 .output header code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/17px "Cascadia Mono", Consolas, monospace; color: var(--faint); }
@@ -107,7 +107,7 @@
 .output .c1 { color: var(--dim); } .output .c2 { color: #f87171; } .output .c3 { color: #34d399; } .output .c4 { color: #f5b544; }
 .output .c5 { color: #60a5fa; } .output .c6 { color: #c084fc; } .output .c7 { color: #2dd4bf; } .output .c8 { color: var(--text); }
 :root[data-theme=light] .output :is(.c2, .c3, .c4, .c5, .c6, .c7) { filter: brightness(.68) saturate(1.3); }
-.output footer { border: 0; background: none; padding: 12px 20px; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+.output footer { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 12px 20px; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
 .output .ended { margin-left: auto; }
 .output .dot { width: 7px; height: 7px; border-radius: 50%; background: #f5b544; flex: none; }
 .output .dot.succeeded { background: #34d399; }
