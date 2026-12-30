@@ -36,6 +36,9 @@ pub struct Quicklink {
     /// A time rather than a flag, so pins stay in the order they were made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<f64>,
+    /// Unix seconds. Missing on links made before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<f64>,
 }
 
 fn yes() -> bool {
@@ -54,6 +57,7 @@ impl Quicklink {
             is_enabled: true,
             shows_in_root_search: true,
             pinned_at: None,
+            created_at: None,
         }
     }
 
@@ -237,7 +241,8 @@ fn looks_like_bare_host(value: &str) -> bool {
     labels.len() >= 2 && ending && labels.iter().all(|l| !l.is_empty())
 }
 
-fn has_placeholder(link: &str) -> bool {
+/// What the link opens is only known once its placeholders are filled.
+pub fn has_placeholder(link: &str) -> bool {
     link.split_once('{').is_some_and(|(_, rest)| rest.contains('}'))
 }
 
@@ -289,6 +294,17 @@ impl QuicklinkLibrary {
         Ok(())
     }
 
+    /// Adds or replaces the one with this id, for a backup or another PC's copy.
+    pub fn put(&mut self, value: Quicklink) -> Result<(), QuicklinkError> {
+        if !value.id.starts_with(ID_PREFIX) {
+            return Err(QuicklinkError::NotFound);
+        }
+        let value = self.validated(value)?;
+        self.links.retain(|l| l.id != value.id);
+        self.insert(value);
+        Ok(())
+    }
+
     pub fn remove(&mut self, id: &str) {
         self.links.retain(|l| l.id != id);
     }
@@ -304,6 +320,7 @@ impl QuicklinkLibrary {
         }
         copy.pinned_at = None;
         copy.alias = None;
+        copy.created_at = None;
         self.add(copy)
     }
 

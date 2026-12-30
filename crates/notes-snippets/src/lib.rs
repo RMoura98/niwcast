@@ -17,6 +17,42 @@ mod template;
 pub mod text;
 #[cfg(windows)]
 mod win;
+/// Stands in for the notes window on other systems.
+#[cfg(not(windows))]
+mod win {
+    pub mod note_window {
+        use crate::notes::Place;
+        pub fn is_open() -> bool {
+            false
+        }
+        pub fn fit(_: f64) -> Option<f64> {
+            None
+        }
+        pub fn to_corner() -> Option<()> {
+            None
+        }
+        pub fn place() -> Option<Place> {
+            None
+        }
+        pub fn is_on_screen(_: &Place) -> bool {
+            true
+        }
+    }
+    pub mod tray {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub enum Picked {
+            Toggle,
+            Create,
+            Search,
+        }
+        pub struct Tray;
+        impl Tray {
+            pub fn start(_: impl Fn(Picked) + Send + 'static) -> Result<Self, String> {
+                Ok(Self)
+            }
+        }
+    }
+}
 
 pub use feature::create;
 

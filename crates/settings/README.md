@@ -123,7 +123,7 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
   `niwcast://`, letting go of keys after the lock screen, bringing the panel to the front after a double press or Hyper.
 - **Never tried:** a real Raycast export, a real OneDrive folder with two PCs, anything on real Windows.
 
-Run them with `cargo test`. To look at the pages: `cargo run --example preview -- <app ui folder>`.
+Run them with `cargo test`. To look at the pages: `cargo run --example settings-preview -- <app ui folder>`.
 
 ## 6. New dependencies
 

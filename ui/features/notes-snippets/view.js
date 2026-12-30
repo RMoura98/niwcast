@@ -1,5 +1,7 @@
-// Search Snippets, the snippet editor, snippet arguments and the dictionary.
+// Search Notes, Search Snippets, the snippet editor, snippet arguments and the dictionary.
 // Layout follows Tinycast (AGPL-3.0): Snippets/UI/SnippetsScreen.swift, SnippetEditorView.swift and SnippetArgumentFields.swift.
+
+import { ask } from './ask.js';
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -38,7 +40,92 @@ function follow(ctx, outcome) {
   else if (outcome?.kind === 'status') ctx.status(outcome.value);
 }
 
+const step = (e, at, n) => {
+  const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+  if (!by || !n || e.ctrlKey || e.altKey || e.shiftKey) return null;
+  return Math.abs(by) === 1 ? (at + by + n) % n : Math.max(0, Math.min(n - 1, at + by));
+};
+const mark = (rows, id) => {
+  for (const row of rows.querySelectorAll('.row')) {
+    const on = row.dataset.id === id;
+    row.setAttribute('aria-selected', String(on));
+    if (on) row.scrollIntoView({ block: 'nearest' });
+  }
+};
+
+// Search Notes
+
+const notes = {
+  placeholder: 'Search notes...',
+  mount(root, ctx) {
+    Object.assign(this, { root, ctx, text: '', asked: 0, found: null, selected: null });
+    root.append(this.rows = el('div', { className: 'list full' }));
+    this.rows.setAttribute('role', 'listbox');
+    ctx.on('note-deleted', () => this.load());
+    ctx.on('notes-changed', () => this.load());
+  },
+  unmount() { this.root = null; },
+  query(text) { this.text = text; this.selected = null; return this.load(); },
+  async load() {
+    const mine = ++this.asked;
+    try {
+      const found = await this.ctx.call('notes.list', { query: this.text });
+      if (this.root && mine === this.asked) { this.found = found; this.draw(); }
+    } catch (e) { this.ctx.status(message(e), true); }
+  },
+  draw() {
+    const { ctx, found } = this;
+    if (!found.some((n) => n.id === this.selected)) this.selected = found[this.next ?? 0]?.id ?? found.at(-1)?.id ?? null;
+    this.next = null;
+    this.rows.replaceChildren(...found.map((n) => {
+      const row = el('div', { className: 'row' }, el('span', { className: 'icon tile yellow' }, ctx.icon('file')), el('span', { className: 'title', textContent: n.title }),
+        el('span', { className: 'accessory', textContent: new Date(n.modified).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }));
+      row.setAttribute('role', 'option');
+      row.dataset.id = n.id;
+      row.onclick = () => { this.selected = n.id; this.select(); };
+      row.ondblclick = () => this.run('notes.show', n);
+      return row;
+    }));
+    if (!found.length) this.rows.append(el('div', { className: 'empty', textContent: this.text.trim() ? 'No notes found' : 'No notes yet' }));
+    this.select();
+  },
+  select() {
+    const n = this.found.find((x) => x.id === this.selected);
+    mark(this.rows, this.selected);
+    const create = { id: 'create', label: 'Create Note', keys: 'Ctrl+N', run: () => this.run('notes.new') };
+    const folder = { id: 'folder', label: 'Open Notes Folder', keys: 'Ctrl+Shift+O', run: () => this.run('notes.folder') };
+    this.ctx.actions(!n ? [create, folder] : [
+      { id: 'open', label: 'Open Note', keys: '', run: () => this.run('notes.show', n) },
+      { id: 'copy', label: 'Copy Note', keys: 'Ctrl+Shift+C', run: () => this.run('notes.copy', n) },
+      create, folder,
+      { id: 'delete', label: 'Move to Recycle Bin', keys: 'Ctrl+Shift+Delete', run: () => this.remove(n) },
+    ]);
+  },
+  async run(method, n) {
+    try {
+      await this.ctx.call(method, n ? { id: n.id } : {});
+      if (method === 'notes.copy') this.ctx.status('Copied'); else this.ctx.close();
+    } catch (e) { this.ctx.status(message(e), true); }
+  },
+  async remove(n) {
+    if (!await ask(this.root, { title: `Move “${n.title}” to the Recycle Bin?`, message: 'You can get it back from there.', confirm: 'Move to Recycle Bin' })) return;
+    this.next = this.found.indexOf(n);
+    await this.ctx.call('notes.delete', { id: n.id }).then(() => this.load(), (e) => this.ctx.status(message(e), true));
+  },
+  key(e) {
+    const to = step(e, this.found?.findIndex((n) => n.id === this.selected), this.found?.length);
+    if (to === null) return false;
+    e.preventDefault();
+    this.selected = this.found[to].id;
+    this.select();
+    return true;
+  },
+};
+
 // Search Snippets
+
+/** What the list was showing when the snippet editor opened from it. */
+let left = null, returning = false;
 
 const list = {
   placeholder: 'Search snippets...',
@@ -53,6 +140,13 @@ const list = {
     ctx.on('snippets-changed', () => this.load());
     ctx.on('settings-changed', () => this.load());
     this.load();
+    if (returning && left) {
+      const { text, selected } = left;
+      // Once the app has finished opening the view.
+      setTimeout(() => { if (this.root === root) { if (text) ctx.setQuery(text); this.selected = selected; this.draw(); } });
+    }
+    returning = false;
+    left = null;
   },
   unmount() { this.root = null; },
   async load() {
@@ -117,15 +211,12 @@ const list = {
   },
   select() {
     const s = this.found.find((x) => x.id === this.selected);
-    for (const row of this.rows.querySelectorAll('.row')) {
-      const on = row.dataset.id === s.id;
-      row.setAttribute('aria-selected', String(on));
-      if (on) row.scrollIntoView({ block: 'nearest' });
-    }
+    mark(this.rows, s.id);
     if (s === this.found[0]) this.rows.scrollTop = 0;
-    const facts = [['Keyword', s.keyword || 'None'], ['Status', s.enabled ? 'Enabled' : 'Disabled']];
+    const facts = [['Name', s.name], ['Keyword', s.keyword], ['Shortcut', s.shortcut?.join('+')], ['File', s.id],
+      ['Characters', [...new Intl.Segmenter().segment(s.text)].length.toLocaleString()], ['Status', s.enabled ? null : 'Disabled']].filter(([, v]) => v);
     this.preview.replaceChildren(el('pre', { textContent: s.text }),
-      el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })])));
+      el('dl', {}, el('dt', { className: 'heading', textContent: 'Information' }), ...facts.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })])));
     this.actions(s);
   },
   actions(s) {
@@ -140,20 +231,21 @@ const list = {
       create,
       { id: 'pin', label: s.pinned ? 'Unpin Snippet' : 'Pin Snippet', keys: 'Ctrl+.', run: () => this.change('snippets.pin', s) },
       folder,
-      { id: 'delete', label: 'Move to Recycle Bin', keys: 'Ctrl+Shift+Delete', run: () => this.change('snippets.delete', s) },
+      { id: 'delete', label: 'Move to Recycle Bin', keys: 'Ctrl+Shift+Delete', run: () => this.remove(s) },
     ]);
   },
   use(s, how) { return this.ctx.call('snippets.use', { id: s.id, how }).then((o) => follow(this.ctx, o), (e) => this.ctx.status(message(e), true)); },
-  edit(id) { return this.ctx.call('snippets.edit', { id }).then(() => this.ctx.open('snippet-editor'), (e) => this.ctx.status(message(e), true)); },
+  edit(id) { left = { text: this.text, selected: this.selected }; return this.ctx.call('snippets.edit', { id }).then(() => this.ctx.open('snippet-editor'), (e) => this.ctx.status(message(e), true)); },
   folder() { return this.ctx.call('snippets.folder').then(() => this.ctx.close(), (e) => this.ctx.status(message(e), true)); },
+  async remove(s) {
+    if (await ask(this.root, { title: `Delete “${s.name}”?`, message: `This moves ${s.id} from your snippets folder to the Recycle Bin.`, confirm: 'Delete' })) await this.change('snippets.delete', s);
+  },
   change(method, s) { return this.ctx.call(method, { id: s.id }).then(() => this.load(), (e) => this.ctx.status(message(e), true)); },
   key(e) {
-    const n = this.found?.length, step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
-    if (!step || !this.data?.enabled || e.ctrlKey || e.altKey || e.shiftKey) return false;
+    if (!this.data?.enabled) return false;
+    const to = step(e, this.found?.findIndex((s) => s.id === this.selected), this.found?.length);
+    if (to === null) return false;
     e.preventDefault();
-    if (!n) return true;
-    const at = this.found.findIndex((s) => s.id === this.selected);
-    const to = Math.abs(step) === 1 ? (at + step + n) % n : Math.max(0, Math.min(n - 1, at + step));
     this.selected = this.found[to].id;
     this.select();
     return true;
@@ -220,14 +312,26 @@ const editor = {
     if (!snippet.name) { this.fail('Give the snippet a name.'); return this.name.focus(); }
     this.saving = true;
     try {
-      await this.ctx.call('snippets.save', { snippet, id: this.draft.id ?? null, revision: this.draft.revision ?? null });
-      this.ctx.open('snippets');
+      const { id } = await this.ctx.call('snippets.save', { snippet, id: this.draft.id ?? null, revision: this.draft.revision ?? null });
+      if (this.draft.from === 'snippets' && left) left.selected = id;
+      this.leave();
     } catch (e) { this.fail(message(e)); }
     this.saving = false;
   },
+  /** Back to where the editor was opened from, with the search as it was. */
+  leave() {
+    if (this.draft.from !== 'snippets') { this.values = null; return this.ctx.back(); }
+    returning = true;
+    this.ctx.open('snippets');
+  },
   /** Esc with unsaved changes asks once. */
   back(ctx) {
-    if (!this.values || this.asked || JSON.stringify(this.values()) === this.start) { this.asked = false; return false; }
+    if (!this.values || this.asked || JSON.stringify(this.values()) === this.start) {
+      this.asked = false;
+      if (this.draft?.from !== 'snippets') return false;
+      this.leave();
+      return true;
+    }
     this.asked = true;
     ctx.status('Not saved yet. Esc again leaves without saving.', true);
     setTimeout(() => { this.asked = false; }, 4000);
@@ -352,13 +456,13 @@ const define = {
     this.ctx.actions(this.items[i].actions);
   },
   key(e) {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (!step || e.ctrlKey || e.altKey || e.shiftKey) return false;
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!by || e.ctrlKey || e.altKey || e.shiftKey) return false;
     e.preventDefault();
     const n = this.items.length;
-    if (n) this.select(Math.max(0, Math.min(n - 1, this.at + step)));
+    if (n) this.select(Math.max(0, Math.min(n - 1, this.at + by)));
     return true;
   },
 };
 
-export default { snippets: list, 'snippet-editor': editor, arguments: args, define };
+export default { notes, snippets: list, 'snippet-editor': editor, arguments: args, define };

@@ -3,9 +3,11 @@
 mod clipboard;
 pub mod deliver;
 pub mod listen;
+pub mod note_window;
 mod screen;
 #[cfg(test)]
 mod tests;
+pub mod tray;
 
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 

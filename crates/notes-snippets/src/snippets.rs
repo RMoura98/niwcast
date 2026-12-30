@@ -254,6 +254,23 @@ impl Library {
         Ok(stored)
     }
 
+    /// A snippet file as it is on another PC or in a backup.
+    pub fn put(&mut self, id: &str, snippet: Snippet) -> Result<(), String> {
+        let path = files::inside(&self.folder, id)?;
+        if crate::notes::is_reserved(id) {
+            return Err("Windows doesn't allow that file name.".into());
+        }
+        let content = serialize(&snippet);
+        if !path.exists() || files::read(&path)? != content {
+            std::fs::create_dir_all(&self.folder).map_err(|e| files::error("create", &self.folder, &e))?;
+            files::save(&path, &content)?;
+        }
+        self.snippets.retain(|s| !s.id.eq_ignore_ascii_case(id));
+        self.snippets.push(Stored { id: id.into(), revision: revision(&content), snippet });
+        self.sort();
+        Ok(())
+    }
+
     /// Goes to the Recycle Bin.
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
         files::recycle(&files::inside(&self.folder, id)?)?;

@@ -2,7 +2,7 @@
 //! Ported from Tinycast (AGPL-3.0): Tinycast/Features/Notes/Service/NotesRepository.swift and
 //! Tinycast/Features/Notes/Model/{NoteTitle,NoteSearch}.swift
 use crate::{files, fold};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{io::Read, path::PathBuf};
 
 pub const UNTITLED: &str = "Untitled";
@@ -15,6 +15,15 @@ pub struct Note {
     /// The first line, while the note has no name of its own.
     pub title: String,
     pub modified: u64,
+}
+
+/// Where the notes window was: the corner in screen pixels, the size in CSS pixels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub width: f64,
+    pub height: f64,
 }
 
 pub struct Notes {
@@ -197,6 +206,13 @@ impl Notes {
         }
         std::fs::rename(&from, &to).map_err(|e| files::error("rename", &from, &e))?;
         Ok(name)
+    }
+
+    /// A note as it is on another PC or in a backup.
+    pub fn put(&self, id: &str, text: &str) -> Result<(), String> {
+        valid_title(stem(id))?;
+        let path = files::inside(&self.folder, id)?;
+        if path.exists() && self.read(id)? == text { Ok(()) } else { self.save(id, text) }
     }
 
     /// Goes to the Recycle Bin.

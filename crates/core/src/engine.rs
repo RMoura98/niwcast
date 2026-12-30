@@ -168,6 +168,17 @@ impl Engine {
             .collect();
     }
 
+    /// Replaces the quicklinks. A deleted one takes its favorite slot and its learned ranking with it.
+    pub fn set_quicklinks(&mut self, library: QuicklinkLibrary) {
+        let old = std::mem::replace(&mut self.quicklinks, library);
+        for link in old.links().iter().filter(|l| self.quicklinks.get(&l.id).is_none()) {
+            self.usage.reset(&link.id);
+            if self.favorites.contains(&link.id) {
+                self.favorites.toggle(&link.id);
+            }
+        }
+    }
+
     /// Results for what is typed, best first. `now` is Unix seconds.
     pub fn query(&self, input: &str, now: f64, limit: usize) -> Vec<Hit> {
         let input = input.trim();

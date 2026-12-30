@@ -166,3 +166,32 @@ fn archives_and_raycast_exports_import() {
         ]
     );
 }
+
+#[test]
+fn putting_one_back_keeps_its_id() {
+    let mut library = library(&["one"]);
+    let mut link = library.links()[0].clone();
+    link.name = "Uno".into();
+    library.put(link.clone()).unwrap();
+    assert_eq!(names(&library), ["Uno"]);
+    link.id = "quicklink:other".into();
+    assert_eq!(library.put(link.clone()), Err(QuicklinkError::DuplicateName));
+    link.name = "Other".into();
+    library.put(link).unwrap();
+    assert!(library.get("quicklink:other").is_some());
+    assert_eq!(library.put(Quicklink::new("No id", "https://a.example.com")), Err(QuicklinkError::NotFound));
+}
+
+#[test]
+fn a_deleted_quicklink_takes_its_favorite_and_ranking_with_it() {
+    let mut engine = niwcast_core::Engine::new(&[]);
+    engine.set_quicklinks(library(&["one", "two"]));
+    for id in ["quicklink:one", "quicklink:two"] {
+        engine.favorites.toggle(id);
+        engine.record_use("", id, 0.0);
+    }
+    engine.set_quicklinks(library(&["two"]));
+    assert_eq!(engine.favorites.ids(), ["quicklink:two"]);
+    engine.usage.reset("quicklink:two");
+    assert!(engine.usage.is_empty());
+}

@@ -1,5 +1,5 @@
 //! Shows the pages in an ordinary browser, with a made-up app behind them:
-//! `cargo run --example preview -- <the app's ui folder>`, then open http://127.0.0.1:8123/feature/settings/settings.html
+//! `cargo run --example settings-preview -- <the app's ui folder>`, then open http://127.0.0.1:8123/feature/settings/settings.html
 //! Nothing is saved, and shortcuts are only pretended.
 #[path = "../tests/demo/mod.rs"]
 mod demo;

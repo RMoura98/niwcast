@@ -36,6 +36,7 @@ const FILTERS = {
       ['CJK Symbols', 'globe'], ['Keys & Technical', 'key']].map(([title, symbol]) => [title, title, symbol, 'No emoji found']),
   ],
 };
+let typed = ''; // In the main search, before a view opened.
 let filter = 'all';
 // A feature's own view sets its menu with `ctx.filter`.
 const filters = () => custom?.filters ?? FILTERS[view];
@@ -87,7 +88,7 @@ function swatch(symbol, cls = 'swatch') {
 }
 // Each command has its own colour, as in Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Model/CommandID.swift
 const TINTS = [
-  [/^(link|fallback|web):|^cmd:quicklinks$|\/(search-files|rebuild-index)$/, 'blue'],
+  [/^(link|fallback|web):|^f:quicklinks\/|\/(search-files|rebuild-index)$/, 'blue'],
   [/^cmd:(clipboard|paste-next)$/, 'indigo'], [/^cmd:emoji$/, 'orange'], [/^cmd:quit$/, 'red'],
   [/\/notes\./, 'yellow'], [/\/(define$|snippet)/, 'brown'],
   [/\/(cmd\.|create-command|search-commands|command-output|import-scripts)/, 'graphite'],
@@ -99,6 +100,7 @@ function icon(row) {
   if (tint) box.classList.add('tile', tint);
   if (row.symbol.startsWith('color:')) { box.append(swatch(row.symbol)); return box; }
   if (SHAPES[row.symbol]) box.append(drawing(row.symbol));
+  else if (/^[a-z-]+$/.test(row.symbol)) box.append(drawing('link')); // An icon name from somewhere else.
   else box.textContent = row.symbol;
   if (row.hasIcon) {
     const known = icons.get(row.id);
@@ -353,10 +355,11 @@ function context(area, onActions) {
     ...base,
     on(event, fn) { stops.push(base.on(event, fn)); },
     close: () => invoke('hide'),
-    back: () => open('root'),
+    back: () => open('root', typed),
     open: (name) => open(`${area}/${name}`),
     setQuery(text) { $('query').value = text; return search(); },
     status,
+    placeholder(text) { $('query').placeholder = text; },
     actions: onActions,
     searchVisible(show) { $('query').hidden = !show; if (show) $('query').focus(); },
     release() { stops.forEach((stop) => stop()); },
@@ -432,7 +435,7 @@ async function act(action, id) {
   closeMenu();
   try {
     const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value });
-    if (done.kind === 'view') await open(done.value);
+    if (done.kind === 'view') { if (view === 'root') typed = $('query').value; await open(done.value); }
     else if (done.kind === 'fill') { $('query').value = done.value; await search(); }
     else if (done.kind === 'refresh') await search(true);
     else if (done.kind === 'status') status(done.value);
@@ -443,7 +446,7 @@ async function act(action, id) {
 const APP_MENU = () => [
   info.clipboardHistory && { label: 'Clipboard History', symbol: 'clipboard', run: () => open('clipboard') },
   info.emojiSearch && { label: 'Search Emoji & Symbols', symbol: 'emoji', run: () => open('emoji') },
-  { label: 'Edit Quicklinks', symbol: 'link', run: () => act('open', 'cmd:quicklinks') },
+  { label: 'Search Quicklinks', symbol: 'link', run: () => act('open', 'f:quicklinks/search') },
   { label: 'Show Log', symbol: 'log', run: () => act('open', 'cmd:log') },
   { label: 'About Niwcast', symbol: 'about', run: () => act('open', 'f:settings/about') },
   { label: 'Settings', symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'f:settings/open') },
@@ -633,7 +636,8 @@ $('back').append(drawing('back'));
 $('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
-listen('panel-reset', async ({ payload: { view: next, query, keep } }) => {
+listen('panel-reset', async ({ payload }) => {
+  const { view: next, query, keep } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
   if (!keep) return open(next, query);
   const at = selected;

@@ -1,5 +1,6 @@
 // The floating notes window. Follows Tinycast (AGPL-3.0): Notes/UI/NotesCoordinator.swift, NotesView.swift,
 // NoteFormattingBar.swift and NoteSwitcherView.swift.
+import { ask } from './ask.js';
 import { createEditor } from './editor.js';
 
 const ctx = window.niwcast.feature('notes-snippets');
@@ -7,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const SAVE_AFTER = 300;
 
 let note = null;       // { id, title, text }: the note as last read or saved
-let settings = { rendersMarkdown: true, showsFormattingBar: true };
+let settings = { rendersMarkdown: true, showsFormattingBar: true, fits: true };
 let timer = 0, work = Promise.resolve();
 
 const fail = (e) => { $('error').textContent = e ? String(e.message ?? e) : ''; $('error').hidden = !e; };
@@ -17,6 +18,7 @@ const queue = (task) => (work = work.then(task).then(() => fail(null), fail));
 const editor = createEditor($('editor'), {
   changed() { clearTimeout(timer); timer = setTimeout(() => queue(save), SAVE_AFTER); count(); },
   moved: (now) => drawBar(now),
+  sized: () => fitSoon(),
   open: (url) => ctx.call('notes.link', { url }).catch(fail),
 });
 
@@ -41,17 +43,52 @@ function show(next) {
   count.now();
   drawSettings();
   (note ? editor : $('create-first')).focus();
+  fitSoon();
 }
 
 const open = (id) => queue(async () => { await save(); show(await ctx.call('notes.open', { id })); });
 const create = () => { closeSwitcher(); return queue(async () => { await save(); show(await ctx.call('notes.create')); }); };
 const folder = () => queue(async () => { await save(); await ctx.call('notes.folder'); });
-const close = () => queue(save).then(() => { if ($('error').hidden) ctx.close(); });
+const close = () => queue(save).then(remember).then(() => { if ($('error').hidden) ctx.close(); });
 
 function drawTitle() {
   $('title').textContent = note?.title ?? '';
   $('title').hidden = !note;
 }
+
+// The window grows and shrinks with the note, until someone gives it a height of their own.
+// The limits are kept in src/win/note_window.rs too.
+
+const LEAST = 180, MOST = 860, BROWSING = 330;
+let given = null, fitting = false, asking = false, soon = 0, wished = 0;
+
+function fitSoon() { if (!soon) soon = requestAnimationFrame(() => { soon = 0; fit(); }); }
+async function fit() {
+  if (!settings.fits || fitting) return;
+  let height = note ? innerHeight + editor.lacks() : LEAST;
+  if (!$('switcher').hidden || asking) height = Math.max(height, BROWSING);
+  height = Math.min(MOST, Math.max(LEAST, Math.ceil(height)));
+  // The same wish again would get the same answer, such as on a small screen.
+  if (Math.abs(height - innerHeight) <= 1 || (height === wished && given === innerHeight)) return;
+  fitting = true;
+  wished = height;
+  try { given = await ctx.call('notes.fit', { height }); } catch { given = null; }
+  fitting = false;
+  if (given !== null) { given = Math.round(given); fitSoon(); }
+}
+addEventListener('resize', () => {
+  if (settings.fits && !fitting && given !== null && Math.abs(innerHeight - given) > 2) keepHeight(false);
+  else fitSoon();
+});
+function keepHeight(fits) {
+  settings.fits = fits;
+  $('fit').hidden = fits;
+  given = null;
+  wished = 0;
+  ctx.call('notes.remember', { fits }).catch(fail);
+  if (fits) fitSoon();
+}
+const remember = () => ctx.call('notes.remember', { fits: null }).catch(() => {});
 
 // Words and characters
 
@@ -131,6 +168,7 @@ function toggleHeadings(open = $('headings').hidden) {
 
 function drawSettings() {
   editor.renderMarkdown(settings.rendersMarkdown);
+  $('fit').hidden = settings.fits;
   $('format').hidden = !note || !settings.showsFormattingBar || !settings.rendersMarkdown;
   if ($('format').hidden) toggleHeadings(false);
 }
@@ -167,9 +205,10 @@ function openSwitcher() {
   $('switcher').hidden = false;
   $('find').value = '';
   $('find').focus();
+  fitSoon();
   queue(save).then(() => find(note?.id));
 }
-function closeSwitcher() { if (!$('switcher').hidden) { $('switcher').hidden = true; renaming = null; editor.focus(); } }
+function closeSwitcher() { if (!$('switcher').hidden) { $('switcher').hidden = true; renaming = null; editor.focus(); fitSoon(); } }
 async function find(keep) {
   const mine = ++asked;
   let list;
@@ -224,7 +263,13 @@ function drawFound() {
   $('find').setAttribute('aria-activedescendant', found.length ? `found-${picked}` : '');
 }
 function startRowRename(n) { renaming = n.id; picked = found.indexOf(n); drawFound(); }
-function remove(n) {
+async function remove(n) {
+  asking = true;
+  fitSoon();
+  const yes = await ask(document.body, { title: `Move “${n.title}” to the Recycle Bin?`, message: 'You can get it back from there.', confirm: 'Move to Recycle Bin' });
+  asking = false;
+  fitSoon();
+  if (!yes) return;
   queue(async () => {
     await save();
     await ctx.call('notes.delete', { id: n.id });
@@ -271,7 +316,7 @@ document.addEventListener('keydown', (e) => {
 $('rename').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); finishRename(); editor.focus(); } };
 $('rename').onblur = finishRename;
 $('title').onclick = startRename;
-for (const [id, icon, run] of [['create', 'plus', create], ['browse', 'search', () => ($('switcher').hidden ? openSwitcher() : closeSwitcher())], ['folder', 'folder', folder], ['close', 'close', close]]) {
+for (const [id, icon, run] of [['fit', 'window', () => keepHeight(true)], ['create', 'plus', create], ['browse', 'search', () => ($('switcher').hidden ? openSwitcher() : closeSwitcher())], ['folder', 'folder', folder], ['close', 'close', close]]) {
   $(id).append(ctx.icon(icon));
   $(id).setAttribute('aria-label', $(id).title);
   $(id).onmousedown = (e) => e.preventDefault();
@@ -279,22 +324,30 @@ for (const [id, icon, run] of [['create', 'plus', create], ['browse', 'search', 
 }
 $('create-first').onclick = create;
 document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('#switcher, #browse')) closeSwitcher();
+  if (!e.target.closest('#switcher, #browse, .shade')) closeSwitcher();
   if (!e.target.closest('#headings, [data-name=Heading]')) toggleHeadings(false);
+});
+// Before the drag region sees it, since that would maximise the window.
+$('bar').addEventListener('mousedown', (e) => {
+  if (e.detail !== 2 || e.button || e.target.closest('button, input')) return;
+  e.stopPropagation();
+  ctx.call('notes.corner').then(remember, fail);
 });
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('.cm-content, input')) e.preventDefault(); });
 
 // Another window took over, or this one is closing: nothing typed may wait for the timer.
-addEventListener('blur', () => queue(save));
+addEventListener('blur', () => { queue(save); remember(); });
 addEventListener('pagehide', () => { save().catch(() => {}); });
-addEventListener('focus', () => queue(async () => {
+const reread = () => queue(async () => {
   // Another program, or a sync, may have changed the file.
   if (!note || editor.text() !== note.text) return;
   const { id } = note, fresh = await ctx.call('notes.open', { id });
   if (note?.id !== id || editor.text() !== note.text) return;
   if (fresh?.id !== id) show(fresh);
   else if (fresh.text !== note.text) { note = fresh; editor.refresh(fresh.text); clearTimeout(timer); drawTitle(); }
-}));
+});
+addEventListener('focus', reread);
+ctx.on('notes-changed', reread);
 
 ctx.on('note-selected', ({ id }) => { closeSwitcher(); if (id && id !== note?.id) open(id); else editor.focus(); });
 ctx.on('note-deleted', ({ id }) => queue(async () => {

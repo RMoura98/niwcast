@@ -243,3 +243,31 @@ fn expands_a_typed_keyword() {
     assert!(heard.recv_timeout(Duration::from_millis(500)).is_err());
     assert_ne!(OURS, 0);
 }
+
+#[test]
+#[ignore = "opens a window"]
+fn sizes_and_places_the_note_window() {
+    use super::note_window::{fit, is_on_screen, is_open, place, to_corner};
+    use crate::notes::Place;
+    let field = Field::open(0);
+    assert!(is_open());
+    assert_eq!(fit(400.0).map(f64::round), Some(400.0));
+    let now = place().unwrap();
+    assert_eq!(now.height.round(), 400.0);
+    assert!(is_on_screen(&now) && !is_on_screen(&Place { x: 90_000, ..now.clone() }));
+    assert_eq!(fit(10.0).map(f64::round), Some(180.0));
+    assert!(fit(5000.0).unwrap() <= 861.0);
+    to_corner().unwrap();
+    assert!(place().unwrap().x > now.x);
+    drop(field);
+    assert!(wait(|| !is_open()));
+    assert_eq!(fit(400.0), None);
+}
+
+#[test]
+#[ignore = "shows an icon by the clock"]
+fn tray_icon_comes_and_goes() {
+    for _ in 0..3 {
+        drop(super::tray::Tray::start(|_| {}).unwrap());
+    }
+}

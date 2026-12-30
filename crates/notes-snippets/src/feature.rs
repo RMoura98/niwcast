@@ -4,16 +4,18 @@
 use crate::win::listen::{Heard, Listener};
 use crate::{
     dates, dictionary,
-    notes::Notes,
+    files,
+    notes::{Notes, Place},
     snippets::{Library, Snippet, Stored},
     template::{self, Argument, Context, Source},
     text::{clipboard_texts, Insert, Target, TextBridge, TextError, Typed},
+    win::{note_window, tray::{Picked, Tray}},
     NOTES_TITLE,
 };
 use niwcast_feature::*;
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, Weak},
 };
@@ -22,6 +24,9 @@ pub const ID: &str = "notes-snippets";
 /// `{clipboard offset=…}` can reach this far back.
 const CLIPS: usize = 50;
 
+/// The notes window's size and place.
+const WINDOW_FILE: &str = "notes-window.json";
+
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
     let inner = Arc::new_cyclic(|this| Inner {
         this: this.clone(),
@@ -29,6 +34,8 @@ pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
         library: Mutex::default(),
         library_problem: Mutex::default(),
         listener: Mutex::default(),
+        tray: Mutex::default(),
+        window: Mutex::new(NoteWindow::read(&host.data_dir().join(WINDOW_FILE))),
         pending: Mutex::default(),
         draft: Mutex::default(),
         current: Mutex::new(std::fs::read_to_string(host.data_dir().join("current-note.txt")).unwrap_or_default()),
@@ -41,6 +48,7 @@ pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
     std::thread::spawn(move || {
         later.reload();
         later.listen();
+        later.show_tray();
         later.host.commands_changed();
     });
     Ok(Box::new(NotesSnippets(inner)))
@@ -54,6 +62,7 @@ struct Settings {
     notes_enabled: bool,
     notes_renders_markdown: bool,
     notes_shows_formatting_bar: bool,
+    notes_shows_in_tray: bool,
     notes_folder: String,
     snippets_enabled: bool,
     snippets_show_in_launcher: bool,
@@ -67,6 +76,7 @@ impl Default for Settings {
             notes_enabled: true,
             notes_renders_markdown: true,
             notes_shows_formatting_bar: true,
+            notes_shows_in_tray: false,
             notes_folder: String::new(),
             // Turning this on is also agreeing to keywords being watched for.
             snippets_enabled: false,
@@ -87,12 +97,33 @@ impl Settings {
             notes_enabled: flag("notesEnabled", d.notes_enabled),
             notes_renders_markdown: flag("notesRendersMarkdown", d.notes_renders_markdown),
             notes_shows_formatting_bar: flag("notesShowsFormattingBar", d.notes_shows_formatting_bar),
+            notes_shows_in_tray: flag("notesShowsInTray", d.notes_shows_in_tray),
             notes_folder: text("notesFolder"),
             snippets_enabled: flag("snippetsEnabled", d.snippets_enabled),
             snippets_show_in_launcher: flag("snippetsShowInLauncher", d.snippets_show_in_launcher),
             snippet_default_action: if text("snippetDefaultAction") == "copy" { "copy" } else { "paste" }.into(),
             snippets_folder: text("snippetsFolder"),
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct NoteWindow {
+    place: Option<Place>,
+    /// Grows with the note, until someone drags the window to a height of their own.
+    fits: bool,
+}
+
+impl Default for NoteWindow {
+    fn default() -> Self {
+        Self { place: None, fits: true }
+    }
+}
+
+impl NoteWindow {
+    fn read(path: &Path) -> Self {
+        std::fs::read(path).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
     }
 }
 
@@ -132,6 +163,8 @@ struct Inner {
     listener: Mutex<Option<Listener>>,
     #[cfg(not(windows))]
     listener: Mutex<Option<()>>,
+    tray: Mutex<Option<Tray>>,
+    window: Mutex<NoteWindow>,
     pending: Mutex<Option<Pending>>,
     /// What the snippet editor opens with.
     draft: Mutex<Value>,
@@ -384,18 +417,74 @@ impl Inner {
         if let Some(id) = id {
             self.set_current(id);
         }
+        let NoteWindow { place, .. } = lock(&self.window).clone();
+        let place = place.filter(|p| p.width >= 200.0 && p.height >= 120.0);
         self.host.open_window(Window {
             name: "notes".into(),
             page: "notes.html".into(),
             title: NOTES_TITLE.into(),
-            width: 480.0,
-            height: 460.0,
+            width: place.as_ref().map_or(440.0, |p| p.width),
+            height: place.as_ref().map_or(180.0, |p| p.height),
+            // A screen that was unplugged must not take the window with it.
+            position: place.filter(note_window::is_on_screen).map(|p| (p.x, p.y)),
             always_on_top: true,
             ..Window::default()
         })?;
         // If the window was open already, it has to be told.
         self.host.emit("note-selected", json!({ "id": id }));
         Ok(Outcome::Close)
+    }
+
+    fn show_tray(&self) {
+        let settings = lock(&self.settings).clone();
+        let mut tray = lock(&self.tray);
+        if !(settings.notes_enabled && settings.notes_shows_in_tray) {
+            *tray = None;
+        } else if tray.is_none() {
+            let this = self.this.clone();
+            let started = Tray::start(move |picked| {
+                let Some(this) = this.upgrade() else { return };
+                let done = match picked {
+                    Picked::Toggle if note_window::is_open() => return this.host.close_window("notes"),
+                    Picked::Toggle => this.show_note(None),
+                    Picked::Create => this.notes().create("").and_then(|id| this.show_note(Some(&id))),
+                    Picked::Search => return this.host.show_view("notes"),
+                };
+                if let Err(e) = done {
+                    this.host.toast(&e);
+                }
+            });
+            match started {
+                Ok(new) => *tray = Some(new),
+                Err(e) => self.host.log(&format!("notes icon failed to start: {e}")),
+            }
+        }
+    }
+
+    fn remember_window(&self, fits: Option<bool>) {
+        let mut window = lock(&self.window);
+        let new = NoteWindow {
+            place: note_window::place().or(window.place.clone()),
+            fits: fits.unwrap_or(window.fits),
+        };
+        if *window != new {
+            *window = new;
+            let json = serde_json::to_string(&*window).unwrap_or_default();
+            let _ = files::save(&self.host.data_dir().join(WINDOW_FILE), &json);
+        }
+    }
+
+    /// The key caps of each snippet's own hotkey, which the settings area keeps.
+    fn shortcuts(&self) -> Value {
+        self.host.ask("settings", "state", json!({})).map(|mut s| s["shortcuts"].take()).unwrap_or_default()
+    }
+
+    /// For backup and sync. A folder someone chose that isn't there is a drive that isn't connected, not an empty folder.
+    fn chosen_folder_exists(&self, chosen: &str, folder: &Path) -> Result {
+        if !chosen.is_empty() && !folder.is_dir() {
+            return Err(format!("The folder {} isn't there.", folder.display()));
+        }
+        Ok(())
     }
 
     /// The note to show: the last one, or the newest, or none.
@@ -408,11 +497,14 @@ impl Inner {
         Ok(json!({ "id": note.id, "title": note.title, "text": notes.read(&note.id)? }))
     }
 
-    fn edit(&self, id: Option<&str>, text: &str) -> Result {
-        *lock(&self.draft) = match id {
+    /// `from` is the view to go back to after.
+    fn edit(&self, id: Option<&str>, text: &str, from: &str) -> Result {
+        let mut draft = match id {
             Some(id) => json_of(lock(&self.library).get(id)?)?,
             None => json!({ "name": "", "text": text, "keyword": null, "enabled": true, "showConfirmation": false }),
         };
+        draft["from"] = from.into();
+        *lock(&self.draft) = draft;
         Ok(())
     }
 
@@ -433,22 +525,28 @@ impl Feature for NotesSnippets {
         let mut commands = vec![];
         if settings.notes_enabled {
             commands.extend([
-                Command::new("notes.show", "Show Notes", "text").keywords(["memo", "markdown"]),
-                Command::new("notes.create", "Create Note", "text").keywords(["new note"]),
-                Command::new("notes.search", "Search Notes", "text").keywords(["find note"]),
+                Command::new("notes.show", "Show Notes", "file").keywords(["memo", "markdown"]),
+                Command::new("notes.create", "Create Note", "edit").keywords(["new note"]),
+                Command::new("notes.search", "Search Notes", "search").keywords(["find note"]),
             ]);
         }
         // There even while snippets are off: the view says what turning them on means, and offers to.
         commands.extend([
-            Command::new("snippets.search", "Search Snippets", "text").keywords(["template", "text expansion"]),
-            Command::new("snippets.create", "Create Snippet", "text").keywords(["new snippet"]),
+            Command::new("snippets.search", "Search Snippets", "code").keywords(["template", "text expansion"]),
+            Command::new("snippets.create", "Create Snippet", "plus").keywords(["new snippet"]),
             Command::new("define", "Define Word", "text").keywords(["dictionary", "thesaurus", "synonym", "meaning"]),
         ]);
         if settings.snippets_enabled && settings.snippets_show_in_launcher {
             let library = lock(&self.0.library);
             commands.extend(library.snippets.iter().filter(|s| s.snippet.enabled).map(|s| Command {
                 subtitle: s.snippet.keyword.clone().unwrap_or_default(),
-                ..Command::new(s.command(), &s.snippet.name, "text").keywords(s.snippet.keyword.clone())
+                kind: "Snippet".into(),
+                actions: vec![
+                    Action::new("open", "Paste Snippet", ""),
+                    Action::new("copy", "Copy to Clipboard", ""),
+                    Action::new("edit", "Edit Snippet", "Ctrl+E"),
+                ],
+                ..Command::new(s.command(), &s.snippet.name, "code").keywords(s.snippet.keyword.clone())
             }));
         }
         commands
@@ -469,60 +567,27 @@ impl Feature for NotesSnippets {
         }]
     }
 
-    fn rows(&self, view: &str, query: &str) -> Result<Vec<Row>> {
-        if view != "notes" {
-            return Ok(vec![]);
-        }
-        let notes = self.0.notes();
-        let found = if query.trim().is_empty() { notes.list()? } else { notes.search(query)? };
-        Ok(found
-            .into_iter()
-            .map(|note| Row {
-                id: format!("note:{}", note.id),
-                title: note.title,
-                section: "Notes".into(),
-                symbol: "text".into(),
-                actions: vec![
-                    Action::new("open", "Open Note", ""),
-                    Action::new("copy", "Copy Note", "Ctrl+Shift+C"),
-                    Action::new("create", "Create Note", "Ctrl+N"),
-                    Action::new("folder", "Open Notes Folder", "Ctrl+Shift+O"),
-                    Action::new("delete", "Move to Recycle Bin", "Ctrl+Shift+Delete"),
-                ],
-                ..Row::default()
-            })
-            .collect())
-    }
-
     fn run(&self, id: &str, action: &str, _query: &str) -> Result<Outcome> {
         let it = &self.0;
         if let Some(term) = id.strip_prefix("define:") {
             *lock(&it.term) = term.into();
             return Ok(Outcome::View("define".into()));
         }
-        if (id.starts_with("note:") || id.starts_with("notes.")) && !lock(&it.settings).notes_enabled {
+        if id.starts_with("notes.") && !lock(&it.settings).notes_enabled {
             return Err("Notes are turned off in Settings.".into());
-        }
-        if let Some(note) = id.strip_prefix("note:") {
-            return match action {
-                "copy" => it.host.copy_text(&it.notes().read(note)?).map(|_| Outcome::Status("Copied".into())),
-                "create" => it.show_note(Some(&it.notes().create("")?)),
-                "folder" => open_folder(&it.notes().folder).map(|_| Outcome::Close),
-                "delete" => {
-                    it.notes().delete(note)?;
-                    it.host.emit("note-deleted", json!({ "id": note }));
-                    Ok(Outcome::Refresh)
-                }
-                _ => it.show_note(Some(note)),
-            };
         }
         if id.starts_with("snippet.") {
             if !lock(&it.settings).snippets_enabled {
                 return Err("Snippets are turned off in Settings.".into());
             }
             let snippet = lock(&it.library).snippets.iter().find(|s| s.command() == id).map(|s| s.id.clone());
-            // Like Tinycast: the launcher and hotkeys always paste. The default action is for the snippet browser.
-            return it.use_snippet(&snippet.ok_or("That snippet no longer exists.")?, How::Paste);
+            let snippet = snippet.ok_or("That snippet no longer exists.")?;
+            return match action {
+                "edit" => it.edit(Some(&snippet), "", "launcher").map(|_| Outcome::View("snippet-editor".into())),
+                "copy" => it.use_snippet(&snippet, How::Copy),
+                // Like Tinycast: the launcher and hotkeys always paste. The default action is for the snippet browser.
+                _ => it.use_snippet(&snippet, How::Paste),
+            };
         }
         match id {
             "notes.show" => it.show_note(None),
@@ -533,7 +598,7 @@ impl Feature for NotesSnippets {
                 // Starts from the selected text when a hotkey ran this, with the other program still in front.
                 let front = TextBridge.target().filter(|t| t.window == it.host.target_window());
                 let text = front.and_then(|t| TextBridge.read_selection(&t, false).ok().flatten()).unwrap_or_default();
-                it.edit(None, &text)?;
+                it.edit(None, &text, "launcher")?;
                 Ok(Outcome::View("snippet-editor".into()))
             }
             "define" => {
@@ -550,7 +615,7 @@ impl Feature for NotesSnippets {
         match method {
             "notes.settings" => {
                 let s = lock(&it.settings).clone();
-                Ok(json!({ "rendersMarkdown": s.notes_renders_markdown, "showsFormattingBar": s.notes_shows_formatting_bar }))
+                Ok(json!({ "rendersMarkdown": s.notes_renders_markdown, "showsFormattingBar": s.notes_shows_formatting_bar, "fits": lock(&it.window).fits }))
             }
             "notes.list" => {
                 let query: String = read(&args, "query")?;
@@ -569,20 +634,43 @@ impl Feature for NotesSnippets {
                 it.set_current(&new);
                 Ok(json!(new))
             }
-            "notes.delete" => it.notes().delete(&id()?).map(|_| Value::Null),
+            "notes.delete" => {
+                let id = id()?;
+                it.notes().delete(&id)?;
+                it.host.emit("note-deleted", json!({ "id": id }));
+                Ok(Value::Null)
+            }
+            "notes.show" => json_of(it.show_note(Some(&id()?))?),
+            "notes.new" => json_of(it.show_note(Some(&it.notes().create("")?))?),
+            "notes.copy" => it.host.copy_text(&it.notes().read(&id()?)?).map(|_| Value::Null),
+            // The page says how high it would like to be, and hears how high it is. Null where that isn't possible.
+            "notes.fit" => {
+                let height: f64 = read(&args, "height")?;
+                Ok(json!(note_window::fit(height)))
+            }
+            "notes.corner" => Ok(json!(note_window::to_corner().is_some())),
+            "notes.remember" => {
+                it.remember_window(read(&args, "fits")?);
+                Ok(Value::Null)
+            }
             "notes.folder" => open_folder(&it.notes().folder).map(|_| Value::Null),
             "notes.link" => it.host.open_url(&read::<String>(&args, "url")?).map(|_| Value::Null),
 
             "snippets.list" => {
                 it.reload();
+                let shortcuts = it.shortcuts();
                 let settings = lock(&it.settings).clone();
                 let library = lock(&it.library);
+                let mut snippets = json_of(&library.snippets)?;
+                for (json, snippet) in snippets.as_array_mut().into_iter().flatten().zip(&library.snippets) {
+                    json["shortcut"] = shortcuts[format!("{ID}:{}", snippet.command())]["caps"].clone();
+                }
                 let problems: Vec<&String> = library.problems.iter().collect();
                 let problem = lock(&it.library_problem).clone();
                 Ok(json!({
                     "enabled": settings.snippets_enabled,
                     "defaultAction": settings.snippet_default_action,
-                    "snippets": library.snippets,
+                    "snippets": snippets,
                     "problems": problem.iter().chain(problems).collect::<Vec<_>>(),
                 }))
             }
@@ -596,13 +684,15 @@ impl Feature for NotesSnippets {
                 let how = if read::<String>(&args, "how")? == "copy" { How::Copy } else { How::Paste };
                 json_of(it.use_snippet(&id()?, how)?)
             }
-            "snippets.edit" => it.edit(read::<Option<String>>(&args, "id")?.as_deref(), "").map(|_| Value::Null),
+            "snippets.edit" => it.edit(read::<Option<String>>(&args, "id")?.as_deref(), "", "snippets").map(|_| Value::Null),
             "snippets.draft" => Ok(lock(&it.draft).clone()),
             "snippets.save" => {
                 let snippet: Snippet = read(&args, "snippet")?;
                 let at = read::<Option<String>>(&args, "id")?.zip(read::<Option<String>>(&args, "revision")?);
                 let at = at.as_ref().map(|(id, revision)| (id.as_str(), revision.as_str()));
-                json_of(it.change_library(|l| l.save(snippet, at))?)
+                let stored = it.change_library(|l| l.save(snippet, at))?;
+                it.host.toast(if at.is_some() { "Snippet saved" } else { "Snippet created" });
+                json_of(stored)
             }
             "snippets.pin" => {
                 let id = id()?;
@@ -656,6 +746,7 @@ impl Feature for NotesSnippets {
             "notesEnabled": d.notes_enabled,
             "notesRendersMarkdown": d.notes_renders_markdown,
             "notesShowsFormattingBar": d.notes_shows_formatting_bar,
+            "notesShowsInTray": d.notes_shows_in_tray,
             "notesFolder": "",
             "snippetsEnabled": d.snippets_enabled,
             "snippetsShowInLauncher": d.snippets_show_in_launcher,
@@ -677,6 +768,7 @@ impl Feature for NotesSnippets {
             field("notesEnabled", "Enable Notes", "Plain Markdown in a floating editor.", Control::Toggle),
             field("notesRendersMarkdown", "Render Markdown", "Formats as you type.", Control::Toggle),
             field("notesShowsFormattingBar", "Show Formatting Bar", "", Control::Toggle),
+            field("notesShowsInTray", "Show in System Tray", "Right-click the icon to create or search notes.", Control::Toggle),
             field("notesFolder", "Notes Folder", "Empty uses Niwcast's own folder. Existing notes aren't moved.", Control::Folder),
             field(
                 "snippetsEnabled",
@@ -707,6 +799,7 @@ impl Feature for NotesSnippets {
             self.0.reload();
         }
         self.0.listen();
+        self.0.show_tray();
         if !new.notes_enabled {
             self.0.host.close_window("notes");
         }
@@ -714,7 +807,69 @@ impl Feature for NotesSnippets {
         self.0.host.emit("settings-changed", json!({}));
     }
 
+    fn collections(&self) -> Vec<Collection> {
+        let collection = |id: &str, title: &str| Collection { id: id.into(), title: title.into(), sensitive: false };
+        vec![collection("notes", "Notes"), collection("snippets", "Snippets")]
+    }
+
+    /// Items go by file name, which is the same on every PC.
+    fn export(&self, collection: &str) -> Result<BTreeMap<String, Value>> {
+        let it = &self.0;
+        let settings = lock(&it.settings).clone();
+        match collection {
+            "notes" => {
+                let folder = it.notes().folder;
+                it.chosen_folder_exists(&settings.notes_folder, &folder)?;
+                Ok(files::read_all(&folder)?.into_iter().map(|(name, text)| (name, json!({ "text": text }))).collect())
+            }
+            "snippets" => {
+                let folder = it.folder(&settings.snippets_folder, "Snippets");
+                it.chosen_folder_exists(&settings.snippets_folder, &folder)?;
+                files::read_all(&folder)?
+                    .into_iter()
+                    .map(|(name, content)| {
+                        let snippet = crate::snippets::parse(&content, &name).map_err(|e| format!("{name}: {e}"))?;
+                        Ok((name, json_of(snippet)?))
+                    })
+                    .collect()
+            }
+            _ => Err("This has nothing to export.".into()),
+        }
+    }
+
+    fn import(&self, collection: &str, key: &str, value: Option<&Value>) -> Result {
+        let it = &self.0;
+        match collection {
+            "notes" => {
+                let notes = it.notes();
+                let Some(value) = value else {
+                    if files::inside(&notes.folder, key)?.exists() {
+                        notes.delete(key)?;
+                        it.host.emit("note-deleted", json!({ "id": key }));
+                    }
+                    return Ok(());
+                };
+                notes.put(key, &read::<String>(value, "text")?)?;
+                it.host.emit("notes-changed", json!({}));
+                Ok(())
+            }
+            "snippets" => {
+                it.reload();
+                let Some(value) = value else {
+                    let known = lock(&it.library).get(key).is_ok();
+                    return if known { it.change_library(|l| l.delete(key)) } else { Ok(()) };
+                };
+                let snippet: Snippet = serde_json::from_value(value.clone()).map_err(|_| "That isn't a snippet.")?;
+                // Another program's snippets come without a file name, and get one here.
+                let ours = key.to_ascii_lowercase().ends_with(".md");
+                it.change_library(|l| if ours { l.put(key, snippet) } else { l.import(vec![snippet]).map(drop) })
+            }
+            _ => Err("This has nothing to import.".into()),
+        }
+    }
+
     fn stop(&self) {
+        *lock(&self.0.tray) = None;
         *lock(&self.0.listener) = None;
     }
 }
@@ -739,11 +894,12 @@ mod tests {
         assert_eq!(note["title"], "Untitled");
         let saved = f.call("notes.save", json!({ "id": note["id"], "text": "# Groceries\nPão" })).unwrap();
         assert_eq!(saved["title"], "Groceries");
-        let rows = f.rows("notes", "pao").unwrap();
-        assert_eq!((rows[0].title.as_str(), rows[0].id.as_str()), ("Groceries", "note:Untitled.md"));
+        let found = f.call("notes.list", json!({ "query": "pao" })).unwrap();
+        assert_eq!((&found[0]["title"], &found[0]["id"]), (&json!("Groceries"), &json!("Untitled.md")));
         assert_eq!(f.call("notes.rename", json!({ "id": "Untitled.md", "title": "Food" })).unwrap(), "Food.md");
         assert_eq!(f.call("notes.open", json!({ "id": null })).unwrap()["title"], "Food");
-        assert_eq!(f.run("note:Food.md", "delete", "").unwrap(), Outcome::Refresh);
+        f.call("notes.delete", json!({ "id": "Food.md" })).unwrap();
+        assert!(host.calls.lock().unwrap().iter().any(|c| c.starts_with("emit: note-deleted")));
         assert_eq!(f.call("notes.open", json!({ "id": "Food.md" })).unwrap(), Value::Null);
 
         f.settings_changed(&json!({ "notesEnabled": false }));
@@ -767,6 +923,10 @@ mod tests {
         let command = f.commands().into_iter().find(|c| c.title == "Greeting").unwrap();
         assert!(command.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'));
         assert!(f.run(&command.id, "open", "").unwrap_err().contains("text field"));
+
+        assert_eq!(f.run(&command.id, "edit", "").unwrap(), Outcome::View("snippet-editor".into()));
+        let draft = f.call("snippets.draft", json!({})).unwrap();
+        assert_eq!((&draft["name"], &draft["from"]), (&json!("Greeting"), &json!("launcher")));
 
         // It asks for the argument, then copies.
         let copy = |id: &Value| f.call("snippets.use", json!({ "id": id, "how": "copy" })).unwrap();
@@ -801,6 +961,40 @@ mod tests {
         assert_eq!(f.settings_schema().len(), defaults.as_object().unwrap().len());
         assert!(f.settings_schema().iter().all(|s| defaults.get(&s.key).is_some()));
         assert_eq!(Settings::from(&defaults), Settings::default());
+        std::fs::remove_dir_all(&host.dir).unwrap();
+    }
+
+    #[test]
+    fn backup_and_sync() {
+        let (host, f) = feature();
+        assert_eq!(f.collections().len(), 2);
+        assert!(f.export("notes").unwrap().is_empty() && f.export("snippets").unwrap().is_empty());
+        f.import("notes", "Plan.md", Some(&json!({ "text": "a\r\nb" }))).unwrap();
+        let theirs = json!({ "name": "S", "text": "t\n", "keyword": "!s", "enabled": false, "showConfirmation": true, "pinned": true });
+        f.import("snippets", "s.md", Some(&theirs)).unwrap();
+        let raycast = json!({ "name": "R", "text": "r", "keyword": null });
+        for _ in 0..2 {
+            f.import("snippets", "raycast-0a", Some(&raycast)).unwrap();
+        }
+        assert_eq!(f.export("notes").unwrap(), BTreeMap::from([("Plan.md".into(), json!({ "text": "a\r\nb" }))]));
+        let snippets = f.export("snippets").unwrap();
+        assert_eq!(snippets.keys().collect::<Vec<_>>(), ["r.md", "s.md"]);
+        assert_eq!(snippets["s.md"], theirs);
+
+        for key in ["..\\x.md", "../x.md", "CON.md", "x.txt"] {
+            assert!(f.import("notes", key, Some(&json!({ "text": "" }))).is_err(), "{key}");
+        }
+        assert!(f.import("snippets", "../x.md", Some(&raycast)).is_err() && f.import("nope", "x.md", None).is_err());
+        for (collection, key) in [("notes", "Plan.md"), ("snippets", "s.md")] {
+            f.import(collection, key, None).unwrap();
+            f.import(collection, key, None).unwrap();
+            assert!(!f.export(collection).unwrap().contains_key(key));
+        }
+        // A file that can't be read, or a drive that isn't there, must not look like something deleted.
+        std::fs::write(host.dir.join("Notes/bad.md"), [0xff]).unwrap();
+        assert!(f.export("notes").is_err());
+        f.settings_changed(&json!({ "snippetsFolder": host.dir.join("gone") }));
+        assert!(f.export("snippets").is_err());
         std::fs::remove_dir_all(&host.dir).unwrap();
     }
 }
