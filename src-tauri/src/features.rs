@@ -29,7 +29,8 @@ const AREAS: &[(&str, Create)] = &[
     ("notes-snippets", niwcast_notes_snippets::create),
     ("quicklinks", niwcast_quicklinks::create),
     ("dictation", niwcast_dictation::create),
-    ("extensions", niwcast_extensions::create),
+    // Not in the first version. With this line back the area runs again, and Settings needs its old page: see crates/extensions/README.md.
+    // ("extensions", niwcast_extensions::create),
     ("ai", niwcast_ai::create),
     ("calendar-widgets", niwcast_calendar_widgets::create),
 ];
