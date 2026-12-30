@@ -198,6 +198,7 @@ impl Inner {
                 self.system.reveal(&Path::new(&folder).join("app.niwcast.launcher").join("settings.json"))?;
             }
             "openSource" => self.host.open_url("https://github.com/abue-ammar/tinycast")?,
+            "sponsor" => self.host.open_url("https://github.com/sponsors/RMoura98")?,
             _ => return Err(format!("Unknown call {method}.")),
         }
         Ok(Value::Null)

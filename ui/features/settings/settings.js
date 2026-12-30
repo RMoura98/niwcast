@@ -406,6 +406,7 @@ const FULL = {
   about: () => [
     group('', [el('div', { class: 's-about' }, el('img', { src: '../../logo.svg', alt: '' }), el('h2', {}, 'Niwcast'), el('p', {}, `Version ${state.version}`))]),
     group('', [updateRow()]),
+    group('Support', [row('Sponsor Niwcast', 'Niwcast is free. Sponsoring helps to keep it going.', button('Sponsor on GitHub', () => act('sponsor'), { key: 'sponsor' }))]),
     group('Credits', [row('Tinycast', 'Much of Niwcast is ported from Tinycast, an open source launcher for the Mac.', button('Open on GitHub', () => act('openSource'), { key: 'source' })),
       row('Licence', 'Niwcast is free software under the GNU Affero General Public License, version 3.', null),
       row('Dictionary', 'Open English WordNet, CC BY 4.0.', null), row('Note editor', 'CodeMirror, MIT licence.', null), row('Typeface', 'Inter, SIL Open Font License.', null)]),

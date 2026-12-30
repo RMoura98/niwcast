@@ -1708,5 +1708,8 @@
 "{0} está em uso por outro programa, provavelmente o Raycast. {1} abre o Niwcast até ficar livre.",
 "{0} занято другой программой, вероятно Raycast. Пока оно не освободится, Niwcast открывает {1}.",
 "{0} 已被其他程序（可能是 Raycast）占用。在其释放之前，可用 {1} 打开 Niwcast。"
-]
+],
+"Sponsor Niwcast": ["Niwcast unterstützen", "Patrocinar Niwcast", "Soutenir Niwcast", "Niwcastを支援", "Niwcast 후원하기", "Patrocinar o Niwcast", "Поддержать Niwcast", "赞助 Niwcast"],
+"Niwcast is free. Sponsoring helps to keep it going.": ["Niwcast ist kostenlos. Deine Unterstützung hilft, es weiterzuführen.", "Niwcast es gratis. Tu patrocinio ayuda a mantenerlo.", "Niwcast est gratuit. Votre soutien aide à le faire vivre.", "Niwcastは無料です。支援が継続の助けになります。", "Niwcast는 무료입니다. 후원은 계속 개발하는 데 도움이 됩니다.", "O Niwcast é gratuito. O patrocínio ajuda a mantê-lo.", "Niwcast бесплатен. Поддержка помогает развивать его дальше.", "Niwcast 是免费的。您的赞助有助于它持续发展。"],
+"Sponsor on GitHub": ["Auf GitHub unterstützen", "Patrocinar en GitHub", "Soutenir sur GitHub", "GitHubで支援", "GitHub에서 후원", "Patrocinar no GitHub", "Поддержать на GitHub", "在 GitHub 上赞助"]
 }
