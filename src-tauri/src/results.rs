@@ -12,13 +12,13 @@ use chrono::Local;
 use niwcast_core::{
     calc::{calculate, CalcResult, Feed, NumberFormat},
     color::Color,
-    lists::Builtin,
+    lists::{Builtin, FallbackSettings},
     order::{match_kind, KindMatch},
     text::fold,
     quicklinks::QuicklinkLibrary,
     Engine, Fallback, Hit, Item,
 };
-use niwcast_feature::{Action, Input, Outcome, Row, Value, Values};
+use niwcast_feature::{json, Action, Input, Outcome, Row, Value, Values};
 use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
@@ -294,6 +294,51 @@ impl Results {
         }
         self.0.save_memory();
         Ok(())
+    }
+
+    /// What the launcher learned: which results, emoji and calculations were used.
+    pub fn learned(&self) -> [(&'static str, Value); 3] {
+        let engine = lock(&self.0.engine);
+        [("ranking", json!(engine.usage)), ("emoji", json!(engine.emoji_history)), ("calculator", json!(engine.calculations))]
+    }
+
+    /// Replaces it, since two PCs' habits mixed would describe neither.
+    pub fn learn(&self, which: &str, value: &Value) -> Result<(), String> {
+        fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
+            T::deserialize(value).map_err(|_| "That entry can't be read.".into())
+        }
+        {
+            let mut engine = lock(&self.0.engine);
+            match which {
+                "ranking" => {
+                    engine.usage = read(value)?;
+                    engine.usage.prune(now());
+                }
+                "emoji" => engine.emoji_history = read(value)?,
+                "calculator" => engine.calculations = read(value)?,
+                _ => return Err("That list isn't known.".into()),
+            }
+        }
+        self.0.save_memory();
+        Ok(())
+    }
+
+    /// The order and the switched-off ones, also those that can't be offered right now.
+    pub fn fallback_settings(&self) -> FallbackSettings {
+        lock(&self.0.engine).fallback_settings.clone()
+    }
+
+    /// From another PC. That may switch off what runs the typed text, never on.
+    pub fn take_fallbacks(&self, mut new: FallbackSettings) {
+        {
+            let settings = &mut lock(&self.0.engine).fallback_settings;
+            let shell = Builtin::RunShellCommand.id();
+            if !settings.is_enabled(shell) {
+                new.disabled.insert(shell.into());
+            }
+            *settings = new;
+        }
+        self.0.save_memory();
     }
 
     /// What "Use … with" can offer, in the person's order.
@@ -1152,7 +1197,7 @@ fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Comm
         ..Item::default()
     };
     let own = available(settings).map(|c| item(c.id, c.title, "", c.keywords.iter().map(|k| k.to_string()).collect()));
-    let added = features.iter().map(|(id, c)| item(id, &c.title, &c.subtitle, c.keywords.clone()));
+    let added = features.iter().filter(|(_, c)| !c.unlisted).map(|(id, c)| item(id, &c.title, &c.subtitle, c.keywords.clone()));
     own.chain(added).collect()
 }
 

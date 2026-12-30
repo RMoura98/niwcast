@@ -18,14 +18,26 @@ pub struct Source {
     pub title: String,
     /// Starts unticked.
     pub sensitive: bool,
-    /// Holds something Niwcast would run. It never syncs, and importing it asks first.
+    /// Holds something Niwcast would run. Importing it asks first.
     pub executable: bool,
+    /// Can go into a backup file.
+    pub backup: bool,
+    /// Can sync. Never true for what is executable.
+    pub sync: bool,
 }
 
 pub trait Store {
     fn sources(&self) -> Vec<Source>;
     fn export(&self, source: &str) -> Result<BTreeMap<String, Value>>;
     fn import(&self, source: &str, key: &str, value: Option<&Value>) -> Result;
+    /// `export` for a backup, which holds more of the settings than sync does.
+    fn save(&self, source: &str) -> Result<BTreeMap<String, Value>> {
+        self.export(source)
+    }
+    /// `import` from a backup. Nothing keeps what it replaces, so two different things with one key both stay.
+    fn restore(&self, source: &str, key: &str, value: &Value) -> Result {
+        self.import(source, key, Some(value))
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -60,8 +72,8 @@ pub fn write(store: &dyn Store, chosen: &BTreeSet<String>, version: &str, now: u
     let options = SimpleFileOptions::default();
     let fail = |e: &dyn std::fmt::Display| format!("The backup couldn't be made: {e}");
     let mut total = 0;
-    for source in store.sources().iter().filter(|s| chosen.contains(&s.id)) {
-        let items = store.export(&source.id).map_err(|e| format!("{} couldn't be read: {e}", source.title))?;
+    for source in store.sources().iter().filter(|s| s.backup && chosen.contains(&s.id)) {
+        let items = store.save(&source.id).map_err(|e| format!("{} couldn't be read: {e}", source.title))?;
         let file = format!("data/{}.jsonl", manifest.categories.len());
         zip.start_file(&file, options).map_err(|e| fail(&e))?;
         total += items.len();
@@ -124,10 +136,20 @@ impl<R: Read + Seek> Backup<R> {
         json!({ "createdAt": self.manifest.created_at, "categories": self.manifest.categories })
     }
 
-    /// Adds the chosen categories to what is here. An item with the same key is replaced; nothing is deleted.
+    /// The readable items of a category, to show before importing.
+    pub fn peek(&mut self, category: &str) -> Vec<(String, Value)> {
+        let Some(entry) = self.manifest.categories.get(category) else { return vec![] };
+        let Ok(file) = self.zip.by_name(&entry.file) else { return vec![] };
+        let mut text = Vec::new();
+        // What came before an error still counts.
+        let _ = file.take(MAX_BYTES).read_to_end(&mut text);
+        text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Item>(l).ok()).map(|i| (i.key, i.value)).collect()
+    }
+
+    /// Adds the chosen categories to what is here, as `Store::restore` does. Nothing is deleted.
     pub fn apply(&mut self, store: &dyn Store, chosen: &BTreeSet<String>) -> Report {
         let mut report = Report::default();
-        let known: BTreeSet<String> = store.sources().into_iter().map(|s| s.id).collect();
+        let known: BTreeSet<String> = store.sources().into_iter().filter(|s| s.backup).map(|s| s.id).collect();
         let mut budget = MAX_BYTES;
         for (id, entry) in &self.manifest.categories {
             if !chosen.contains(id) {
@@ -156,7 +178,7 @@ impl<R: Read + Seek> Backup<R> {
                 }
                 let result = serde_json::from_slice::<Item>(&line)
                     .map_err(|_| "damaged".to_string())
-                    .and_then(|item| store.import(id, &item.key, Some(&item.value)));
+                    .and_then(|item| store.restore(id, &item.key, &item.value));
                 match result {
                     Ok(()) => done += 1,
                     Err(e) => {
@@ -216,6 +238,8 @@ pub mod tests {
                 title: id.clone(),
                 sensitive: id.starts_with("clip"),
                 executable: id.contains("command"),
+                backup: true,
+                sync: !id.contains("command"),
             };
             self.items.lock().unwrap().keys().map(make).collect()
         }
