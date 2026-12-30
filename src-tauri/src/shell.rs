@@ -86,8 +86,16 @@ impl Shell for AppShell {
 
     fn run(&self, command: &str, query: &str) -> Result {
         let state = self.state();
-        match state.results.run(&self.0, &results::row_of(command), "open", query, &Values::new()) {
-            Ok(Outcome::View(view)) => panel::show_view(&self.0, &view, "command hotkey"),
+        let row = results::row_of(command);
+        if query.is_empty() && panel::again(&self.0, &row) {
+            return Ok(());
+        }
+        // Only what is picked from the list teaches the ranking.
+        match state.results.run(&self.0, &row, "open", query, &Values::new(), false) {
+            Ok(Outcome::View(view)) => {
+                panel::show_view(&self.0, &view, "command hotkey");
+                panel::opened_by(&state, &row, &view);
+            }
             Ok(Outcome::Fill(text)) => panel::show_with(&self.0, &text, "command hotkey"),
             Ok(Outcome::Ask { id, values }) => panel::show_ask(&self.0, &id, &values, "command hotkey"),
             Ok(Outcome::Status(text)) => features::toast(&self.0, &text),
