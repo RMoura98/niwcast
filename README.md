@@ -22,7 +22,7 @@
 
 Press **Alt+Shift+Space**, type a few letters, press **Enter**. Your hands stay on the keyboard.
 
-- **Quick to appear.** The panel was ready to type in 52 ms after the hotkey, measured on a Windows PC.
+- **Quick to appear.** The panel is ready to type in about 55 ms after the hotkey, measured on a Windows PC.
 - **No account, no telemetry.** There is nothing to sign up for.
 - **Free and open source.** Built with Tauri 2 and Rust, not Electron.
 
@@ -66,9 +66,7 @@ A feature is marked as working once its main job has passed a test in the real a
 | ✅ | **Calculator** | `20% off 50`, `5 km in miles`, `12 eur to nok` with daily exchange rates |
 | ✅ | **Clipboard history** | Search, pin and paste what you copied. Encrypted, and kept on your PC |
 | ✅ | **Emoji** | `:rocket`, in several languages |
-| 🚧 | **Quicklinks** | `g rust traits` searches Google. Add your own |
-
-✅ working · 🚧 written, being tested
+| ✅ | **Quicklinks** | `g rust traits` searches Google. Add your own |
 
 <p align="center">
   <img src="docs/images/clipboard.png" alt="Clipboard history, with a preview of a copied color" width="49%">
