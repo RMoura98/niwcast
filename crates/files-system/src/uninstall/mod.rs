@@ -1,0 +1,257 @@
+//! Uninstalling: reading an uninstall command, and which folders a removed program left behind.
+//! The name rules follow Tinycast's `Tinycast/Features/Uninstall/Model/{UninstallRules,UninstallTarget}.swift`
+//! (AGPL-3.0). On Windows the program's own uninstaller removes it, so only leftovers are moved here,
+//! and only to the Recycle Bin.
+
+use crate::files::policy::{join, same};
+use crate::files::query::fold;
+use crate::ops::Installed;
+use serde::Serialize;
+use std::path::Path;
+
+/// Three, so a three-letter program still matches. The other rules carry the safety.
+const MIN_NAME: usize = 3;
+
+/// Folders that belong to Windows, to a vendor or to many programs. A program with such a name claims nothing.
+const RESERVED: &[&str] = &[
+    "adobe", "amd", "apple", "apple computer", "application data", "apps", "cache", "caches", "common", "common files",
+    "comms", "connecteddevicesplatform", "crashdumps", "d3dscache", "data", "desktop", "documents", "fontcache", "fonts",
+    "google", "history", "intel", "local", "locallow", "logs", "microsoft", "microsoft help", "mozilla", "npm", "nvidia",
+    "nvidia corporation", "oracle", "package cache", "packages", "peerdistrepub", "placeholdertilelogofolder", "programs",
+    "publishers", "python", "roaming", "settings", "sun", "temp", "templates", "temporary internet files", "tools", "update",
+    "updates", "user data", "virtualstore", "windows",
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Leftover {
+    pub path: String,
+    pub name: String,
+    pub folder: String,
+}
+
+struct Names {
+    /// Good enough to claim a folder directly inside AppData.
+    own: Vec<String>,
+    publisher: Option<String>,
+    /// Good enough only inside the publisher's folder, such as `Chrome` in `Google`.
+    inside_publisher: Vec<String>,
+}
+
+/// `7-Zip 23.01 (x64)` is `7-zip`.
+fn short_name(name: &str) -> String {
+    let name = fold(name);
+    let cut = name.find(['(', '[']).map_or(name.as_str(), |i| &name[..i]);
+    let mut words: Vec<&str> = cut.split_whitespace().collect();
+    while words.len() > 1 {
+        let last = words[words.len() - 1];
+        let version = last.trim_start_matches('v');
+        let is_version = version.contains('.') && version.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        if is_version || matches!(last, "version" | "x64" | "x86" | "64-bit" | "32-bit" | "-") {
+            words.pop();
+        } else {
+            break;
+        }
+    }
+    words.join(" ")
+}
+
+fn vendor(publisher: &str) -> String {
+    let folded = fold(publisher).replace([',', '.'], " ");
+    let mut words: Vec<&str> = folded.split_whitespace().collect();
+    while words.len() > 1
+        && ["inc", "llc", "ltd", "corp", "corporation", "gmbh", "co", "limited", "ab", "bv", "sa", "srl", "foundation"]
+            .contains(&words[words.len() - 1])
+    {
+        words.pop();
+    }
+    words.join(" ")
+}
+
+fn names(app: &Installed, others: &[Installed]) -> Names {
+    let taken: Vec<String> =
+        others.iter().filter(|o| o.id != app.id).flat_map(|o| [fold(&o.name), short_name(&o.name)]).collect();
+    let usable = |n: &String| n.chars().count() >= MIN_NAME && !taken.contains(n);
+    let publisher = Some(vendor(&app.publisher)).filter(|p| p.chars().count() >= MIN_NAME);
+    let all = [fold(&app.name), short_name(&app.name)];
+    // A folder with the publisher's name may hold its other programs' files too.
+    let shares_publisher = |n: &String| {
+        publisher.as_ref() == Some(n) && others.iter().any(|o| o.id != app.id && vendor(&o.publisher) == *n)
+    };
+    let own: Vec<String> = all
+        .iter()
+        .filter(|n| usable(n) && !RESERVED.contains(&n.as_str()) && !shares_publisher(n))
+        .cloned()
+        .collect();
+    let mut inside: Vec<String> = all.iter().filter(|n| usable(n)).cloned().collect();
+    if let Some(p) = &publisher {
+        let stripped = all.iter().filter_map(|n| n.strip_prefix(p.as_str())?.strip_prefix(' '));
+        inside.extend(stripped.map(str::to_owned).filter(usable));
+    }
+    Names { own, publisher, inside_publisher: inside }
+}
+
+/// Exact names only: `Foo` never claims `Foo Bar`. Looks one level deep, or two inside the publisher's folder.
+pub fn leftovers(app: &Installed, others: &[Installed], roots: &[String]) -> Vec<Leftover> {
+    let names = names(app, others);
+    let mut found: Vec<Leftover> = vec![];
+    let mut add = |folder: &str, name: &str| {
+        let path = join(folder, name);
+        // Never another program's home, wherever it chose to live.
+        let shared = others.iter().filter(|o| o.id != app.id).filter_map(|o| o.folder.as_deref());
+        if !shared.into_iter().any(|f| crate::files::policy::contains(&path, f)) && !found.iter().any(|l| same(&l.path, &path)) {
+            found.push(Leftover { path, name: name.into(), folder: folder.into() });
+        }
+    };
+    for root in roots {
+        for child in folders(root) {
+            let folded = fold(&child);
+            if names.own.contains(&folded) {
+                add(root, &child);
+            } else if names.publisher.as_ref() == Some(&folded) {
+                let vendor = join(root, &child);
+                for inner in folders(&vendor).into_iter().filter(|n| names.inside_publisher.contains(&fold(n))) {
+                    add(&vendor, &inner);
+                }
+            }
+        }
+    }
+    if let Some((parent, name)) = app.folder.as_deref().filter(|f| Path::new(f).is_dir()).and_then(split) {
+        if names.own.contains(&fold(name)) {
+            add(parent, name);
+        }
+    }
+    found
+}
+
+fn split(path: &str) -> Option<(&str, &str)> {
+    let (parent, name) = path.trim_end_matches(['\\', '/']).rsplit_once(std::path::MAIN_SEPARATOR)?;
+    // Not directly in the root of a drive.
+    (parent.contains(std::path::MAIN_SEPARATOR) && !name.is_empty()).then_some((parent, name))
+}
+
+/// Links are left out: what they point at belongs to something else.
+fn folders(path: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Bytes, and whether counting stopped early.
+pub fn size(path: &str) -> (u64, bool) {
+    let mut left = 200_000;
+    let mut bytes = 0;
+    let mut todo = vec![std::path::PathBuf::from(path)];
+    while let Some(folder) = todo.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            left -= 1;
+            if left == 0 {
+                return (bytes, true);
+            }
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => todo.push(entry.path()),
+                Ok(t) if t.is_file() => bytes += entry.metadata().map_or(0, |m| m.len()),
+                _ => {}
+            }
+        }
+    }
+    (bytes, false)
+}
+
+/// Splits an uninstall command into program and arguments. Many programs forget the quotes around a path
+/// with spaces, so those are tried the way Windows does, against the files that exist.
+pub fn split_command(text: &str, exists: impl Fn(&str) -> bool) -> Option<(String, String)> {
+    let text = text.trim();
+    let (program, args) = if let Some(rest) = text.strip_prefix('"') {
+        let (program, args) = rest.split_once('"')?;
+        (program.to_owned(), args.trim().to_owned())
+    } else {
+        let spaces = text.match_indices(' ').map(|(i, _)| i).chain([text.len()]);
+        let real = spaces.map(|i| (&text[..i], &text[i..])).find(|(p, _)| exists(p));
+        let (program, args) = real.unwrap_or_else(|| text.split_at(text.find(' ').unwrap_or(text.len())));
+        (program.to_owned(), args.trim().to_owned())
+    };
+    if program.is_empty() {
+        return None;
+    }
+    let file = program.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    // `/I` opens the installer to change the program. `/X` removes it.
+    let args = if file == "msiexec" || file == "msiexec.exe" {
+        args.replacen("/I", "/X", 1).replacen("/i", "/X", 1)
+    } else {
+        args
+    };
+    Some((program, args))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::Removal;
+
+    fn app(name: &str, publisher: &str) -> Installed {
+        Installed {
+            id: name.into(),
+            name: name.into(),
+            publisher: publisher.into(),
+            version: String::new(),
+            folder: None,
+            icon: None,
+            bytes: None,
+            removal: Removal::Command("x".into()),
+        }
+    }
+
+    #[test]
+    fn short_names() {
+        assert_eq!(short_name("7-Zip 23.01 (x64)"), "7-zip");
+        assert_eq!(short_name("Python 3.12.1 (64-bit)"), "python");
+        assert_eq!(short_name("Paint 3D"), "paint 3d");
+        assert_eq!(vendor("Google LLC"), "google");
+        assert_eq!(vendor("Foo Co., Ltd."), "foo");
+    }
+
+    #[test]
+    fn only_its_own_folders() {
+        let root = crate::testing::temp_dir("leftovers");
+        for f in ["Google/Chrome", "Google/Drive", "Foo", "Foo Bar", "FOO/x", "Microsoft/Foo", "Zed", "ab", "Temp"] {
+            std::fs::create_dir_all(root.join(f)).unwrap();
+        }
+        let root = root.to_str().unwrap().to_owned();
+        let find = |a: &Installed, others: &[Installed]| {
+            let l = leftovers(a, others, std::slice::from_ref(&root));
+            l.into_iter().map(|l| l.path[root.len() + 1..].replace('\\', "/")).collect::<Vec<_>>()
+        };
+        let chrome = app("Google Chrome", "Google LLC");
+        assert_eq!(find(&chrome, &[]), ["Google/Chrome"]);
+        let mut foo = find(&app("Foo 1.2", "Foo Inc."), &[]);
+        foo.dedup_by_key(|p| p.to_lowercase());
+        assert_eq!(foo, if cfg!(windows) { vec!["Foo"] } else { vec!["FOO"] });
+        // Another program answers to the same name.
+        assert!(find(&app("Zed", "Z"), &[Installed { id: "other".into(), ..app("Zed 2.0", "Y") }]).is_empty());
+        // Another program lives inside.
+        let guest = Installed { folder: Some(join(&join(&root, "Zed"), "guest")), ..app("Guest", "G") };
+        assert!(find(&app("Zed", "Z"), &[guest]).is_empty());
+        assert_eq!(find(&app("Zed", "Z"), &[]), ["Zed"]);
+        for reserved in ["Google", "Temp", "ab", "Bar"] {
+            assert!(find(&app(reserved, "Someone"), &[]).is_empty(), "{reserved}");
+        }
+    }
+
+    #[test]
+    fn uninstall_commands() {
+        let none = |_: &str| false;
+        let split = |t: &str| split_command(t, none);
+        assert_eq!(split(r#""C:\A b\u.exe" /S"#), Some((r"C:\A b\u.exe".into(), "/S".into())));
+        assert_eq!(split("MsiExec.exe /I{12-I}"), Some(("MsiExec.exe".into(), "/X{12-I}".into())));
+        let real = split_command(r"C:\A b\u.exe /S", |p| p == r"C:\A b\u.exe");
+        assert_eq!(real, Some((r"C:\A b\u.exe".into(), "/S".into())));
+        assert_eq!(split("").or(split("\"")), None);
+    }
+}
