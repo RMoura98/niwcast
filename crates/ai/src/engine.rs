@@ -104,12 +104,14 @@ impl Engine {
         if !(new.enabled && new.mcp_enabled) {
             self.mcp.stop();
         }
+        if !new.any_on() {
+            lock(&self.apps).clear();
+        }
         if !new.enabled {
             self.stop_all();
             lock(&self.chats).clear();
             lock(&self.shown).clear();
             *lock(&self.history) = None;
-            lock(&self.apps).clear();
             lock(&self.plans).clear();
         } else {
             if !old.enabled || old.retention != new.retention {
@@ -158,7 +160,7 @@ impl Engine {
 
     /// Asks an app who is signed in, on a thread. `force` asks again.
     pub fn check(&self, app: App, force: bool) {
-        if !self.prefs().enabled || !lock(&self.config).now.is_on(app.id()) {
+        if !self.prefs().any_on() || !lock(&self.config).now.is_on(app.id()) {
             lock(&self.apps).remove(&app);
             return;
         }
@@ -189,20 +191,28 @@ impl Engine {
     /// Every model a chat can pick, by route.
     pub fn models(&self) -> Vec<Value> {
         let config = lock(&self.config).now.clone();
+        let prefs = self.prefs();
         let efforts = |e: Option<Efforts>| {
             json!(e.map_or(vec![], |e| e.levels).iter().map(|l| json!({ "id": l, "title": effort_title(l) })).collect::<Vec<_>>())
         };
         let mut out = vec![];
         for app in App::ALL.into_iter().filter(|a| config.is_on(a.id())) {
+            // A picker must be able to show what it holds, so the chosen models are always listed.
+            let shown = config.installed.get(app.id()).and_then(|i| i.shown.clone());
+            let listed = |id: &str| {
+                let key = format!("{}/{id}", app.id());
+                shown.as_ref().is_none_or(|s| s.iter().any(|m| m == id)) || key == prefs.default_model || key == prefs.quick_model
+            };
             let models: Vec<Value> = self
                 .status(app)
                 .models
                 .iter()
+                .filter(|m| listed(&m.id))
                 .map(|m| json!({ "key": format!("{}/{}", app.id(), m.id), "name": m.name, "efforts": efforts(Some(m.efforts.clone())) }))
                 .collect();
             out.push(json!({ "route": app.id(), "title": app.title(), "models": models }));
         }
-        for c in &config.connections {
+        for c in config.connections.iter().filter(|c| !c.off) {
             let models: Vec<Value> = c
                 .models
                 .iter()
@@ -245,6 +255,9 @@ impl Engine {
     fn route(&self, s: &Selection, tools: Option<Tools>) -> Result<Route, String> {
         if let Some(id) = s.connection() {
             let c = lock(&self.config).now.connection(id).cloned().ok_or("Choose a model first.")?;
+            if c.off {
+                return Err(format!("{} is turned off in AI Settings.", c.title()));
+            }
             let effort = c.offered_effort(s.effort.as_deref(), &s.model);
             let key = self.host.secret(&format!("key.{id}")).unwrap_or_default();
             let headers = self.map_secret(&format!("headers.{id}"));

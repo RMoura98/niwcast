@@ -3,6 +3,7 @@
 use crate::{
     config::Selection,
     engine::Engine,
+    place,
     quick::{self, Action, Text},
     types::*,
 };
@@ -13,6 +14,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// Sizes from Tinycast's Theme.swift. The body scrolls past 320.
+const WIDTH: f64 = 520.0;
+const TALLEST: f64 = 430.0;
 
 struct Run {
     number: u64,
@@ -29,6 +34,8 @@ struct Run {
 #[derive(Default)]
 struct State {
     count: u64,
+    /// The run that is reading or answering. One at a time: two would race for the same selection.
+    working: Option<u64>,
     run: Option<Run>,
 }
 
@@ -46,15 +53,18 @@ impl Runner {
 
     pub fn actions(&self) -> Vec<Action> {
         let prefs = self.engine.prefs();
-        if !(prefs.enabled && prefs.quick_enabled) {
+        if !prefs.quick_enabled {
             return vec![];
         }
         quick::actions(&lock(&self.engine.config).now, &prefs.target_language)
     }
 
-    /// Returns at once; the rest happens on a thread. A run still going is stopped first.
+    /// Returns at once; the rest happens on a thread. A finished result that is still shown makes way.
     pub fn start(&self, id: &str) -> Result<(), String> {
         let action = self.actions().into_iter().find(|a| a.id == id).ok_or("Quick Actions are off. Turn them on in Settings.")?;
+        if lock(&self.state).working.is_some() {
+            return Err("Another quick action is still working.".into());
+        }
         // Read before the panel closes, while it still knows what was active.
         let window = self.engine.host.target_window();
         self.stop();
@@ -63,14 +73,19 @@ impl Runner {
         let number = {
             let mut s = lock(&self.state);
             s.count += 1;
+            s.working = Some(s.count);
             s.count
         };
+        self.engine.check_apps();
         let me = self.me.upgrade().ok_or("Niwcast is closing.")?;
         thread::spawn(move || {
             let host = &me.engine.host;
             let original = match me.text.read(window).and_then(quick::accepted) {
                 Ok(t) => t,
-                Err(e) => return host.toast(&e),
+                Err(e) => {
+                    me.done(number);
+                    return host.toast(&e);
+                }
             };
             let run = Run {
                 number,
@@ -92,25 +107,48 @@ impl Runner {
                 s.run = Some(run);
             }
             if preview {
+                // The page makes itself as tall as its text, up to `TALLEST`.
                 let shown = host.open_window(Window {
                     name: "result".into(),
                     page: "result.html".into(),
                     title: title.clone(),
-                    width: 560.0,
-                    height: 380.0,
+                    width: WIDTH,
+                    height: 150.0,
+                    position: place::by_pointer(WIDTH, TALLEST),
+                    resizable: false,
                     always_on_top: true,
                     ..Default::default()
                 });
                 if let Err(e) = shown {
-                    lock(&me.state).run = None;
+                    me.stop();
                     return host.toast(&e);
                 }
             } else {
-                host.toast(&progress(&title));
+                // Stays until the answer is there, and never takes the keyboard from the program with the selection.
+                let shown = host.open_window(Window {
+                    name: "progress".into(),
+                    page: "progress.html".into(),
+                    title: title.clone(),
+                    width: 300.0,
+                    height: 56.0,
+                    position: place::at_the_bottom(300.0, 56.0),
+                    resizable: false,
+                    always_on_top: true,
+                    focus: false,
+                    transparent: true,
+                    ..Default::default()
+                });
+                if shown.is_err() {
+                    host.toast(&progress(&title));
+                }
             }
             me.ask(number);
         });
         Ok(())
+    }
+
+    fn done(&self, number: u64) {
+        lock(&self.state).working.take_if(|w| *w == number);
     }
 
     fn ask(&self, number: u64) {
@@ -147,6 +185,8 @@ impl Runner {
             let mut s = lock(&self.state);
             let Some(run) = s.run.as_mut().filter(|r| r.number == number && !r.cancel.is_cancelled()) else { return };
             run.busy = false;
+            s.working = None;
+            let run = s.run.as_mut().unwrap();
             match outcome {
                 Ok(()) if run.answer.trim().is_empty() => run.error = Some("The model returned nothing.".into()),
                 Ok(()) => run.answer = quick::fitted(&run.original, &run.answer),
@@ -157,6 +197,7 @@ impl Runner {
                 match run.error {
                     Some(e) => {
                         drop(s);
+                        self.engine.host.close_window("progress");
                         return self.engine.host.toast(&format!("{}: {e}", action.title));
                     }
                     None => Some(run),
@@ -165,6 +206,9 @@ impl Runner {
                 None
             }
         };
+        if !action.preview {
+            self.engine.host.close_window("progress");
+        }
         match answer {
             Some(run) => self.put_back(run),
             None => self.changed(),
@@ -193,7 +237,7 @@ impl Runner {
         let Some(r) = &s.run else { return Value::Null };
         let done = !r.busy && r.error.is_none();
         json!({
-            "id": r.action.id, "title": r.action.title, "progress": progress(&r.action.title), "busy": r.busy, "error": r.error,
+            "id": r.action.id, "title": r.action.title, "symbol": r.action.symbol, "progress": progress(&r.action.title), "busy": r.busy, "error": r.error,
             "text": r.answer, "markdown": r.action.markdown, "language": (r.action.id == "translate").then_some(&r.language),
             "diff": (r.action.diff && done).then(|| quick::diff(&r.original, &r.answer)), "same": done && r.answer == r.original,
         })
@@ -232,6 +276,7 @@ impl Runner {
             run.number = n;
             // Said here, so the old answer can't be put back while the new one is on its way.
             run.busy = true;
+            s.working = Some(n);
             n
         };
         let me = self.me.upgrade().ok_or("Niwcast is closing.")?;
@@ -241,11 +286,15 @@ impl Runner {
 
     /// Stops and forgets the run, and with it the text that was read.
     pub fn stop(&self) {
-        let mut s = lock(&self.state);
-        s.count += 1;
-        if let Some(r) = s.run.take() {
-            r.cancel.cancel();
+        {
+            let mut s = lock(&self.state);
+            s.count += 1;
+            s.working = None;
+            if let Some(r) = s.run.take() {
+                r.cancel.cancel();
+            }
         }
+        self.engine.host.close_window("progress");
     }
 }
 

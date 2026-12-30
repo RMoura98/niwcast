@@ -214,12 +214,13 @@ const NIWCAST_PAGES = [
         ['Expand thinking', 'Thinking blocks start expanded instead of collapsed.', 'toggle', 'reasoning collapse'],
         ['Tool call rounds', '', '10', 'mcp tools limit'],
       ] },
+      { title: 'Usage', rows: [['Usage alerts', 'A notice when a limit reaches 80 or 95 percent, and when a nearly spent one resets.', 'toggle', 'claude codex plan limits']] },
       { title: 'Conversations', footer: 'Conversations stay on this PC, outside settings backups.', rows: [
         ['Opens to', 'What Quick AI and the AI Chat window show when you open them.', 'New chat', 'last resume'],
         ['Start a new conversation after', '', '10 minutes', 'idle timeout'],
         ['Keep conversations', 'Older ones are deleted, except pinned chats.', 'Forever', 'retention history privacy'],
       ] },
-      { title: 'System Prompt', footer: "Sent before every message, after Niwcast's own. Both are billed each turn.", rows: [['Send a system prompt', "Off also skips Niwcast's own prompt.", 'toggle', 'instructions persona']] },
+      { title: 'System Prompt', footer: "Sent before every message, after Niwcast's own. Both are billed each turn.", rows: [['Send a system prompt', "Off also skips Niwcast's own prompt.", 'toggle', 'instructions persona'], ['System prompt', '', '', 'instructions persona']] },
       { title: 'Chat Presets', footer: "A preset's instructions replace the system prompt in the chats it starts.", rows: [['Add Chat Preset', '', 'button:Add…', 'persona instructions', ['Create Chat Preset', 'Chat Presets']]] },
       { title: 'MCP Servers', rows: [['Enable MCP servers', '', 'toggle', 'tools model context protocol'], ['Add MCP Server', '', 'button:Add…', 'stdio', ['MCP Servers', 'Manage MCP Servers']]] },
       { title: 'Commands', custom: 'commands' },
@@ -228,7 +229,7 @@ const NIWCAST_PAGES = [
       { rows: [['Enable Quick Actions', 'Act on selected text. Nothing is read until you press a shortcut.', 'toggle', '']] },
       { title: 'Actions', custom: 'commands', footer: 'Replace writes into your document, and undo restores it. Preview shows a panel first.' },
       { title: 'Actions', rows: [['Add Quick Action', '', 'button:Add…', 'new custom prompt', ['Create Quick Action']]], join: true },
-      { title: 'Model', rows: [['Quick Action model', 'Unless an action sets its own.', 'Same as chat', 'llm']] },
+      { title: 'Model', rows: [['Quick Action model', 'Unless an action sets its own.', 'Same as chat', 'llm'], ['Quick Action reasoning effort', '', 'Default', 'thinking']] },
       { title: 'Translate', rows: [['Translate to', '', 'Same as this PC', 'language']] },
     ] },
     { id: 'extensions', title: 'Extensions', icon: 'puzzle', tint: 'green', area: /extension/, words: 'plugins add-ons', groups: [
