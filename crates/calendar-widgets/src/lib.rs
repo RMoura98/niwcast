@@ -9,8 +9,11 @@ mod live;
 mod views;
 
 use live::Inner;
-use niwcast_feature::{json, Command, Feature, Field, HostRef, Outcome, Result, Row, Value};
-use std::sync::Arc;
+use niwcast_feature::{json, Collection, Command, Feature, Field, HostRef, Outcome, Result, Row, Value};
+use serde::Deserialize;
+use std::{collections::BTreeMap, sync::Arc};
+
+const WIDGETS: &str = "widgets";
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
     let inner = Inner::new(host);
@@ -93,6 +96,38 @@ impl Feature for CalendarWidgets {
 
     fn settings_changed(&self, settings: &Value) {
         self.0.settings_changed(settings);
+    }
+
+    /// The cards and clocks, which are arranged in this feature's own views. The weather city stays on this
+    /// PC, as in Tinycast, because it is sent to the weather service.
+    fn collections(&self) -> Vec<Collection> {
+        vec![Collection { id: WIDGETS.into(), title: "Widgets".into(), sensitive: false }]
+    }
+
+    fn export(&self, collection: &str) -> Result<BTreeMap<String, Value>> {
+        if collection != WIDGETS {
+            return Err("This has nothing to export.".into());
+        }
+        let config = self.0.config();
+        Ok(BTreeMap::from([("cards".into(), json!(config.cards)), ("clocks".into(), json!(config.clocks))]))
+    }
+
+    fn import(&self, collection: &str, key: &str, value: Option<&Value>) -> Result {
+        // Neither can be deleted, only changed.
+        let Some(value) = value else { return Ok(()) };
+        let bad = |_| "Those widgets can't be read.".to_string();
+        match (collection, key) {
+            (WIDGETS, "cards") => {
+                let cards = Vec::deserialize(value).map_err(bad)?;
+                self.0.edit(|c| c.cards = cards)
+            }
+            (WIDGETS, "clocks") => {
+                let mut clocks = Vec::deserialize(value).map_err(bad)?;
+                clocks.truncate(widgets::layout::CLOCK_LIMIT);
+                self.0.edit(|c| c.clocks = clocks)
+            }
+            _ => Err("This has nothing to import.".into()),
+        }
     }
 
     fn stop(&self) {

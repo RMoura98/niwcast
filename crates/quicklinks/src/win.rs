@@ -1,7 +1,8 @@
 //! Opening links and choosing files on Windows. Opening follows Tinycast's
 //! Features/Quicklinks/Service/QuicklinkLauncher.swift; the Windows calls are new.
 use crate::system::{makes_new_window, stem, Program, System};
-use niwcast_core::LocalTime;
+use niwcast_core::{DateStyle, DateWords, LocalTime};
+use niwcast_notes_snippets::dates::{self, Locales, Moment};
 use niwcast_feature::Result;
 use niwcast_notes_snippets::text::TextBridge;
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, path::PathBuf};
@@ -97,6 +98,35 @@ fn choose(save_as: Option<&str>) -> Result<Option<PathBuf>> {
     })
 }
 
+/// Windows' own names and formats, as snippets use them.
+#[derive(Debug)]
+struct Region;
+
+impl DateWords for Region {
+    fn style(&self, at: LocalTime, style: DateStyle, locale: Option<&str>) -> String {
+        let LocalTime { year, month, day, hour, minute, second } = at;
+        let at = Moment { year: year.into(), month, day, hour, minute, second };
+        let style = match style {
+            DateStyle::Date => dates::Style::Date,
+            DateStyle::Time => dates::Style::Time,
+            DateStyle::DateTime => dates::Style::DateTime,
+            DateStyle::Weekday => dates::Style::Weekday,
+        };
+        let written = dates::System.style(&at, style, locale);
+        // Windows writes nothing for a language tag it can't read.
+        if written.trim().is_empty() { dates::System.style(&at, style, None) } else { written }
+    }
+    fn month(&self, month: u32, short: bool) -> String {
+        dates::System.month(month, short)
+    }
+    fn weekday(&self, day: u32, short: bool) -> String {
+        dates::System.weekday(day, short)
+    }
+    fn half(&self, afternoon: bool) -> String {
+        dates::System.half(afternoon)
+    }
+}
+
 impl System for Windows {
     fn home(&self) -> String {
         std::env::var("USERPROFILE").unwrap_or_default()
@@ -113,6 +143,10 @@ impl System for Windows {
             minute: t.wMinute.into(),
             second: t.wSecond.into(),
         }
+    }
+
+    fn date_words(&self) -> Option<std::sync::Arc<dyn DateWords>> {
+        Some(std::sync::Arc::new(Region))
     }
 
     fn programs(&self) -> Vec<Program> {
