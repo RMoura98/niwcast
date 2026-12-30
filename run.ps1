@@ -57,6 +57,6 @@ try {
 Say "Built $exe"
 if (-not $NoStart) {
     Start-Process $exe
-    Say 'Niwcast is running. Press Alt+Shift+Space to open it.'
+    Say 'Niwcast is running. Press Alt+Space to open it, or Alt+Shift+Space while another app holds Alt+Space.'
     Say "App log: $env:LOCALAPPDATA\app.niwcast.launcher\logs\niwcast.log"
 }

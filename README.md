@@ -13,7 +13,7 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 Add `-Installer` to make a setup file in `installer\`. It installs for the current user without admin rights,
 and adds WebView2 if it is missing. `scripts\prove-installer.ps1` tests installing, updating and uninstalling.
 
-This builds Niwcast, starts it, and saves the output in `logs\build.log`. Press **Alt+Shift+Space** to open the panel.
+This builds Niwcast, starts it, and saves the output in `logs\build.log`. Press **Alt+Space** to open the panel. While another app, such as Raycast, holds Alt+Space, use **Alt+Shift+Space**.
 
 | Key | Does |
 |---|---|

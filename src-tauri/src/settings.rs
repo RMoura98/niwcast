@@ -3,12 +3,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, fs, path::Path};
 
-pub const DEFAULT_HOTKEY: &str = "Alt+Shift+Space";
+pub const DEFAULT_HOTKEY: &str = "Alt+Space";
+/// The default until 30 Dec 2026. Every settings.json from before holds it, chosen or not.
+const FIRST_HOTKEY: &str = "Alt+Shift+Space";
+/// Written to settings.json, so that a file is moved to new defaults only once.
+const DEFAULTS: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// For example `Alt+Shift+Space`. Alt+Space works once no other app holds it.
+    /// For example `Alt+Space`. While another app holds it, the settings crate uses Alt+Shift+Space.
     pub hotkey: String,
     /// Close the panel when another window is clicked.
     pub hide_on_blur: bool,
@@ -43,6 +47,9 @@ pub struct Settings {
     pub emoji_search: bool,
     pub emoji_skin_tone: SkinTone,
     pub emoji_columns: usize,
+    /// Which defaults the file was written with. A file without it is from before the first change.
+    #[serde(default)]
+    pub defaults: u32,
     /// Each area's own settings.
     pub features: BTreeMap<String, Value>,
     /// Keys a newer version wrote, kept when saving.
@@ -60,7 +67,7 @@ impl Default for Settings {
             clip_days: 90, clip_text_search: false, clip_action: "paste".into(),
             clip_excluded: niwcast_windows::DEFAULT_IGNORED_APPS.join(";"),
             emoji_search: true, emoji_skin_tone: SkinTone::default(), emoji_columns: 8,
-            features: BTreeMap::new(), other: Map::new() }
+            defaults: DEFAULTS, features: BTreeMap::new(), other: Map::new() }
     }
 }
 
@@ -69,7 +76,11 @@ impl Settings {
     pub fn load(path: &Path) -> (Self, Option<String>) {
         match fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-                Ok(settings) => (settings, None),
+                Ok(settings) => {
+                    let mut settings: Self = settings;
+                    let saved = if settings.update_defaults() { settings.save(path) } else { Ok(()) };
+                    (settings, saved.err().map(|e| format!("cannot update settings.json: {e}")))
+                }
                 Err(e) => (Self::default(), Some(format!("settings.json is not valid: {e}"))),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -79,6 +90,18 @@ impl Settings {
             }
             Err(e) => (Self::default(), Some(format!("cannot read settings.json: {e}"))),
         }
+    }
+
+    /// Moves a file with the old default hotkey to the new one. A person who then picks the old one keeps it.
+    fn update_defaults(&mut self) -> bool {
+        if self.defaults >= DEFAULTS {
+            return false;
+        }
+        if self.hotkey == FIRST_HOTKEY {
+            self.hotkey = DEFAULT_HOTKEY.into();
+        }
+        self.defaults = DEFAULTS;
+        true
     }
 
     /// The panel's size in logical pixels.
@@ -127,6 +150,21 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+Space"}"#).unwrap();
         assert_eq!(s.hotkey, "Alt+Space");
         assert!(s.hide_on_blur && s.clipboard_history);
+    }
+
+    #[test]
+    fn the_old_default_hotkey_moves_once() {
+        let read = |text: &str| serde_json::from_str::<Settings>(text).unwrap();
+        let mut old = read(r#"{"hotkey":"Alt+Shift+Space"}"#);
+        assert!(old.update_defaults());
+        assert_eq!(old.hotkey, "Alt+Space");
+        old.hotkey = FIRST_HOTKEY.into();
+        let mut chosen = read(&serde_json::to_string(&old).unwrap());
+        assert!(!chosen.update_defaults());
+        assert_eq!(chosen.hotkey, FIRST_HOTKEY);
+        let mut own = read(r#"{"hotkey":"Ctrl+Space"}"#);
+        assert!(own.update_defaults());
+        assert_eq!(own.hotkey, "Ctrl+Space");
     }
 
     #[test]
