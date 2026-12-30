@@ -3,16 +3,22 @@
 // Features/Settings/SettingsComponents.swift and Features/Hotkeys (the shortcut recorder).
 const ctx = niwcast.feature('settings');
 
-/** el('button', { class: 'x', onclick: fn }, 'text', child…). Text is always set as text, never as HTML. */
+const { tr } = niwcast.language;
+/** Someone's own words, such as a file or app name, which are never translated. */
+const raw = (text) => document.createTextNode(text);
+const SPOKEN = new Set(['aria-label', 'title', 'placeholder']);
+
+/** el('button', { class: 'x', onclick: fn }, 'text', child…). Text is translated, and set as text, never as HTML. */
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue;
+  for (const [name, given] of Object.entries(props)) {
+    if (given === undefined || given === null || given === false) continue;
+    const value = SPOKEN.has(name) ? tr(given) : given;
     if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
     else if (name in node && !name.includes('-') && name !== 'list') node[name === 'class' ? 'className' : name] = value;
     else node.setAttribute(name === 'className' ? 'class' : name, value === true ? '' : value);
   }
-  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false).map((c) => (typeof c === 'string' ? tr(c) : c)));
   return node;
 }
 function drawing(name) {
@@ -27,7 +33,7 @@ function drawing(name) {
 }
 const tile = (icon, tint, big) => el('span', { class: `s-tile${big ? ' big' : ''}`, 'data-tint': tint }, drawing(icon));
 const message = (e) => (typeof e === 'string' ? e : e?.message || 'Something went wrong.');
-const caps = (list) => list.map((c) => el('kbd', {}, c));
+const caps = (list) => list.map((c) => el('kbd', {}, raw(c)));
 
 /** Follows the app's Appearance setting. */
 function useTheme(state) {
@@ -136,9 +142,35 @@ function recorder({ command, shortcut, label, key, disabled, clearable = true, d
   return wrap;
 }
 
+/**
+ * How a Raycast export numbers its keys isn't documented, so the person picks the reading that shows their shortcuts right.
+ * Resolves to its id, `none`, or null when they back out.
+ */
+function chooseReading(readings) {
+  const box = el('dialog', { class: 's-readings', 'aria-label': 'Which of these are your Raycast shortcuts?' });
+  const choice = (id, content, first) => el('label', { class: 's-row' }, el('input', { type: 'radio', name: 'reading', value: id, checked: first }), content);
+  box.append(
+    el('h3', {}, 'Which of these are your Raycast shortcuts?'),
+    el('p', {}, "Raycast doesn't say how it writes them, so Niwcast shows each way they can be read."),
+    el('div', { class: 's-card' }, readings.map((r, i) => choice(r.id, el('span', { class: 's-text' }, r.examples.map(([name, keys]) => el('span', {}, el('b', {}, name), raw(` · ${keys.split('+').join(' + ')}`)))), i === 0)), choice('none', el('span', { class: 's-text' }, 'None of these'), false)),
+    el('div', { class: 's-buttons' }, button('Cancel', () => box.close('')), button('Import', () => box.close(box.querySelector('input:checked').value), { main: true })),
+  );
+  document.body.append(box);
+  return new Promise((resolve) => {
+    box.addEventListener('close', () => { box.remove(); resolve(box.returnValue || null); });
+    box.showModal();
+  });
+}
+async function importRaycast(passphrase, categories) {
+  const answer = await ctx.call('importRaycast', { passphrase, categories });
+  if (!answer.readings) return answer;
+  const reading = await chooseReading(answer.readings);
+  return reading ? ctx.call('importRaycast', { passphrase, categories, reading }) : null;
+}
+
 /** What an import did. */
 function reportOf({ applied, skipped }) {
-  const lines = applied.map(([title, count]) => el('li', {}, drawing('check'), `${title}: ${count}`));
+  const lines = applied.filter(([, count], _, all) => count || all.every(([, n]) => !n)).map(([title, count]) => el('li', {}, drawing('check'), `${title}: ${count}`));
   const notes = skipped.map((text) => el('li', { class: 'warn' }, drawing('warn'), text));
   return el('ul', { class: 's-report' }, lines, notes.length ? el('li', { class: 'head' }, 'Skipped') : null, notes);
 }

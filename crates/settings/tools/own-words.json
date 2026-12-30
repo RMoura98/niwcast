@@ -1,0 +1,1682 @@
+{
+"A .niwcast file exported from Niwcast.": [
+"Eine aus Niwcast exportierte .niwcast-Datei.",
+"Un archivo .niwcast exportado desde Niwcast.",
+"Un fichier .niwcast exporté depuis Niwcast.",
+"Niwcastから書き出した.niwcastファイル。",
+"Niwcast에서 내보낸 .niwcast 파일.",
+"Um arquivo .niwcast exportado do Niwcast.",
+"Файл .niwcast, экспортированный из Niwcast.",
+"从 Niwcast 导出的 .niwcast 文件。"
+],
+"A link from another app or a web page wants to run this command.": [
+"Ein Link aus einer anderen App oder einer Webseite möchte diesen Befehl ausführen.",
+"Un enlace de otra app o de una página web quiere ejecutar este comando.",
+"Un lien d’une autre app ou d’une page web veut exécuter cette commande.",
+"別のアプリまたはWebページのリンクがこのコマンドを実行しようとしています。",
+"다른 앱이나 웹페이지의 링크가 이 명령을 실행하려고 합니다.",
+"Um link de outro app ou de uma página web quer executar este comando.",
+"Ссылка из другого приложения или с веб-страницы хочет выполнить эту команду.",
+"来自其他应用或网页的链接想要运行此命令。"
+],
+"AI conversations": [
+"KI-Unterhaltungen",
+"Conversaciones de IA",
+"Conversations IA",
+"AIの会話",
+"AI 대화",
+"Conversas de IA",
+"Беседы с ИИ",
+"AI 对话"
+],
+"API keys and passwords": [
+"API-Schlüssel und Passwörter",
+"Claves de API y contraseñas",
+"Clés API et mots de passe",
+"APIキーとパスワード",
+"API 키와 암호",
+"Chaves de API e senhas",
+"Ключи API и пароли",
+"API 密钥和密码"
+],
+"Add Ctrl, Alt or Win, so the shortcut doesn't get in the way of typing.": [
+"Füge Strg, Alt oder Win hinzu, damit das Kürzel beim Tippen nicht stört.",
+"Añade Ctrl, Alt o Win para que el atajo no estorbe al escribir.",
+"Ajoutez Ctrl, Alt ou Win pour que le raccourci ne gêne pas la saisie.",
+"入力の邪魔にならないよう、Ctrl、Alt、Winのいずれかを加えてください。",
+"입력을 방해하지 않도록 Ctrl, Alt 또는 Win을 추가하세요.",
+"Adicione Ctrl, Alt ou Win para que o atalho não atrapalhe a digitação.",
+"Добавьте Ctrl, Alt или Win, чтобы сочетание не мешало печатать.",
+"请加上 Ctrl、Alt 或 Win，以免快捷键影响打字。"
+],
+"Add a pattern": [
+"Muster hinzufügen",
+"Añadir un patrón",
+"Ajouter un motif",
+"パターンを追加",
+"패턴 추가",
+"Adicionar um padrão",
+"Добавить шаблон",
+"添加模式"
+],
+"Add to {0}": [
+"Zu {0} hinzufügen",
+"Añadir a {0}",
+"Ajouter à {0}",
+"{0}に追加",
+"{0}에 추가",
+"Adicionar a {0}",
+"Добавить в «{0}»",
+"添加到{0}"
+],
+"Adds to what is here and replaces items with the same name. Nothing is deleted.": [
+"Ergänzt, was hier ist, und ersetzt Einträge mit demselben Namen. Nichts wird gelöscht.",
+"Se suma a lo que hay y reemplaza los elementos con el mismo nombre. No se elimina nada.",
+"S’ajoute à l’existant et remplace les éléments du même nom. Rien n’est supprimé.",
+"今ある内容に追加し、同じ名前の項目は置き換えます。何も削除されません。",
+"기존 내용에 추가하고 이름이 같은 항목은 바꿉니다. 삭제되는 것은 없습니다.",
+"Soma ao que já existe e substitui itens com o mesmo nome. Nada é apagado.",
+"Дополняет имеющееся и заменяет элементы с тем же именем. Ничего не удаляется.",
+"添加到现有内容，并替换同名项目。不会删除任何内容。"
+],
+"After 5 minutes": [
+"Nach 5 Minuten",
+"Después de 5 minutos",
+"Après 5 minutes",
+"5分後",
+"5분 후",
+"Após 5 minutos",
+"Через 5 минут",
+"5 分钟后"
+],
+"Alias": [
+"Alias",
+"Alias",
+"Alias",
+"エイリアス",
+"별칭",
+"Apelido",
+"Псевдоним",
+"别名"
+],
+"Allows the camera preview before a meeting.": [
+"Erlaubt die Kameravorschau vor einem Meeting.",
+"Permite la vista previa de la cámara antes de una reunión.",
+"Permet l’aperçu de la caméra avant une réunion.",
+"会議前のカメラプレビューを許可します。",
+"회의 전 카메라 미리보기를 허용합니다.",
+"Permite a prévia da câmera antes de uma reunião.",
+"Разрешает предпросмотр камеры перед встречей.",
+"允许在会议前预览摄像头。"
+],
+"And {0} more. Type a name to find them.": [
+"Und {0} weitere. Gib einen Namen ein, um sie zu finden.",
+"Y {0} más. Escribe un nombre para encontrarlas.",
+"Et {0} de plus. Saisissez un nom pour les trouver.",
+"ほか{0}件。名前を入力して探せます。",
+"그 외 {0}개. 이름을 입력해 찾으세요.",
+"E mais {0}. Digite um nome para encontrá-los.",
+"И ещё {0}. Введите название, чтобы найти их.",
+"还有 {0} 个。输入名称即可查找。"
+],
+"App aliases": [
+"App-Aliasse",
+"Alias de apps",
+"Alias d’apps",
+"アプリのエイリアス",
+"앱 별칭",
+"Apelidos de apps",
+"Псевдонимы приложений",
+"应用别名"
+],
+"Apps, files and Windows settings.": [
+"Apps, Dateien und Windows-Einstellungen.",
+"Apps, archivos y ajustes de Windows.",
+"Apps, fichiers et réglages Windows.",
+"アプリ、ファイル、Windowsの設定。",
+"앱, 파일, Windows 설정.",
+"Apps, arquivos e ajustes do Windows.",
+"Приложения, файлы и параметры Windows.",
+"应用、文件和 Windows 设置。"
+],
+"Bring your shortcuts, snippets and quicklinks along.": [
+"Nimm deine Kürzel, Snippets und Quicklinks mit.",
+"Trae tus atajos, fragmentos y enlaces rápidos.",
+"Emportez vos raccourcis, extraits et liens rapides.",
+"ショートカット、スニペット、クイックリンクを引き継ぎます。",
+"단축키, 스니펫, 퀵링크를 가져오세요.",
+"Traga seus atalhos, trechos e links rápidos.",
+"Перенесите сочетания клавиш, сниппеты и быстрые ссылки.",
+"带上你的快捷键、片段和快速链接。"
+],
+"Calendar in System Tray": [
+"Kalender im Infobereich",
+"Calendario en la bandeja del sistema",
+"Calendrier dans la zone de notification",
+"システムトレイのカレンダー",
+"시스템 트레이의 캘린더",
+"Calendário na bandeja do sistema",
+"Календарь в области уведомлений",
+"系统托盘中的日历"
+],
+"Camera": [
+"Kamera",
+"Cámara",
+"Caméra",
+"カメラ",
+"카메라",
+"Câmera",
+"Камера",
+"摄像头"
+],
+"Can run programs.": [
+"Kann Programme ausführen.",
+"Puede ejecutar programas.",
+"Peut exécuter des programmes.",
+"プログラムを実行できます。",
+"프로그램을 실행할 수 있습니다.",
+"Pode executar programas.",
+"Может запускать программы.",
+"可以运行程序。"
+],
+"Capture…": [
+"Erfassen…",
+"Capturar…",
+"Capturer…",
+"取り込む…",
+"캡처…",
+"Capturar…",
+"Захватить…",
+"捕获…"
+],
+"Change…": [
+"Ändern…",
+"Cambiar…",
+"Modifier…",
+"変更…",
+"변경…",
+"Alterar…",
+"Изменить…",
+"更改…"
+],
+"Check": [
+"Prüfen",
+"Buscar",
+"Vérifier",
+"確認",
+"확인",
+"Verificar",
+"Проверить",
+"检查"
+],
+"Choose a Hyper Key first.": [
+"Wähle zuerst eine Hyper-Taste.",
+"Elige primero una tecla Hyper.",
+"Choisissez d’abord une touche Hyper.",
+"先にHyperキーを選んでください。",
+"먼저 Hyper 키를 선택하세요.",
+"Escolha primeiro uma tecla Hyper.",
+"Сначала выберите клавишу Hyper.",
+"请先选择 Hyper 键。"
+],
+"Choose a folder first.": [
+"Wähle zuerst einen Ordner.",
+"Elige primero una carpeta.",
+"Choisissez d’abord un dossier.",
+"先にフォルダを選んでください。",
+"먼저 폴더를 선택하세요.",
+"Escolha primeiro uma pasta.",
+"Сначала выберите папку.",
+"请先选择文件夹。"
+],
+"Choose a number from {0} to {1}.": [
+"Wähle eine Zahl von {0} bis {1}.",
+"Elige un número del {0} al {1}.",
+"Choisissez un nombre de {0} à {1}.",
+"{0}から{1}までの数を選んでください。",
+"{0}에서 {1} 사이의 숫자를 선택하세요.",
+"Escolha um número de {0} a {1}.",
+"Выберите число от {0} до {1}.",
+"请选择 {0} 到 {1} 之间的数字。"
+],
+"Choose an export first.": [
+"Wähle zuerst einen Export.",
+"Elige primero una exportación.",
+"Choisissez d’abord un export.",
+"先に書き出しファイルを選んでください。",
+"먼저 내보내기 파일을 선택하세요.",
+"Escolha primeiro uma exportação.",
+"Сначала выберите экспорт.",
+"请先选择导出文件。"
+],
+"Choose it on each PC.": [
+"Wähle ihn auf jedem PC.",
+"Elígela en cada PC.",
+"Choisissez-le sur chaque PC.",
+"各PCで選びます。",
+"각 PC에서 선택하세요.",
+"Escolha em cada PC.",
+"Выберите её на каждом ПК.",
+"在每台电脑上分别选择。"
+],
+"Choose the keys that open Niwcast from anywhere.": [
+"Wähle die Tasten, die Niwcast überall öffnen.",
+"Elige las teclas que abren Niwcast desde cualquier lugar.",
+"Choisissez les touches qui ouvrent Niwcast partout.",
+"どこからでもNiwcastを開くキーを選びます。",
+"어디서나 Niwcast를 여는 키를 선택하세요.",
+"Escolha as teclas que abrem o Niwcast de qualquer lugar.",
+"Выберите клавиши, которые открывают Niwcast отовсюду.",
+"选择可随处打开 Niwcast 的按键。"
+],
+"Choose what syncs before you turn Sync on. Niwcast makes its own “Niwcast Sync” folder inside the one you choose.": [
+"Wähle, was synchronisiert wird, bevor du Sync einschaltest. Niwcast legt darin den Ordner „Niwcast Sync“ an.",
+"Elige qué se sincroniza antes de activar la sincronización. Niwcast crea su propia carpeta «Niwcast Sync» dentro de la que elijas.",
+"Choisissez ce qui se synchronise avant d’activer la synchronisation. Niwcast crée son dossier « Niwcast Sync » dans celui que vous choisissez.",
+"同期をオンにする前に同期する内容を選びます。選んだフォルダの中に「Niwcast Sync」フォルダが作られます。",
+"동기화를 켜기 전에 동기화할 항목을 선택하세요. 선택한 폴더 안에 ‘Niwcast Sync’ 폴더가 만들어집니다.",
+"Escolha o que sincronizar antes de ativar. O Niwcast cria a pasta “Niwcast Sync” dentro da que você escolher.",
+"Выберите, что синхронизировать, до включения. Niwcast создаст папку «Niwcast Sync» внутри выбранной.",
+"开启同步前请选择要同步的内容。Niwcast 会在所选文件夹内创建“Niwcast Sync”文件夹。"
+],
+"Clipboard history, kept on this PC.": [
+"Zwischenablageverlauf, bleibt auf diesem PC.",
+"Historial del portapapeles, guardado en este PC.",
+"Historique du presse-papiers, conservé sur ce PC.",
+"クリップボード履歴はこのPCに保存されます。",
+"클립보드 기록은 이 PC에 보관됩니다.",
+"Histórico da área de transferência, mantido neste PC.",
+"История буфера обмена хранится на этом ПК.",
+"剪贴板历史，保存在这台电脑上。"
+],
+"Close Niwcast before you edit it by hand.": [
+"Beende Niwcast, bevor du sie von Hand bearbeitest.",
+"Cierra Niwcast antes de editarlo a mano.",
+"Fermez Niwcast avant de le modifier à la main.",
+"手で編集する前にNiwcastを終了してください。",
+"직접 편집하기 전에 Niwcast를 종료하세요.",
+"Feche o Niwcast antes de editá-lo à mão.",
+"Закройте Niwcast перед ручным редактированием.",
+"手动编辑前请先关闭 Niwcast。"
+],
+"Close when another window is clicked": [
+"Schließen, wenn ein anderes Fenster angeklickt wird",
+"Cerrar al hacer clic en otra ventana",
+"Fermer au clic sur une autre fenêtre",
+"別のウィンドウをクリックしたら閉じる",
+"다른 창을 클릭하면 닫기",
+"Fechar ao clicar em outra janela",
+"Закрывать при щелчке по другому окну",
+"点击其他窗口时关闭"
+],
+"Conversations stay on this PC, outside settings backups.": [
+"Unterhaltungen bleiben auf diesem PC und sind nicht in Backups enthalten.",
+"Las conversaciones se quedan en este PC, fuera de las copias de seguridad.",
+"Les conversations restent sur ce PC, hors des sauvegardes.",
+"会話はこのPCに残り、バックアップには含まれません。",
+"대화는 이 PC에 남으며 백업에 포함되지 않습니다.",
+"As conversas ficam neste PC, fora dos backups.",
+"Беседы остаются на этом ПК и не попадают в резервные копии.",
+"对话保留在这台电脑上，不包含在备份中。"
+],
+"Credits": [
+"Danksagung",
+"Créditos",
+"Crédits",
+"クレジット",
+"크레딧",
+"Créditos",
+"Благодарности",
+"致谢"
+],
+"Delete Synced Data": [
+"Synchronisierte Daten löschen",
+"Eliminar datos sincronizados",
+"Supprimer les données synchronisées",
+"同期データを削除",
+"동기화 데이터 삭제",
+"Apagar dados sincronizados",
+"Удалить синхронизированные данные",
+"删除同步数据"
+],
+"Delete synced data?": [
+"Synchronisierte Daten löschen?",
+"¿Eliminar los datos sincronizados?",
+"Supprimer les données synchronisées ?",
+"同期データを削除しますか？",
+"동기화 데이터를 삭제할까요?",
+"Apagar os dados sincronizados?",
+"Удалить синхронизированные данные?",
+"删除同步数据？"
+],
+"Dictation models": [
+"Diktiermodelle",
+"Modelos de dictado",
+"Modèles de dictée",
+"音声入力モデル",
+"받아쓰기 모델",
+"Modelos de ditado",
+"Модели диктовки",
+"听写模型"
+],
+"Downloading version {0}…": [
+"Version {0} wird geladen…",
+"Descargando la versión {0}…",
+"Téléchargement de la version {0}…",
+"バージョン{0}をダウンロード中…",
+"버전 {0} 다운로드 중…",
+"Baixando a versão {0}…",
+"Загрузка версии {0}…",
+"正在下载版本 {0}…"
+],
+"Downloads": [
+"Downloads",
+"Descargas",
+"Téléchargements",
+"ダウンロード",
+"다운로드",
+"Downloads",
+"Загрузки",
+"下载"
+],
+"Each PC asks for itself.": [
+"Jeder PC fragt selbst.",
+"Cada PC pregunta por su cuenta.",
+"Chaque PC demande de son côté.",
+"PCごとに確認します。",
+"PC마다 따로 묻습니다.",
+"Cada PC pergunta por si.",
+"Каждый ПК спрашивает сам.",
+"每台电脑会各自询问。"
+],
+"Each PC has its own.": [
+"Jeder PC hat eigene.",
+"Cada PC tiene los suyos.",
+"Chaque PC a les siens.",
+"PCごとに異なります。",
+"PC마다 따로 있습니다.",
+"Cada PC tem os seus.",
+"У каждого ПК свои.",
+"每台电脑各有自己的。"
+],
+"Enable Windows Settings": [
+"Windows-Einstellungen aktivieren",
+"Activar Ajustes de Windows",
+"Activer les Paramètres Windows",
+"Windowsの設定を有効にする",
+"Windows 설정 사용",
+"Ativar Configurações do Windows",
+"Включить параметры Windows",
+"启用 Windows 设置"
+],
+"Everything on your PC, one keystroke away.": [
+"Alles auf deinem PC, nur einen Tastendruck entfernt.",
+"Todo en tu PC, a una tecla de distancia.",
+"Tout sur votre PC, à une touche près.",
+"PCのすべてに、キーひとつで。",
+"PC의 모든 것을 키 한 번으로.",
+"Tudo no seu PC, a uma tecla de distância.",
+"Всё на вашем ПК — одним нажатием.",
+"电脑上的一切，一键即达。"
+],
+"Fallback order": [
+"Reihenfolge der Ausweichaktionen",
+"Orden de las alternativas",
+"Ordre des alternatives",
+"フォールバックの順序",
+"대체 항목 순서",
+"Ordem das alternativas",
+"Порядок запасных вариантов",
+"备选项顺序"
+],
+"Files and folders that Windows hides.": [
+"Dateien und Ordner, die Windows ausblendet.",
+"Archivos y carpetas que Windows oculta.",
+"Fichiers et dossiers masqués par Windows.",
+"Windowsが隠しているファイルとフォルダ。",
+"Windows가 숨기는 파일과 폴더.",
+"Arquivos e pastas que o Windows oculta.",
+"Файлы и папки, скрытые Windows.",
+"Windows 隐藏的文件和文件夹。"
+],
+"Filter apps": [
+"Apps filtern",
+"Filtrar apps",
+"Filtrer les apps",
+"アプリを絞り込む",
+"앱 필터",
+"Filtrar apps",
+"Фильтр приложений",
+"筛选应用"
+],
+"Find what you copied": [
+"Finde, was du kopiert hast",
+"Encuentra lo que copiaste",
+"Retrouvez ce que vous avez copié",
+"コピーしたものを探す",
+"복사한 내용 찾기",
+"Encontre o que você copiou",
+"Найдите скопированное",
+"找到复制过的内容"
+],
+"Folders to search. ~ is your home folder.": [
+"Zu durchsuchende Ordner. ~ ist dein Benutzerordner.",
+"Carpetas donde buscar. ~ es tu carpeta personal.",
+"Dossiers à parcourir. ~ est votre dossier personnel.",
+"検索するフォルダ。~はホームフォルダです。",
+"검색할 폴더. ~는 홈 폴더입니다.",
+"Pastas a pesquisar. ~ é a sua pasta pessoal.",
+"Папки для поиска. ~ — ваша домашняя папка.",
+"要搜索的文件夹。~ 是你的主文件夹。"
+],
+"Forgets which results you pick most.": [
+"Vergisst, welche Ergebnisse du am häufigsten wählst.",
+"Olvida qué resultados eliges más.",
+"Oublie les résultats que vous choisissez le plus.",
+"よく選ぶ結果の記録を消去します。",
+"자주 고른 결과를 잊습니다.",
+"Esquece quais resultados você mais escolhe.",
+"Забывает, какие результаты вы выбираете чаще.",
+"清除你最常选择的结果记录。"
+],
+"Get answers": [
+"Antworten bekommen",
+"Obtén respuestas",
+"Obtenez des réponses",
+"答えを得る",
+"답 얻기",
+"Obtenha respostas",
+"Получайте ответы",
+"获取答案"
+],
+"Greyed-out settings aren't available yet.": [
+"Ausgegraute Einstellungen sind noch nicht verfügbar.",
+"Los ajustes atenuados aún no están disponibles.",
+"Les réglages grisés ne sont pas encore disponibles.",
+"グレー表示の設定はまだ利用できません。",
+"흐리게 표시된 설정은 아직 사용할 수 없습니다.",
+"Os ajustes esmaecidos ainda não estão disponíveis.",
+"Серые настройки пока недоступны.",
+"灰色的设置尚不可用。"
+],
+"Hidden from search": [
+"In der Suche ausgeblendet",
+"Oculto en la búsqueda",
+"Masqué dans la recherche",
+"検索に表示しない",
+"검색에서 숨김",
+"Oculto na pesquisa",
+"Скрыто из поиска",
+"已从搜索中隐藏"
+],
+"Hold it as {0} in Niwcast's shortcuts.": [
+"Gehalten wirkt sie in Niwcasts Kürzeln als {0}.",
+"Mantenla pulsada como {0} en los atajos de Niwcast.",
+"Maintenue, elle vaut {0} dans les raccourcis de Niwcast.",
+"押し続けるとNiwcastのショートカットで{0}になります。",
+"누르고 있으면 Niwcast 단축키에서 {0}로 작동합니다.",
+"Segure-a como {0} nos atalhos do Niwcast.",
+"При удержании действует как {0} в сочетаниях Niwcast.",
+"按住时在 Niwcast 快捷键中相当于 {0}。"
+],
+"Import items that can run programs?": [
+"Einträge importieren, die Programme ausführen können?",
+"¿Importar elementos que pueden ejecutar programas?",
+"Importer des éléments pouvant exécuter des programmes ?",
+"プログラムを実行できる項目を読み込みますか？",
+"프로그램을 실행할 수 있는 항목을 가져올까요?",
+"Importar itens que podem executar programas?",
+"Импортировать элементы, которые могут запускать программы?",
+"导入可以运行程序的项目？"
+],
+"Imported": [
+"Importiert",
+"Importado",
+"Importé",
+"読み込み完了",
+"가져옴",
+"Importado",
+"Импортировано",
+"已导入"
+],
+"Include Shift": [
+"Umschalttaste einschließen",
+"Incluir Mayús",
+"Inclure Maj",
+"Shiftを含める",
+"Shift 포함",
+"Incluir Shift",
+"Включать Shift",
+"包含 Shift"
+],
+"Indexes your disk for instant results.": [
+"Indexiert deine Festplatte für sofortige Ergebnisse.",
+"Indexa tu disco para dar resultados al instante.",
+"Indexe votre disque pour des résultats instantanés.",
+"ディスクを索引化し、すぐに結果を表示します。",
+"디스크를 색인화해 바로 결과를 보여줍니다.",
+"Indexa seu disco para resultados instantâneos.",
+"Индексирует диск для мгновенных результатов.",
+"为磁盘建立索引以即时显示结果。"
+],
+"Install and Restart": [
+"Installieren und neu starten",
+"Instalar y reiniciar",
+"Installer et redémarrer",
+"インストールして再起動",
+"설치 후 다시 시작",
+"Instalar e reiniciar",
+"Установить и перезапустить",
+"安装并重新启动"
+],
+"It can run programs, so move it with a backup instead.": [
+"Kann Programme ausführen, daher bitte per Backup übertragen.",
+"Puede ejecutar programas; muévelo con una copia de seguridad.",
+"Peut exécuter des programmes : passez plutôt par une sauvegarde.",
+"プログラムを実行できるため、バックアップで移してください。",
+"프로그램을 실행할 수 있으므로 백업으로 옮기세요.",
+"Pode executar programas; use um backup para transferir.",
+"Может запускать программы, переносите через резервную копию.",
+"它可以运行程序，请改用备份来转移。"
+],
+"Items in the folder aren't encrypted by Niwcast. Anyone who can open the folder can read them.": [
+"Einträge im Ordner werden von Niwcast nicht verschlüsselt. Wer den Ordner öffnen kann, kann sie lesen.",
+"Niwcast no cifra los elementos de la carpeta. Quien pueda abrirla podrá leerlos.",
+"Niwcast ne chiffre pas les éléments du dossier. Toute personne pouvant l’ouvrir peut les lire.",
+"フォルダ内の項目は暗号化されません。フォルダを開ける人は誰でも読めます。",
+"폴더의 항목은 암호화되지 않습니다. 폴더를 열 수 있는 사람은 누구나 읽을 수 있습니다.",
+"Os itens da pasta não são criptografados pelo Niwcast. Quem puder abrir a pasta pode lê-los.",
+"Niwcast не шифрует данные в папке. Их прочтёт любой, кто может её открыть.",
+"Niwcast 不会加密文件夹中的项目。能打开该文件夹的人都可以读取。"
+],
+"Last seen {0}": [
+"Zuletzt gesehen: {0}",
+"Visto por última vez: {0}",
+"Vu pour la dernière fois : {0}",
+"最終確認: {0}",
+"마지막 확인: {0}",
+"Visto pela última vez: {0}",
+"Последняя активность: {0}",
+"上次在线：{0}"
+],
+"Last synced {0}": [
+"Zuletzt synchronisiert: {0}",
+"Última sincronización: {0}",
+"Dernière synchronisation : {0}",
+"最終同期: {0}",
+"마지막 동기화: {0}",
+"Última sincronização: {0}",
+"Последняя синхронизация: {0}",
+"上次同步：{0}"
+],
+"Launch at login and folders": [
+"Start bei Anmeldung und Ordner",
+"Inicio de sesión y carpetas",
+"Ouverture à la connexion et dossiers",
+"ログイン時の起動とフォルダ",
+"로그인 시 실행 및 폴더",
+"Início com o sistema e pastas",
+"Автозапуск и папки",
+"登录时启动和文件夹"
+],
+"Learned ranking was reset.": [
+"Die gelernte Reihenfolge wurde zurückgesetzt.",
+"Se restableció el orden aprendido.",
+"Le classement appris a été réinitialisé.",
+"学習した順位をリセットしました。",
+"학습된 순위를 재설정했습니다.",
+"A classificação aprendida foi redefinida.",
+"Изученный порядок сброшен.",
+"已重置学习的排序。"
+],
+"Left alone": [
+"Unverändert gelassen",
+"Sin cambios",
+"Laissés tels quels",
+"変更しなかった項目",
+"그대로 둔 항목",
+"Mantidos como estavam",
+"Оставлено без изменений",
+"未更改"
+],
+"Licence": [
+"Lizenz",
+"Licencia",
+"Licence",
+"ライセンス",
+"라이선스",
+"Licença",
+"Лицензия",
+"许可证"
+],
+"Links you allowed": [
+"Erlaubte Links",
+"Enlaces permitidos",
+"Liens autorisés",
+"許可したリンク",
+"허용한 링크",
+"Links permitidos",
+"Разрешённые ссылки",
+"你允许的链接"
+],
+"May hold private text, saved unencrypted. Off until you tick it.": [
+"Kann privaten Text enthalten, unverschlüsselt gespeichert. Aus, bis du es ankreuzt.",
+"Puede contener texto privado, guardado sin cifrar. Desactivado hasta que lo marques.",
+"Peut contenir du texte privé, enregistré en clair. Désactivé tant que vous ne le cochez pas.",
+"個人的な文章が暗号化されずに保存されることがあります。選ぶまでオフです。",
+"개인 텍스트가 암호화 없이 저장될 수 있습니다. 선택하기 전까지 꺼져 있습니다.",
+"Pode conter texto privado, salvo sem criptografia. Desligado até você marcar.",
+"Может содержать личный текст, хранится без шифрования. Выключено, пока вы не отметите.",
+"可能包含私人文本，且以未加密形式保存。勾选前保持关闭。"
+],
+"May hold private text. Off until you tick it.": [
+"Kann privaten Text enthalten. Aus, bis du es ankreuzt.",
+"Puede contener texto privado. Desactivado hasta que lo marques.",
+"Peut contenir du texte privé. Désactivé tant que vous ne le cochez pas.",
+"個人的な文章を含むことがあります。選ぶまでオフです。",
+"개인 텍스트가 포함될 수 있습니다. 선택하기 전까지 꺼져 있습니다.",
+"Pode conter texto privado. Desligado até você marcar.",
+"Может содержать личный текст. Выключено, пока вы не отметите.",
+"可能包含私人文本。勾选前保持关闭。"
+],
+"Menu key": [
+"Menütaste",
+"Tecla Menú",
+"Touche Menu",
+"メニューキー",
+"메뉴 키",
+"Tecla Menu",
+"Клавиша меню",
+"菜单键"
+],
+"More": [
+"Mehr",
+"Más",
+"Plus",
+"その他",
+"더 보기",
+"Mais",
+"Ещё",
+"更多"
+],
+"Moves the last window you used.": [
+"Bewegt das zuletzt benutzte Fenster.",
+"Mueve la última ventana que usaste.",
+"Déplace la dernière fenêtre utilisée.",
+"最後に使ったウィンドウを動かします。",
+"마지막으로 사용한 창을 옮깁니다.",
+"Move a última janela que você usou.",
+"Перемещает последнее использованное окно.",
+"移动你上次使用的窗口。"
+],
+"Much of Niwcast is ported from Tinycast, an open source launcher for the Mac.": [
+"Vieles in Niwcast stammt aus Tinycast, einem quelloffenen Launcher für den Mac.",
+"Gran parte de Niwcast viene de Tinycast, un lanzador de código abierto para Mac.",
+"Une grande partie de Niwcast vient de Tinycast, un lanceur open source pour Mac.",
+"Niwcastの多くは、Mac向けオープンソースランチャーTinycastから移植されています。",
+"Niwcast의 많은 부분은 Mac용 오픈 소스 런처 Tinycast에서 가져왔습니다.",
+"Grande parte do Niwcast vem do Tinycast, um lançador de código aberto para Mac.",
+"Многое в Niwcast перенесено из Tinycast, лаунчера для Mac с открытым кодом.",
+"Niwcast 的大部分内容移植自 Mac 开源启动器 Tinycast。"
+],
+"Niwcast checks its signature before anything is installed.": [
+"Niwcast prüft die Signatur, bevor etwas installiert wird.",
+"Niwcast comprueba su firma antes de instalar nada.",
+"Niwcast vérifie sa signature avant toute installation.",
+"インストール前にNiwcastが署名を確認します。",
+"설치하기 전에 Niwcast가 서명을 확인합니다.",
+"O Niwcast verifica a assinatura antes de instalar.",
+"Niwcast проверяет подпись перед установкой.",
+"安装前 Niwcast 会检查其签名。"
+],
+"Niwcast closes, installs it and opens again.": [
+"Niwcast wird beendet, installiert sie und öffnet sich wieder.",
+"Niwcast se cierra, la instala y vuelve a abrirse.",
+"Niwcast se ferme, l’installe et se rouvre.",
+"Niwcastを終了してインストールし、再び開きます。",
+"Niwcast가 종료되고 설치한 뒤 다시 열립니다.",
+"O Niwcast fecha, instala e abre de novo.",
+"Niwcast закроется, установит её и откроется снова.",
+"Niwcast 会关闭、安装，然后重新打开。"
+],
+"Niwcast is free software under the GNU Affero General Public License, version 3.": [
+"Niwcast ist freie Software unter der GNU Affero General Public License, Version 3.",
+"Niwcast es software libre bajo la GNU Affero General Public License, versión 3.",
+"Niwcast est un logiciel libre sous licence GNU Affero General Public License, version 3.",
+"NiwcastはGNU Affero General Public License バージョン3の自由ソフトウェアです。",
+"Niwcast는 GNU Affero General Public License 버전 3을 따르는 자유 소프트웨어입니다.",
+"O Niwcast é software livre sob a GNU Affero General Public License, versão 3.",
+"Niwcast — свободная программа под лицензией GNU Affero General Public License версии 3.",
+"Niwcast 是采用 GNU Affero 通用公共许可证第 3 版的自由软件。"
+],
+"Niwcast Settings": [
+"Niwcast-Einstellungen",
+"Ajustes de Niwcast",
+"Réglages de Niwcast",
+"Niwcastの設定",
+"Niwcast 설정",
+"Ajustes do Niwcast",
+"Настройки Niwcast",
+"Niwcast 设置"
+],
+"No apps match.": [
+"Keine passenden Apps.",
+"Ninguna app coincide.",
+"Aucune app ne correspond.",
+"一致するアプリがありません。",
+"일치하는 앱이 없습니다.",
+"Nenhum app corresponde.",
+"Нет подходящих приложений.",
+"没有匹配的应用。"
+],
+"No results for “{0}”": [
+"Keine Ergebnisse für „{0}“",
+"Sin resultados para «{0}»",
+"Aucun résultat pour « {0} »",
+"「{0}」の結果はありません",
+"‘{0}’에 대한 결과 없음",
+"Nenhum resultado para “{0}”",
+"Ничего не найдено по запросу «{0}»",
+"没有“{0}”的结果"
+],
+"None chosen": [
+"Keiner gewählt",
+"Ninguna elegida",
+"Aucun choisi",
+"未選択",
+"선택 안 됨",
+"Nenhuma escolhida",
+"Не выбрана",
+"未选择"
+],
+"None of these": [
+"Keine davon",
+"Ninguno de estos",
+"Aucun de ceux-ci",
+"どれでもない",
+"해당 없음",
+"Nenhum destes",
+"Ничего из этого",
+"都不是"
+],
+"Not done for now": [
+"Vorerst nicht umgesetzt",
+"Sin hacer por ahora",
+"Pas fait pour l’instant",
+"今のところ未対応",
+"아직 지원하지 않음",
+"Não feito por enquanto",
+"Пока не сделано",
+"暂未实现"
+],
+"Open anything": [
+"Alles öffnen",
+"Abre lo que sea",
+"Ouvrez tout",
+"何でも開く",
+"무엇이든 열기",
+"Abra qualquer coisa",
+"Открывайте что угодно",
+"打开任何内容"
+],
+"Open on GitHub": [
+"Auf GitHub öffnen",
+"Abrir en GitHub",
+"Ouvrir sur GitHub",
+"GitHubで開く",
+"GitHub에서 열기",
+"Abrir no GitHub",
+"Открыть на GitHub",
+"在 GitHub 上打开"
+],
+"Opens Windows Settings, where you choose which apps may use them. Windows needs no permission for pasting or for finding files. Apps running as administrator can't be pasted into.": [
+"Öffnet die Windows-Einstellungen, wo du wählst, welche Apps sie nutzen dürfen. Einfügen und Dateisuche brauchen keine Erlaubnis. In Apps, die als Administrator laufen, kann nicht eingefügt werden.",
+"Abre la Configuración de Windows, donde eliges qué apps pueden usarlos. Pegar y buscar archivos no requiere permiso. No se puede pegar en apps que se ejecutan como administrador.",
+"Ouvre les Paramètres Windows, où vous choisissez les apps autorisées. Coller et chercher des fichiers ne demande aucune autorisation. Impossible de coller dans une app lancée en administrateur.",
+"Windowsの設定を開き、使用できるアプリを選びます。貼り付けやファイル検索に許可は不要です。管理者として実行中のアプリには貼り付けできません。",
+"사용할 앱을 고르는 Windows 설정을 엽니다. 붙여넣기와 파일 검색에는 권한이 필요 없습니다. 관리자 권한으로 실행 중인 앱에는 붙여넣을 수 없습니다.",
+"Abre as Configurações do Windows, onde você escolhe quais apps podem usá-los. Colar e buscar arquivos não exige permissão. Não é possível colar em apps executados como administrador.",
+"Открывает параметры Windows, где выбирают, каким приложениям это доступно. Для вставки и поиска файлов разрешение не нужно. В приложения, запущенные от администратора, вставлять нельзя.",
+"打开 Windows 设置，选择哪些应用可以使用它们。粘贴和查找文件无需权限。无法粘贴到以管理员身份运行的应用。"
+],
+"Optional. You can import later in Settings › Backup.": [
+"Optional. Du kannst später unter Einstellungen › Backup importieren.",
+"Opcional. Puedes importar después en Ajustes › Copia de seguridad.",
+"Facultatif. Vous pourrez importer plus tard dans Réglages › Sauvegarde.",
+"任意です。後から設定 › バックアップで読み込めます。",
+"선택 사항입니다. 나중에 설정 › 백업에서 가져올 수 있습니다.",
+"Opcional. Você pode importar depois em Ajustes › Backup.",
+"Необязательно. Импортировать можно позже: Настройки › Резервная копия.",
+"可选。稍后可在“设置”›“备份”中导入。"
+],
+"Press Enter to finish dictating or Esc to cancel. Protected fields may refuse insertion.": [
+"Drücke Enter zum Beenden oder Esc zum Abbrechen. Geschützte Felder können das Einfügen ablehnen.",
+"Pulsa Intro para terminar o Esc para cancelar. Los campos protegidos pueden rechazar la inserción.",
+"Appuyez sur Entrée pour terminer ou Échap pour annuler. Les champs protégés peuvent refuser l’insertion.",
+"Enterで終了、Escでキャンセルします。保護された欄には挿入できないことがあります。",
+"Enter로 마치고 Esc로 취소합니다. 보호된 입력란은 삽입을 거부할 수 있습니다.",
+"Pressione Enter para terminar ou Esc para cancelar. Campos protegidos podem recusar a inserção.",
+"Enter завершает диктовку, Esc отменяет. Защищённые поля могут не принять текст.",
+"按 Enter 结束听写，按 Esc 取消。受保护的输入框可能拒绝插入。"
+],
+"Press it now, or any time, in any app.": [
+"Drücke es jetzt oder jederzeit, in jeder App.",
+"Púlsalo ahora o cuando quieras, en cualquier app.",
+"Appuyez dessus maintenant ou à tout moment, dans n’importe quelle app.",
+"今でも、いつでも、どのアプリでも押せます。",
+"지금 또는 언제든, 어떤 앱에서나 누르세요.",
+"Pressione agora ou a qualquer momento, em qualquer app.",
+"Нажмите сейчас или когда угодно, в любом приложении.",
+"现在或任何时候，在任何应用中按下即可。"
+],
+"Prompts go to a search engine.": [
+"Anfragen gehen an eine Suchmaschine.",
+"Las preguntas se envían a un buscador.",
+"Les requêtes vont à un moteur de recherche.",
+"プロンプトは検索エンジンに送られます。",
+"프롬프트가 검색 엔진으로 전송됩니다.",
+"As perguntas vão para um buscador.",
+"Запросы отправляются в поисковую систему.",
+"提示词会发送给搜索引擎。"
+],
+"Quick Action model": [
+"Modell für Schnellaktionen",
+"Modelo de acciones rápidas",
+"Modèle des actions rapides",
+"クイックアクションのモデル",
+"빠른 동작 모델",
+"Modelo das ações rápidas",
+"Модель быстрых действий",
+"快速操作模型"
+],
+"Raycast doesn't say how it writes them, so Niwcast shows each way they can be read.": [
+"Raycast dokumentiert das Format nicht, daher zeigt Niwcast jede mögliche Lesart.",
+"Raycast no explica cómo los guarda, así que Niwcast muestra cada forma posible de leerlos.",
+"Raycast ne documente pas leur format : Niwcast montre donc chaque lecture possible.",
+"Raycastは記録形式を公開していないため、読み取り方の候補をすべて表示します。",
+"Raycast가 저장 형식을 공개하지 않아 가능한 해석을 모두 보여줍니다.",
+"O Raycast não explica como os grava, então o Niwcast mostra cada leitura possível.",
+"Raycast не описывает формат, поэтому Niwcast показывает все варианты прочтения.",
+"Raycast 未说明其记录方式，因此 Niwcast 会显示每种可能的读法。"
+],
+"Raycast export": [
+"Raycast-Export",
+"Exportación de Raycast",
+"Export Raycast",
+"Raycastの書き出し",
+"Raycast 내보내기",
+"Exportação do Raycast",
+"Экспорт Raycast",
+"Raycast 导出文件"
+],
+"Raycast is running. Quit it to avoid shortcut conflicts.": [
+"Raycast läuft. Beende es, um Konflikte zu vermeiden.",
+"Raycast está abierto. Ciérralo para evitar conflictos de atajos.",
+"Raycast est ouvert. Quittez-le pour éviter les conflits de raccourcis.",
+"Raycastが起動中です。ショートカットの競合を避けるため終了してください。",
+"Raycast가 실행 중입니다. 단축키 충돌을 피하려면 종료하세요.",
+"O Raycast está aberto. Feche-o para evitar conflitos de atalhos.",
+"Raycast запущен. Закройте его, чтобы избежать конфликтов.",
+"Raycast 正在运行。请退出以避免快捷键冲突。"
+],
+"Reading your apps…": [
+"Apps werden gelesen…",
+"Leyendo tus apps…",
+"Lecture de vos apps…",
+"アプリを読み込み中…",
+"앱을 읽는 중…",
+"Lendo seus apps…",
+"Чтение приложений…",
+"正在读取应用…"
+],
+"Reads events for join links. Nothing leaves this PC.": [
+"Liest Termine nach Beitrittslinks durch. Nichts verlässt diesen PC.",
+"Lee los eventos en busca de enlaces. Nada sale de este PC.",
+"Lit les événements pour trouver les liens. Rien ne quitte ce PC.",
+"予定から参加リンクを読み取ります。データはこのPCから出ません。",
+"일정에서 참가 링크를 읽습니다. 데이터는 이 PC를 떠나지 않습니다.",
+"Lê os eventos em busca de links. Nada sai deste PC.",
+"Ищет в событиях ссылки на встречи. Ничего не покидает этот ПК.",
+"读取日程中的加入链接。数据不会离开这台电脑。"
+],
+"Recognized on this PC while idle.": [
+"Wird im Leerlauf auf diesem PC erkannt.",
+"Se reconoce en este PC cuando está inactivo.",
+"Reconnu sur ce PC pendant l’inactivité.",
+"待機中にこのPCで認識します。",
+"유휴 상태일 때 이 PC에서 인식합니다.",
+"Reconhecido neste PC quando ocioso.",
+"Распознаётся на этом ПК в простое.",
+"空闲时在这台电脑上识别。"
+],
+"Record Shortcut": [
+"Kürzel aufnehmen",
+"Grabar atajo",
+"Enregistrer",
+"ショートカットを記録",
+"단축키 기록",
+"Gravar atalho",
+"Записать",
+"录制快捷键"
+],
+"Removes everything Niwcast stored in the folder. Each PC keeps its own data.": [
+"Entfernt alles, was Niwcast im Ordner gespeichert hat. Jeder PC behält seine Daten.",
+"Elimina todo lo que Niwcast guardó en la carpeta. Cada PC conserva sus datos.",
+"Supprime tout ce que Niwcast a mis dans le dossier. Chaque PC garde ses données.",
+"Niwcastがフォルダに保存したものをすべて削除します。各PCのデータは残ります。",
+"Niwcast가 폴더에 저장한 모든 것을 제거합니다. 각 PC의 데이터는 유지됩니다.",
+"Remove tudo o que o Niwcast guardou na pasta. Cada PC mantém seus dados.",
+"Удаляет всё, что Niwcast сохранил в папке. Данные на каждом ПК остаются.",
+"移除 Niwcast 存放在该文件夹中的所有内容。每台电脑保留自己的数据。"
+],
+"Reset learned ranking?": [
+"Gelernte Reihenfolge zurücksetzen?",
+"¿Restablecer el orden aprendido?",
+"Réinitialiser le classement appris ?",
+"学習した順位をリセットしますか？",
+"학습된 순위를 재설정할까요?",
+"Redefinir a classificação aprendida?",
+"Сбросить изученный порядок?",
+"重置学习的排序？"
+],
+"Results go back to their first order. This can't be undone.": [
+"Die Ergebnisse stehen wieder in der ursprünglichen Reihenfolge. Das kann nicht rückgängig gemacht werden.",
+"Los resultados vuelven a su orden inicial. No se puede deshacer.",
+"Les résultats reprennent leur ordre initial. Action irréversible.",
+"結果は最初の順序に戻ります。取り消せません。",
+"결과가 처음 순서로 돌아갑니다. 되돌릴 수 없습니다.",
+"Os resultados voltam à ordem inicial. Não é possível desfazer.",
+"Результаты вернутся к исходному порядку. Отменить нельзя.",
+"结果将恢复最初的顺序。此操作无法撤销。"
+],
+"Run your own scripts from the launcher.": [
+"Führe eigene Skripte aus dem Launcher aus.",
+"Ejecuta tus propios scripts desde el lanzador.",
+"Exécutez vos scripts depuis le lanceur.",
+"ランチャーから自分のスクリプトを実行します。",
+"런처에서 직접 만든 스크립트를 실행합니다.",
+"Execute seus próprios scripts pelo lançador.",
+"Запускайте свои скрипты из лаунчера.",
+"从启动器运行你自己的脚本。"
+],
+"Run “{0}”?": [
+"„{0}“ ausführen?",
+"¿Ejecutar «{0}»?",
+"Exécuter « {0} » ?",
+"「{0}」を実行しますか？",
+"‘{0}’을(를) 실행할까요?",
+"Executar “{0}”?",
+"Выполнить «{0}»?",
+"运行“{0}”？"
+],
+"Same as Windows": [
+"Wie Windows",
+"Igual que Windows",
+"Comme Windows",
+"Windowsと同じ",
+"Windows와 동일",
+"Igual ao Windows",
+"Как в Windows",
+"与 Windows 相同"
+],
+"Same as chat": [
+"Wie im Chat",
+"Igual que el chat",
+"Comme le chat",
+"チャットと同じ",
+"채팅과 동일",
+"Igual ao chat",
+"Как в чате",
+"与聊天相同"
+],
+"Same as this PC": [
+"Wie dieser PC",
+"Igual que este PC",
+"Comme ce PC",
+"このPCと同じ",
+"이 PC와 동일",
+"Igual a este PC",
+"Как на этом ПК",
+"与这台电脑相同"
+],
+"Saved": [
+"Gespeichert",
+"Guardado",
+"Enregistré",
+"保存済み",
+"저장됨",
+"Salvo",
+"Сохранено",
+"已保存"
+],
+"Saved.": [
+"Gespeichert.",
+"Guardado.",
+"Enregistré.",
+"保存しました。",
+"저장했습니다.",
+"Salvo.",
+"Сохранено.",
+"已保存。"
+],
+"Saved {0} item to {1}.": [
+"{0} Eintrag in {1} gespeichert.",
+"{0} elemento guardado en {1}.",
+"{0} élément enregistré dans {1}.",
+"{0}件を{1}に保存しました。",
+"{0}개 항목을 {1}에 저장했습니다.",
+"{0} item salvo em {1}.",
+"Сохранено в {1}: {0}.",
+"已将 {0} 个项目保存到 {1}。"
+],
+"Saved {0} items to {1}.": [
+"{0} Einträge in {1} gespeichert.",
+"{0} elementos guardados en {1}.",
+"{0} éléments enregistrés dans {1}.",
+"{0}件を{1}に保存しました。",
+"{0}개 항목을 {1}에 저장했습니다.",
+"{0} itens salvos em {1}.",
+"Сохранено в {1}: {0}.",
+"已将 {0} 个项目保存到 {1}。"
+],
+"{0} item": [
+"{0} Eintrag",
+"{0} elemento",
+"{0} élément",
+"{0}件",
+"{0}개 항목",
+"{0} item",
+"Элементов: {0}",
+"{0} 个项目"
+],
+"{0} items": [
+"{0} Einträge",
+"{0} elementos",
+"{0} éléments",
+"{0}件",
+"{0}개 항목",
+"{0} itens",
+"Элементов: {0}",
+"{0} 个项目"
+],
+"Selected items will sync, but what starts with Windows and permissions stay on each PC.": [
+"Ausgewählte Einträge werden synchronisiert. Autostart und Berechtigungen bleiben auf jedem PC.",
+"Se sincronizará lo seleccionado, pero el inicio con Windows y los permisos quedan en cada PC.",
+"Les éléments choisis seront synchronisés. Le démarrage avec Windows et les autorisations restent propres à chaque PC.",
+"選んだ項目が同期されます。Windows起動時の設定と許可は各PCに残ります。",
+"선택한 항목이 동기화됩니다. Windows 시작 설정과 권한은 각 PC에 남습니다.",
+"Os itens selecionados serão sincronizados. O início com o Windows e as permissões ficam em cada PC.",
+"Выбранное будет синхронизировано, но автозапуск и разрешения остаются на каждом ПК.",
+"所选项目将同步，但开机启动和权限保留在各台电脑上。"
+],
+"Settings and Shortcuts": [
+"Einstellungen und Kürzel",
+"Ajustes y atajos",
+"Réglages et raccourcis",
+"設定とショートカット",
+"설정 및 단축키",
+"Ajustes e atalhos",
+"Настройки и сочетания клавиш",
+"设置和快捷键"
+],
+"Settings file": [
+"Einstellungsdatei",
+"Archivo de ajustes",
+"Fichier de réglages",
+"設定ファイル",
+"설정 파일",
+"Arquivo de ajustes",
+"Файл настроек",
+"设置文件"
+],
+"Shortcuts still work when the tray icon is hidden.": [
+"Kürzel funktionieren auch bei ausgeblendetem Symbol.",
+"Los atajos siguen funcionando con el icono oculto.",
+"Les raccourcis fonctionnent même si l’icône est masquée.",
+"アイコンを隠してもショートカットは使えます。",
+"아이콘을 숨겨도 단축키는 작동합니다.",
+"Os atalhos funcionam mesmo com o ícone oculto.",
+"Сочетания работают и при скрытом значке.",
+"隐藏图标后快捷键仍然有效。"
+],
+"Show Welcome Guide": [
+"Begrüßung anzeigen",
+"Mostrar guía de bienvenida",
+"Afficher le guide de bienvenue",
+"ようこそガイドを表示",
+"환영 가이드 보기",
+"Mostrar guia de boas-vindas",
+"Показать приветствие",
+"显示欢迎指南"
+],
+"Show in File Explorer": [
+"Im Explorer anzeigen",
+"Mostrar en el Explorador",
+"Afficher dans l’Explorateur",
+"エクスプローラーで表示",
+"파일 탐색기에서 보기",
+"Mostrar no Explorador",
+"Показать в Проводнике",
+"在文件资源管理器中显示"
+],
+"Show in System Tray": [
+"Im Infobereich anzeigen",
+"Mostrar en la bandeja del sistema",
+"Afficher dans la zone de notification",
+"システムトレイに表示",
+"시스템 트레이에 표시",
+"Mostrar na bandeja do sistema",
+"Показывать в области уведомлений",
+"在系统托盘中显示"
+],
+"Show in system tray": [
+"Im Infobereich anzeigen",
+"Mostrar en la bandeja del sistema",
+"Afficher dans la zone de notification",
+"システムトレイに表示",
+"시스템 트레이에 표시",
+"Mostrar na bandeja do sistema",
+"Показывать в области уведомлений",
+"在系统托盘中显示"
+],
+"Shown below every search as “Use … with”. Includes quicklinks that take text.": [
+"Unter jeder Suche als „… verwenden mit“. Enthält Quicklinks, die Text annehmen.",
+"Aparece bajo cada búsqueda como «Usar … con». Incluye enlaces rápidos que aceptan texto.",
+"Affiché sous chaque recherche : « Utiliser … avec ». Inclut les liens rapides qui acceptent du texte.",
+"検索の下に「…を使う」と表示されます。文字を受け取るクイックリンクも含みます。",
+"모든 검색 아래에 표시됩니다. 텍스트를 받는 퀵링크도 포함됩니다.",
+"Aparece abaixo de cada pesquisa como “Usar … com”. Inclui links rápidos que recebem texto.",
+"Показывается под каждым поиском. Включает быстрые ссылки, принимающие текст.",
+"显示在每次搜索的下方。包括可接收文本的快速链接。"
+],
+"Some parts of Niwcast are still only in English.": [
+"Einige Teile von Niwcast gibt es bisher nur auf Englisch.",
+"Algunas partes de Niwcast aún están solo en inglés.",
+"Certaines parties de Niwcast sont encore en anglais seulement.",
+"Niwcastの一部はまだ英語のみです。",
+"Niwcast의 일부는 아직 영어로만 제공됩니다.",
+"Algumas partes do Niwcast ainda estão só em inglês.",
+"Некоторые части Niwcast пока только на английском.",
+"Niwcast 的部分内容目前仅有英文。"
+],
+"Something went wrong.": [
+"Etwas ist schiefgelaufen.",
+"Algo salió mal.",
+"Une erreur s’est produite.",
+"問題が発生しました。",
+"문제가 발생했습니다.",
+"Algo deu errado.",
+"Что-то пошло не так.",
+"出了点问题。"
+],
+"Start menu and Store apps are always included.": [
+"Apps aus Startmenü und Store sind immer dabei.",
+"Las apps del menú Inicio y de la Store siempre se incluyen.",
+"Les apps du menu Démarrer et du Store sont toujours incluses.",
+"スタートメニューとストアのアプリは常に含まれます。",
+"시작 메뉴와 스토어 앱은 항상 포함됩니다.",
+"Os apps do menu Iniciar e da Store estão sempre incluídos.",
+"Приложения из меню «Пуск» и Store включены всегда.",
+"始终包含开始菜单和应用商店中的应用。"
+],
+"Such as node_modules or *.tmp. Put ! in front to include one again.": [
+"Etwa node_modules oder *.tmp. Mit ! davor wird es wieder einbezogen.",
+"Como node_modules o *.tmp. Pon ! delante para volver a incluirlo.",
+"Comme node_modules ou *.tmp. Ajoutez ! devant pour l’inclure à nouveau.",
+"node_modulesや*.tmpなど。先頭に!を付けると再び含めます。",
+"node_modules나 *.tmp 등. 앞에 !를 붙이면 다시 포함합니다.",
+"Como node_modules ou *.tmp. Coloque ! na frente para incluir de novo.",
+"Например, node_modules или *.tmp. Знак ! впереди снова включает.",
+"例如 node_modules 或 *.tmp。在前面加 ! 可重新包含。"
+],
+"Sums, units, emoji and more.": [
+"Rechnungen, Einheiten, Emojis und mehr.",
+"Cálculos, unidades, emojis y más.",
+"Calculs, unités, emojis et plus.",
+"計算、単位、絵文字など。",
+"계산, 단위, 이모지 등.",
+"Contas, unidades, emojis e mais.",
+"Расчёты, единицы, эмодзи и другое.",
+"计算、单位、表情符号等。"
+],
+"Switch windows from the launcher.": [
+"Wechsle Fenster über den Launcher.",
+"Cambia de ventana desde el lanzador.",
+"Changez de fenêtre depuis le lanceur.",
+"ランチャーからウィンドウを切り替えます。",
+"런처에서 창을 전환합니다.",
+"Alterne janelas pelo lançador.",
+"Переключайте окна из лаунчера.",
+"从启动器切换窗口。"
+],
+"Sync": [
+"Synchronisieren",
+"Sincronizar",
+"Synchroniser",
+"同期",
+"동기화",
+"Sincronizar",
+"Синхронизация",
+"同步"
+],
+"Sync content and shortcuts through a folder that OneDrive, Dropbox or another app keeps on each PC.": [
+"Synchronisiert Inhalte und Kürzel über einen Ordner, den OneDrive, Dropbox oder eine andere App auf jedem PC hält.",
+"Sincroniza contenido y atajos con una carpeta que OneDrive, Dropbox u otra app mantiene en cada PC.",
+"Synchronise contenus et raccourcis via un dossier que OneDrive, Dropbox ou une autre app garde sur chaque PC.",
+"OneDriveやDropboxなどが各PCで共有するフォルダを使って、内容とショートカットを同期します。",
+"OneDrive, Dropbox 등이 각 PC에 유지하는 폴더로 콘텐츠와 단축키를 동기화합니다.",
+"Sincroniza conteúdo e atalhos por uma pasta que o OneDrive, o Dropbox ou outro app mantém em cada PC.",
+"Синхронизирует содержимое и сочетания через папку, которую OneDrive, Dropbox или другое приложение хранит на каждом ПК.",
+"通过 OneDrive、Dropbox 或其他应用在每台电脑上保留的文件夹同步内容和快捷键。"
+],
+"Sync folder": [
+"Sync-Ordner",
+"Carpeta de sincronización",
+"Dossier de synchronisation",
+"同期フォルダ",
+"동기화 폴더",
+"Pasta de sincronização",
+"Папка синхронизации",
+"同步文件夹"
+],
+"Sync now": [
+"Jetzt synchronisieren",
+"Sincronizar ahora",
+"Synchroniser maintenant",
+"今すぐ同期",
+"지금 동기화",
+"Sincronizar agora",
+"Синхронизировать сейчас",
+"立即同步"
+],
+"Sync with a folder": [
+"Mit einem Ordner synchronisieren",
+"Sincronizar con una carpeta",
+"Synchroniser avec un dossier",
+"フォルダと同期",
+"폴더와 동기화",
+"Sincronizar com uma pasta",
+"Синхронизация через папку",
+"与文件夹同步"
+],
+"Synced PCs": [
+"Synchronisierte PCs",
+"PC sincronizados",
+"PC synchronisés",
+"同期中のPC",
+"동기화된 PC",
+"PCs sincronizados",
+"Синхронизированные ПК",
+"已同步的电脑"
+],
+"System Prompt": [
+"Systemprompt",
+"Instrucciones del sistema",
+"Prompt système",
+"システムプロンプト",
+"시스템 프롬프트",
+"Prompt do sistema",
+"Системный промпт",
+"系统提示词"
+],
+"System Tray": [
+"Infobereich",
+"Bandeja del sistema",
+"Zone de notification",
+"システムトレイ",
+"시스템 트레이",
+"Bandeja do sistema",
+"Область уведомлений",
+"系统托盘"
+],
+"The synced data was deleted.": [
+"Die synchronisierten Daten wurden gelöscht.",
+"Se eliminaron los datos sincronizados.",
+"Les données synchronisées ont été supprimées.",
+"同期データを削除しました。",
+"동기화 데이터를 삭제했습니다.",
+"Os dados sincronizados foram apagados.",
+"Синхронизированные данные удалены.",
+"已删除同步数据。"
+],
+"The ticked items, as one .niwcast file.": [
+"Die angekreuzten Einträge als eine .niwcast-Datei.",
+"Los elementos marcados, en un archivo .niwcast.",
+"Les éléments cochés, dans un seul fichier .niwcast.",
+"選んだ項目を1つの.niwcastファイルにまとめます。",
+"선택한 항목을 하나의 .niwcast 파일로 저장합니다.",
+"Os itens marcados, em um arquivo .niwcast.",
+"Отмеченное одним файлом .niwcast.",
+"将勾选的项目存为一个 .niwcast 文件。"
+],
+"They stay in Windows Credential Manager on this PC.": [
+"Sie bleiben in der Windows-Anmeldeinformationsverwaltung auf diesem PC.",
+"Se quedan en el Administrador de credenciales de este PC.",
+"Ils restent dans le Gestionnaire d’identification de ce PC.",
+"このPCの資格情報マネージャーに残ります。",
+"이 PC의 Windows 자격 증명 관리자에 남습니다.",
+"Ficam no Gerenciador de Credenciais do Windows neste PC.",
+"Остаются в диспетчере учётных данных этого ПК.",
+"保留在这台电脑的 Windows 凭据管理器中。"
+],
+"They stay on this PC.": [
+"Sie bleiben auf diesem PC.",
+"Se quedan en este PC.",
+"Elles restent sur ce PC.",
+"このPCに残ります。",
+"이 PC에 남습니다.",
+"Ficam neste PC.",
+"Остаются на этом ПК.",
+"保留在这台电脑上。"
+],
+"This PC": [
+"Dieser PC",
+"Este PC",
+"Ce PC",
+"このPC",
+"이 PC",
+"Este PC",
+"Этот ПК",
+"这台电脑"
+],
+"This PC stops syncing. Its data, and the copy in the folder, stay as they are.": [
+"Dieser PC synchronisiert nicht mehr. Seine Daten und die Kopie im Ordner bleiben unverändert.",
+"Este PC deja de sincronizar. Sus datos y la copia de la carpeta se quedan como están.",
+"Ce PC cesse de synchroniser. Ses données et la copie du dossier restent telles quelles.",
+"このPCの同期を停止します。データとフォルダ内のコピーはそのまま残ります。",
+"이 PC의 동기화를 중지합니다. 데이터와 폴더의 사본은 그대로 유지됩니다.",
+"Este PC para de sincronizar. Seus dados e a cópia na pasta ficam como estão.",
+"Этот ПК перестанет синхронизироваться. Его данные и копия в папке останутся.",
+"这台电脑将停止同步。其数据和文件夹中的副本保持不变。"
+],
+"This Raycast export is damaged, or from a version Niwcast can't read.": [
+"Dieser Raycast-Export ist beschädigt oder stammt aus einer Version, die Niwcast nicht lesen kann.",
+"Esta exportación de Raycast está dañada o es de una versión que Niwcast no puede leer.",
+"Cet export Raycast est endommagé ou provient d’une version illisible par Niwcast.",
+"このRaycastの書き出しは壊れているか、Niwcastが読めない版のものです。",
+"이 Raycast 내보내기는 손상되었거나 Niwcast가 읽을 수 없는 버전입니다.",
+"Esta exportação do Raycast está danificada ou é de uma versão que o Niwcast não lê.",
+"Экспорт Raycast повреждён или создан версией, которую Niwcast не читает.",
+"此 Raycast 导出文件已损坏，或来自 Niwcast 无法读取的版本。"
+],
+"This backup holds custom commands. Import them only if you made this backup yourself or trust who did.": [
+"Dieses Backup enthält eigene Befehle. Importiere sie nur, wenn du es selbst erstellt hast oder der Person vertraust.",
+"Esta copia contiene comandos personalizados. Impórtalos solo si la hiciste tú o confías en quien la hizo.",
+"Cette sauvegarde contient des commandes personnalisées. Importez-les seulement si vous l’avez créée ou faites confiance à son auteur.",
+"このバックアップにはカスタムコマンドが含まれます。自分で作成したか、作成者を信頼できる場合だけ読み込んでください。",
+"이 백업에는 사용자 설정 명령이 있습니다. 직접 만들었거나 만든 사람을 신뢰할 때만 가져오세요.",
+"Este backup contém comandos personalizados. Importe-os só se você o fez ou confia em quem fez.",
+"В копии есть пользовательские команды. Импортируйте их, только если создали её сами или доверяете автору.",
+"此备份包含自定义命令。仅当由你创建或你信任创建者时才导入。"
+],
+"This copy wasn't installed with the setup file, so it can't update itself.": [
+"Diese Kopie wurde nicht mit dem Setup installiert und kann sich nicht selbst aktualisieren.",
+"Esta copia no se instaló con el instalador, así que no puede actualizarse sola.",
+"Cette copie n’a pas été installée avec le programme d’installation et ne peut pas se mettre à jour.",
+"セットアップでインストールされていないため、自動更新できません。",
+"설치 파일로 설치되지 않아 자동으로 업데이트할 수 없습니다.",
+"Esta cópia não foi instalada pelo instalador, então não pode se atualizar.",
+"Эта копия установлена не через установщик и не может обновиться сама.",
+"此副本不是通过安装程序安装的，因此无法自行更新。"
+],
+"This deletes Niwcast's data and PCs from the folder and turns off sync. Data on each PC stays.": [
+"Löscht Niwcasts Daten und PCs aus dem Ordner und schaltet Sync aus. Die Daten auf jedem PC bleiben.",
+"Elimina de la carpeta los datos y PC de Niwcast y desactiva la sincronización. Los datos de cada PC se conservan.",
+"Supprime du dossier les données et PC de Niwcast et désactive la synchronisation. Les données de chaque PC restent.",
+"フォルダからNiwcastのデータとPCを削除し、同期をオフにします。各PCのデータは残ります。",
+"폴더에서 Niwcast 데이터와 PC를 삭제하고 동기화를 끕니다. 각 PC의 데이터는 남습니다.",
+"Apaga da pasta os dados e PCs do Niwcast e desativa a sincronização. Os dados de cada PC ficam.",
+"Удалит данные и ПК Niwcast из папки и выключит синхронизацию. Данные на каждом ПК останутся.",
+"这将从文件夹中删除 Niwcast 的数据和电脑记录并关闭同步。每台电脑上的数据保留。"
+],
+"This is the newest version.": [
+"Das ist die neueste Version.",
+"Esta es la versión más reciente.",
+"C’est la version la plus récente.",
+"最新バージョンです。",
+"최신 버전입니다.",
+"Esta é a versão mais recente.",
+"Это последняя версия.",
+"已是最新版本。"
+],
+"This setting isn't available yet.": [
+"Diese Einstellung ist noch nicht verfügbar.",
+"Este ajuste aún no está disponible.",
+"Ce réglage n’est pas encore disponible.",
+"この設定はまだ利用できません。",
+"이 설정은 아직 사용할 수 없습니다.",
+"Este ajuste ainda não está disponível.",
+"Эта настройка пока недоступна.",
+"此设置尚不可用。"
+],
+"Toggle": [
+"Umschalten",
+"Alternar",
+"Basculer",
+"切り替え",
+"전환",
+"Alternar",
+"Переключение",
+"切换"
+],
+"Transcribe speech on your PC with a local model.": [
+"Wandelt Sprache auf deinem PC mit einem lokalen Modell in Text um.",
+"Transcribe voz en tu PC con un modelo local.",
+"Transcrit la parole sur votre PC avec un modèle local.",
+"PC上のモデルで音声を文字にします。",
+"PC의 로컬 모델로 음성을 텍스트로 변환합니다.",
+"Transcreve fala no seu PC com um modelo local.",
+"Распознаёт речь на вашем ПК локальной моделью.",
+"使用本地模型在电脑上转写语音。"
+],
+"Trigger {0}": [
+"{0} auslösen",
+"Activar {0}",
+"Déclencher {0}",
+"{0}として動作",
+"{0} 실행",
+"Acionar {0}",
+"Нажать {0}",
+"触发 {0}"
+],
+"Turn off Sync?": [
+"Sync ausschalten?",
+"¿Desactivar la sincronización?",
+"Désactiver la synchronisation ?",
+"同期をオフにしますか？",
+"동기화를 끌까요?",
+"Desativar a sincronização?",
+"Выключить синхронизацию?",
+"关闭同步？"
+],
+"Turn on Sync?": [
+"Sync einschalten?",
+"¿Activar la sincronización?",
+"Activer la synchronisation ?",
+"同期をオンにしますか？",
+"동기화를 켤까요?",
+"Ativar a sincronização?",
+"Включить синхронизацию?",
+"开启同步？"
+],
+"Updates aren't set up yet, because there are no published versions.": [
+"Updates sind noch nicht eingerichtet, weil es keine veröffentlichten Versionen gibt.",
+"Las actualizaciones aún no están configuradas porque no hay versiones publicadas.",
+"Les mises à jour ne sont pas encore configurées, faute de versions publiées.",
+"公開された版がまだないため、アップデートは設定されていません。",
+"공개된 버전이 없어 업데이트가 아직 설정되지 않았습니다.",
+"As atualizações ainda não estão configuradas porque não há versões publicadas.",
+"Обновления пока не настроены: опубликованных версий нет.",
+"由于尚无已发布版本，更新功能还未设置。"
+],
+"Updates aren't set up yet.": [
+"Updates sind noch nicht eingerichtet.",
+"Las actualizaciones aún no están configuradas.",
+"Les mises à jour ne sont pas encore configurées.",
+"アップデートはまだ設定されていません。",
+"업데이트가 아직 설정되지 않았습니다.",
+"As atualizações ainda não estão configuradas.",
+"Обновления пока не настроены.",
+"更新功能还未设置。"
+],
+"Use OneDrive": [
+"OneDrive verwenden",
+"Usar OneDrive",
+"Utiliser OneDrive",
+"OneDriveを使う",
+"OneDrive 사용",
+"Usar o OneDrive",
+"Использовать OneDrive",
+"使用 OneDrive"
+],
+"Version {0}": [
+"Version {0}",
+"Versión {0}",
+"Version {0}",
+"バージョン{0}",
+"버전 {0}",
+"Versão {0}",
+"Версия {0}",
+"版本 {0}"
+],
+"Version {0} is available.": [
+"Version {0} ist verfügbar.",
+"La versión {0} está disponible.",
+"La version {0} est disponible.",
+"バージョン{0}を利用できます。",
+"버전 {0}을(를) 사용할 수 있습니다.",
+"A versão {0} está disponível.",
+"Доступна версия {0}.",
+"版本 {0} 可用。"
+],
+"Version {0} is ready.": [
+"Version {0} ist bereit.",
+"La versión {0} está lista.",
+"La version {0} est prête.",
+"バージョン{0}の準備ができました。",
+"버전 {0}이(가) 준비되었습니다.",
+"A versão {0} está pronta.",
+"Версия {0} готова.",
+"版本 {0} 已就绪。"
+],
+"When you tap the key without holding it.": [
+"Wenn du die Taste nur antippst.",
+"Cuando pulsas la tecla sin mantenerla.",
+"Quand vous tapez la touche sans la maintenir.",
+"キーを押し続けずに軽く押したとき。",
+"키를 누르고 있지 않고 짧게 누를 때.",
+"Quando você toca a tecla sem segurar.",
+"При коротком нажатии без удержания.",
+"轻按该键而不按住时。"
+],
+"Which of these are your Raycast shortcuts?": [
+"Welche davon sind deine Raycast-Kürzel?",
+"¿Cuáles de estos son tus atajos de Raycast?",
+"Lesquels sont vos raccourcis Raycast ?",
+"どれがあなたのRaycastショートカットですか？",
+"어느 것이 내 Raycast 단축키인가요?",
+"Quais destes são seus atalhos do Raycast?",
+"Какие из них — ваши сочетания Raycast?",
+"哪些是你的 Raycast 快捷键？"
+],
+"Windows Settings": [
+"Windows-Einstellungen",
+"Ajustes de Windows",
+"Paramètres Windows",
+"Windowsの設定",
+"Windows 설정",
+"Configurações do Windows",
+"Параметры Windows",
+"Windows 设置"
+],
+"Windows already has this built in: Snap (Win + arrow keys), Snap Layouts (Win + Z) and Alt + Tab. Nothing on this page works yet.": [
+"Windows kann das bereits: Snap (Win + Pfeiltasten), Snap-Layouts (Win + Z) und Alt + Tab. Auf dieser Seite funktioniert noch nichts.",
+"Windows ya lo incluye: Snap (Win + flechas), diseños de Snap (Win + Z) y Alt + Tab. Nada de esta página funciona aún.",
+"Windows le fait déjà : ancrage (Win + flèches), dispositions (Win + Z) et Alt + Tab. Rien sur cette page ne fonctionne encore.",
+"Windowsに標準で備わっています：スナップ（Win＋矢印）、スナップレイアウト（Win＋Z）、Alt＋Tab。このページの機能はまだ動作しません。",
+"Windows에 이미 있습니다: 스냅(Win + 화살표), 스냅 레이아웃(Win + Z), Alt + Tab. 이 페이지의 기능은 아직 작동하지 않습니다.",
+"O Windows já tem isso: Ajuste (Win + setas), layouts (Win + Z) e Alt + Tab. Nada nesta página funciona ainda.",
+"В Windows это уже есть: Snap (Win + стрелки), макеты (Win + Z) и Alt + Tab. На этой странице пока ничего не работает.",
+"Windows 已内置此功能：贴靠（Win + 方向键）、贴靠布局（Win + Z）和 Alt + Tab。此页面的功能尚不可用。"
+],
+"{0} here, {1} in the folder": [
+"{0} hier, {1} im Ordner",
+"{0} aquí, {1} en la carpeta",
+"{0} ici, {1} dans le dossier",
+"ここに{0}件、フォルダに{1}件",
+"여기 {0}개, 폴더 {1}개",
+"{0} aqui, {1} na pasta",
+"Здесь: {0}, в папке: {1}",
+"此处 {0} 个，文件夹中 {1} 个"
+],
+"{0} is already used by {1}.": [
+"{0} wird bereits von {1} verwendet.",
+"{0} ya lo usa {1}.",
+"{0} est déjà utilisé par {1}.",
+"{0}はすでに{1}で使われています。",
+"{0}은(는) 이미 {1}에서 사용 중입니다.",
+"{0} já é usado por {1}.",
+"{0} уже использует «{1}».",
+"{0} 已被“{1}”使用。"
+],
+"{0} is held by another program, so it can't open {1}. Choose another shortcut.": [
+"{0} ist von einem anderen Programm belegt und kann {1} nicht öffnen. Wähle ein anderes Kürzel.",
+"Otro programa usa {0}, así que no puede abrir {1}. Elige otro atajo.",
+"{0} est pris par un autre programme et ne peut pas ouvrir {1}. Choisissez un autre raccourci.",
+"{0}は別のプログラムが使用中のため、{1}を開けません。別のショートカットを選んでください。",
+"다른 프로그램이 {0}을(를) 사용 중이라 {1}을(를) 열 수 없습니다. 다른 단축키를 선택하세요.",
+"{0} está em uso por outro programa e não pode abrir {1}. Escolha outro atalho.",
+"{0} занято другой программой и не может открыть «{1}». Выберите другое сочетание.",
+"{0} 已被其他程序占用，无法打开“{1}”。请选择其他快捷键。"
+],
+"{0} isn't a Raycast export.": [
+"{0} ist kein Raycast-Export.",
+"{0} no es una exportación de Raycast.",
+"{0} n’est pas un export Raycast.",
+"{0}はRaycastの書き出しではありません。",
+"{0}은(는) Raycast 내보내기가 아닙니다.",
+"{0} não é uma exportação do Raycast.",
+"{0} — не экспорт Raycast.",
+"{0} 不是 Raycast 导出文件。"
+],
+"{0} keeps the shortcut it has.": [
+"{0} behält sein Kürzel.",
+"{0} conserva su atajo.",
+"{0} garde son raccourci.",
+"{0}は今のショートカットのままです。",
+"{0}은(는) 기존 단축키를 유지합니다.",
+"{0} mantém o atalho que tem.",
+"«{0}» сохраняет своё сочетание.",
+"{0} 保留现有快捷键。"
+],
+"Welcome to Niwcast": [
+"Willkommen bei Niwcast",
+"Te damos la bienvenida a Niwcast",
+"Bienvenue dans Niwcast",
+"Niwcastへようこそ",
+"Niwcast에 오신 것을 환영합니다",
+"Boas-vindas ao Niwcast",
+"Добро пожаловать в Niwcast",
+"欢迎使用 Niwcast"
+],
+"Shortcuts for things Niwcast doesn't have: {0}": [
+"Kürzel für Dinge, die Niwcast nicht hat: {0}",
+"Atajos de cosas que Niwcast no tiene: {0}",
+"Raccourcis pour des éléments absents de Niwcast : {0}",
+"Niwcastにない機能のショートカット: {0}",
+"Niwcast에 없는 기능의 단축키: {0}",
+"Atalhos de coisas que o Niwcast não tem: {0}",
+"Сочетания для того, чего нет в Niwcast: {0}",
+"Niwcast 没有的功能的快捷键：{0}"
+],
+"Sync Now": [
+"Jetzt synchronisieren",
+"Sincronizar ahora",
+"Synchroniser maintenant",
+"今すぐ同期",
+"지금 동기화",
+"Sincronizar agora",
+"Синхронизировать сейчас",
+"立即同步"
+]
+}

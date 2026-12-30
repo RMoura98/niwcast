@@ -13,13 +13,17 @@ struct Bench {
 }
 
 fn bench() -> Bench {
+    bench_with(None)
+}
+
+fn bench_with(source: Option<niwcast_settings::updates::Source>) -> Bench {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!("niwcast-settings-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("data")).unwrap();
     let host = TestHost::new(dir.join("data"), json!({}));
     let (shell, system) = (Arc::new(Demo::new()), Arc::new(FakeSystem::default()));
-    let settings = create_with(host.clone(), shell.clone(), system.clone()).unwrap();
+    let settings = create_with(host.clone(), shell.clone(), system.clone(), source).unwrap();
     settings.started();
     Bench { settings, host, shell, system, dir }
 }
@@ -269,7 +273,7 @@ fn welcome_shows_once_and_updates_say_so() {
     b.ok("finishWelcome", json!({}));
     assert!(b.said("close_window: welcome") && b.ran("panel []"));
     b.host.calls.lock().unwrap().clear();
-    let again = create_with(b.host.clone(), b.shell.clone(), b.system.clone()).unwrap();
+    let again = create_with(b.host.clone(), b.shell.clone(), b.system.clone(), None).unwrap();
     again.started();
     assert!(!b.said("open_window: welcome"));
     assert!(b.call("checkUpdates", json!({})).unwrap_err().contains("aren't set up yet"));
@@ -278,4 +282,115 @@ fn welcome_shows_once_and_updates_say_so() {
     }
     assert!(b.call("nope", json!({})).is_err() && b.call("setField", json!([])).is_err());
     b.settings.stop();
+}
+
+#[test]
+fn an_update_is_found_checked_and_started() {
+    let b = bench_with(Some(demo::release_server("9.8.7", false)));
+    let stage = |wanted: &str| {
+        for _ in 0..400 {
+            let update = b.ok("state", json!({}))["update"].clone();
+            if update["stage"] == wanted {
+                return update;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("never {wanted}: {}", b.ok("state", json!({}))["update"]);
+    };
+    // The daily look finds it without being asked, and says so once.
+    b.ok("syncNow", json!({}));
+    assert_eq!(stage("available")["version"], "9.8.7");
+    assert!(b.said("Niwcast 9.8.7 is available"));
+    assert_eq!(b.settings.update().as_deref(), Some("9.8.7"));
+
+    assert!(b.call("downloadUpdate", json!({})).unwrap_err().contains("wasn't installed"));
+    *b.system.installed.lock().unwrap() = true;
+    assert!(b.call("installUpdate", json!({})).is_err(), "nothing has been checked yet");
+    b.ok("downloadUpdate", json!({}));
+    b.ok("cancelUpdate", json!({}));
+    stage("available");
+    b.ok("downloadUpdate", json!({}));
+    stage("ready");
+    assert!(b.system.setups.lock().unwrap().is_empty(), "nothing runs until the person says so");
+    b.ok("installUpdate", json!({}));
+    let setups = b.system.setups.lock().unwrap().clone();
+    assert_eq!(fs::metadata(&setups[0]).unwrap().len(), 3_000_000);
+    assert!(b.ran("run niwcast:quit []"));
+}
+
+#[test]
+fn a_changed_setup_file_is_never_run() {
+    let b = bench_with(Some(demo::release_server("9.8.7", true)));
+    *b.system.installed.lock().unwrap() = true;
+    b.ok("checkUpdates", json!({}));
+    for _ in 0..400 {
+        if b.call("downloadUpdate", json!({})).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for _ in 0..400 {
+        let update = b.ok("state", json!({}))["update"].clone();
+        if update["stage"] == "failed" {
+            assert!(update["message"].as_str().unwrap().contains("isn't signed by Niwcast"));
+            assert!(b.call("installUpdate", json!({})).is_err());
+            assert_eq!(fs::read_dir(b.dir.join("data/update")).unwrap().count(), 0, "the file is gone");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("it was not refused");
+}
+
+#[test]
+fn updates_stay_off_without_a_source() {
+    let b = bench();
+    assert_eq!(b.ok("state", json!({}))["updates"], false);
+    for call in ["checkUpdates", "downloadUpdate", "installUpdate"] {
+        assert!(b.call(call, json!({})).is_err(), "{call}");
+    }
+}
+
+#[test]
+fn raycast_shortcuts_need_a_reading_chosen_by_the_person() {
+    let b = bench();
+    let file = b.dir.join("x.rayconfig");
+    fs::write(&file, demo::raycast_export(&demo::raycast_payload(), "pass")).unwrap();
+    b.system.picks.lock().unwrap().push(file);
+    b.ok("chooseRaycast", json!({}));
+    let ask = |reading: Value| b.ok("importRaycast", json!({ "passphrase": "pass", "categories": ["shortcuts"], "reading": reading }));
+    let readings = ask(Value::Null)["readings"].clone();
+    assert_eq!(readings[0]["id"], "windows");
+    assert_eq!(readings[0]["examples"][0], json!(["Show Launcher", "Alt+Space"]));
+    assert_eq!(readings[0]["examples"][1], json!(["Clipboard History", "Ctrl+Shift+V"]));
+    assert_eq!(b.bound().len(), 1, "asking changes nothing");
+
+    b.system.taken.lock().unwrap().insert("Alt+Space".into());
+    let report = ask(json!("windows"));
+    assert_eq!(report["applied"], json!([["Shortcuts", 2]]));
+    let notes = report["skipped"].to_string();
+    assert!(notes.contains("held by another program") && notes.contains("doesn't have: 1"), "{notes}");
+    let bound = b.bound();
+    assert!(bound.contains(&"niwcast:panel=Alt+Shift+Space".into()), "the panel keeps a shortcut that works");
+    assert!(bound.contains(&"niwcast:clipboard=Ctrl+Shift+V".into()) && bound.contains(&"app:notepad=Ctrl+Alt+N".into()));
+    // "None of these" leaves everything as it is.
+    assert!(ask(json!("none"))["skipped"].to_string().contains("couldn't be read"));
+}
+
+#[test]
+fn lists_languages_and_running_a_command() {
+    let b = bench();
+    let list = |b: &Bench| b.shell.setting("files-system", "fileSearchScopes");
+    b.system.picks.lock().unwrap().extend([PathBuf::from("/d/work"), PathBuf::from("/d/WORK"), PathBuf::from("/a;b")]);
+    let add = || b.call("addToList", json!({ "area": "files-system", "key": "fileSearchScopes", "kind": "folder" }));
+    assert!(add().is_err(), "a semicolon would split it in two");
+    add().unwrap();
+    add().unwrap();
+    assert_eq!(list(&b), "~; /d/WORK");
+    b.ok("setLanguage", json!({ "language": "pt" }));
+    assert_eq!(b.settings.language(), "pt");
+    assert!(b.call("setLanguage", json!({ "language": "xx" })).is_err());
+    b.ok("runCommand", json!({ "command": "niwcast:clipboard" }));
+    assert!(b.ran("run niwcast:clipboard []"));
+    assert!(b.call("runCommand", json!({ "command": "niwcast:nothing" })).is_err());
 }

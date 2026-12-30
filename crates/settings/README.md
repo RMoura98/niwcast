@@ -23,6 +23,11 @@ ported file names its source.
 8. Pass any `niwcast://…` argument to `settings.open_link(address)`, both at start and from the single-instance plugin,
    and not on the UI thread. Ignore every other argument, as now.
 9. Ctrl+, and "Settings" in the menu: `settings.show("general")`.
+10. `Shell::areas()` must read each feature's `settings_schema()` again after its settings change: dictation's list of
+    models depends on the engine chosen.
+11. The page policy (CSP) needs `script-src 'self'` as now. Language files load as scripts, not with `fetch`.
+12. `settings.update()` gives the waiting version, if there is one, for a line in the panel. The page calls
+    `niwcast:quit` through `Shell::run` after it starts a setup file, so that command must close the app.
 
 ### Where a setting shows up
 
@@ -36,6 +41,44 @@ animations · Interface size · Window mode · Follow the cursor across displays
 Show suggestions · Search sensitivity · Enable Clipboard History · Keep history for · Default action (key with `clip` in
 it) · Enable Emoji Search · Emoji Skin Tone · Column Count. The pages follow `general.appearance` (`light`, `dark`,
 `system`).
+
+**Lists.** The feature interface has no list control, so a list is a `Text` field whose entries are separated by `;`. It is
+drawn with a row and a remove button for each entry, and with an Add button, when it lands on one of these rows: Search
+Scopes, Folders (Applications), Ignore Patterns, Excluded Applications. Any other `Text` field gets the same look if its help
+says "separated by semicolons". `files-system` already works this way. Excluded Applications needs a field with that title
+from the clipboard history, holding exe names such as `KeePass.exe; 1Password.exe`.
+
+**Buttons.** A greyed-out button turns live when a feature on that page offers a command with the row's title, and it runs
+that command: "Import Raycast Scripts", "Rebuild Index", "Create Quicklink", "Create Snippet", "Manage Providers",
+"MCP Servers", "Clear Clipboard History" and so on. `ui/pages.js` lists the other titles each button accepts.
+
+**Dictation.** The Downloads rows talk to the area `dictation` directly: calls `models`, `download`, `cancelDownload`,
+`remove`, and the event `models`.
+
+### Language
+
+`ui/language.js` works on any page: load it, then `await niwcast.language.use(code)` and `niwcast.language.tr('Clipboard
+History')`. Text with no translation stays English. `settings.language()` gives the code the person chose (`en` at first,
+`system`, or one of nine). The settings, welcome and link pages are translated. **The panel and the other features' pages
+aren't yet**: they need to pass their text through `tr`. Most of their words are already in `ui/lang/`, because it is made
+from every area's source:
+
+`python3 -I tools/build-language.py <Tinycast clone> <source folders…>`, with `--missing` to list what has no translation.
+Tinycast's own translations come first; the ones it lacks are in `tools/own-words.json`. Those were written by Claude and no
+native speaker has read them.
+
+### Updates (built, and off)
+
+`updates::FEED` and `updates::KEY` are `None`, so nothing is checked, downloaded or run, and the page says updates aren't set
+up. To turn them on, which needs the owner's decision to publish:
+
+1. `cargo run --example sign_update -- new-key <file>` makes a key pair. The private half never goes in the repo.
+2. Put the public half in `KEY` and the GitHub releases address in `FEED`.
+3. For each release, `sign_update sign <key file> <version> <setup.exe>` makes `<setup>.exe.sig`. Upload it beside `Niwcast_<version>_x64-setup.exe`.
+
+The app then looks once a day, unless that is switched off. It downloads only when asked, from `https://github.com/` only,
+checks the signature over the version and the file, and runs the setup with `/P /R /UPDATE` (show progress, restart after).
+A copy without `uninstall.exe` beside it can't update itself. A private repo can't serve the feed.
 
 ### Backup, sync and Raycast
 
@@ -69,20 +112,21 @@ No views in the panel.
   `HKCU\Software\Classes\niwcast`.
 - The sync folder: `Niwcast Sync` inside the folder the person picks. Its files aren't encrypted, and the page says so.
 - API keys are never written to a backup or the sync folder. Clipboard history goes there only when ticked.
-- Network: only the update check, and that is off. `updates::FEED` is `None`, so the page says updates aren't set up,
-  and nothing is ever downloaded or run.
+- `data_dir/update/`: a downloaded setup file, deleted if its signature is wrong.
+- Network: only updates, and those are off.
 
 ## 3. What Tinycast does that this doesn't
 
 - iCloud became a folder that OneDrive or a similar app syncs. Newest change wins. When both PCs changed an item, the
   older copy is kept in `sync-replaced.jsonl`. If ten or more items vanish at once, deleting pauses.
-- Raycast shortcuts are counted, not imported: the key codes in Windows exports aren't documented. Copied pictures aren't
-  in the export.
-- No live two-way settings file, no installing of updates, no "Quit Raycast" button, no language choice.
+- Raycast doesn't document how a Windows export numbers its keys. So before any shortcut is imported, a window shows how
+  the person's own shortcuts look in each possible reading, and they pick the right one or none. Shortcuts from a Mac
+  export, and copied pictures, aren't imported.
+- No live two-way settings file, no "Quit Raycast" button.
 - Pages that only make sense on a Mac are gone: Apple Shortcuts, Accessibility, Full Disk Access.
 - Window Management is shown but switched off, because Windows has it. That was decided by the project's owner.
-- Lists such as excluded apps, ignore patterns and MCP servers have greyed-out buttons. The feature interface has no
-  list control yet.
+- MCP servers, providers, chat presets and custom commands aren't edited inside this window as in Tinycast. Their buttons
+  open the feature's own screen, once it offers the command.
 
 ## 4. To prove on the PC
 
@@ -110,22 +154,32 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
 13. Applications page with the real list: opens within a second, and typing in the filter is smooth.
 14. Only with the owner's own export and passphrase: import from Raycast. Never proven on a real file.
 15. Picture of General, Window Management and Backup in the light and dark looks.
+16. File Search: add a folder under Search Scopes and a pattern under Ignore Patterns, then remove both. File search follows.
+17. Language = Português, then 日本語: every settings page is translated and nothing is cut off. Set it back to English.
+18. Commands > Import Raycast Scripts opens the folder picker of files-system.
+19. Dictation > Downloads: the models are listed. Download the smallest, cancel, download again, remove.
+20. Updates, without publishing: in a test build only, point `create_with` at a server on the PC with a setup file signed by
+    a throwaway key. Check, download, Install and Restart: Niwcast closes, the setup runs, and it opens again. In the normal
+    build, About says updates aren't set up.
 
 ## 5. What is tested
 
-- **Tested on Linux:** 31 unit tests (shortcuts, taps, Hyper, links, backup, sync, Raycast decryption with an export the
-  test builds itself) and 10 tests through the same calls the pages make, against a made-up app.
+- **Tested on Linux:** 32 unit tests (shortcuts, taps, Hyper, links, backup, sync, Raycast decryption with an export the
+  test builds itself) and 15 tests through the same calls the pages make, against a made-up app. Updates were tried
+  against a local server with a throwaway key: a good file, a changed file, a cancelled download.
 - **Tested under Wine, not Windows:** real `RegisterHotKey`, the keyboard hook with simulated keys, Launch at login in the
   registry, spotting running programs.
-- **Tested in Chrome, not WebView2:** all three pages with 23 checks (recording, refusals, aliases, sync, backup, links,
-  search, keyboard use), against the real Rust code with that made-up app.
-- **Only compiled for Windows:** file pickers, Show in File Explorer, opening Windows privacy settings, registering
+- **Tested in Chrome, not WebView2:** all three pages with 38 checks (recording, refusals, aliases, sync, backup, links,
+  search, keyboard use, lists, updates, Raycast readings, all nine languages), against the real Rust code with that made-up app.
+- **Only compiled for Windows:** file pickers, Show in File Explorer, opening Windows privacy settings, running a setup file, registering
   `niwcast://`, letting go of keys after the lock screen, bringing the panel to the front after a double press or Hyper.
 - **Never tried:** a real Raycast export, a real OneDrive folder with two PCs, anything on real Windows.
 
-Run them with `cargo test`. To look at the pages: `cargo run --example settings-preview -- <app ui folder>`.
+Run them with `cargo test`. To look at the pages: `cargo run --example settings-preview -- <app ui folder>`, with
+`UPDATE=0.2.0` in front to see an update.
 
 ## 6. New dependencies
 
-`sha2`, `url`, `aes-gcm`, `flate2`, `scrypt` and `ureq` (MIT or Apache-2.0), `zip` (MIT), `windows` 0.62.2 (MIT or
+`sha2`, `url`, `aes-gcm`, `flate2`, `scrypt` and `ureq` (MIT or Apache-2.0), `base64` (MIT or
+Apache-2.0), `ed25519-dalek` (BSD-3-Clause), `zip` (MIT), `windows` 0.62.2 (MIT or
 Apache-2.0). Below them: ISC, BSD-3-Clause, Unicode-3.0, Zlib and CDLA-Permissive-2.0 (the list of web certificates).

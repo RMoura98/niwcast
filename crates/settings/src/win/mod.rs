@@ -52,6 +52,17 @@ impl System for Native {
     fn open_privacy(&self, page: &str) -> Result {
         shell::open_privacy(page)
     }
+    fn is_installed(&self) -> bool {
+        std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").is_file())
+    }
+    fn run_setup(&self, path: &Path) -> Result {
+        // Tauri's own updater passes the same: a small progress window, then Niwcast opens again.
+        std::process::Command::new(path)
+            .args(["/P", "/R", "/UPDATE"])
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("The setup file couldn't start: {e}"))
+    }
     fn device_name(&self) -> String {
         std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into())
     }

@@ -38,6 +38,10 @@ pub trait System: Send + Sync {
     fn reveal(&self, path: &std::path::Path) -> Result;
     /// Opens a page of Windows Settings: `privacy-microphone` or `privacy-webcam`.
     fn open_privacy(&self, page: &str) -> Result;
+    /// Whether the setup file put this copy here, so running a newer one replaces it.
+    fn is_installed(&self) -> bool;
+    /// Starts a setup file that then closes this program, replaces it and opens it again.
+    fn run_setup(&self, path: &std::path::Path) -> Result;
     fn device_name(&self) -> String;
     /// OneDrive's folder, if there is one.
     fn cloud_folder(&self) -> Option<PathBuf>;
@@ -80,6 +84,12 @@ impl System for Native {
         Err("This needs Windows.".into())
     }
     fn open_privacy(&self, _: &str) -> Result {
+        Err("This needs Windows.".into())
+    }
+    fn is_installed(&self) -> bool {
+        false
+    }
+    fn run_setup(&self, _: &std::path::Path) -> Result {
         Err("This needs Windows.".into())
     }
     fn device_name(&self) -> String {

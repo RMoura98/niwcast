@@ -12,6 +12,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 url = "2"
+# Checking that an update is ours
+ed25519-dalek = "2"
+base64 = "0.22"
 ureq = "3"
 # Backup files
 zip = { version = "2", default-features = false, features = ["deflate"] }

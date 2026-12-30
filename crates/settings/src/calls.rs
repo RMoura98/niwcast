@@ -8,7 +8,7 @@ use crate::{
     shell::Area,
     sync,
     system::Pick,
-    updates, Inner, PendingLink, AREA,
+    Inner, PendingLink, AREA,
 };
 use niwcast_feature::{json, Control, Result, Value};
 use sha2::{Digest, Sha256};
@@ -107,7 +107,7 @@ impl Inner {
                 lock(&self.page).raycast = valid.then_some(path);
                 return Ok(answer);
             }
-            "importRaycast" => return self.import_raycast(text(args, "passphrase")?, &choices(args)?),
+            "importRaycast" => return self.import_raycast(text(args, "passphrase")?, &choices(args)?, args["reading"].as_str()),
             "chooseSyncFolder" => {
                 let Some(folder) = self.system.pick(Pick::Folder)? else { return Ok(Value::Null) };
                 self.set_sync_folder(folder.to_string_lossy().into_owned())?;
@@ -168,9 +168,30 @@ impl Inner {
                     self.run_link(&key, &text);
                 }
             }
-            "checkUpdates" => {
-                return updates::check(VERSION).map(|v| json!({ "version": v.map(|v| v.to_string()) }));
+            "checkUpdates" if self.source.is_none() => return Err(crate::NO_UPDATES.into()),
+            "checkUpdates" => self.check_updates(false),
+            "downloadUpdate" => self.download_update()?,
+            "cancelUpdate" => self.cancel_update(),
+            "installUpdate" => self.install_update()?,
+            "setAutoUpdates" => {
+                let on = flag(args, "on")?;
+                self.change_prefs(|p| p.checks_for_updates = on)?;
             }
+            "setLanguage" => {
+                let language = text(args, "language")?;
+                if language != "system" && !crate::prefs::LANGUAGES.contains(&language) {
+                    return Err("Unknown language.".into());
+                }
+                self.change_prefs(|p| p.language = language.into())?;
+            }
+            "runCommand" => {
+                let command = text(args, "command")?;
+                if self.title(command).is_none() {
+                    return Err("That command isn't available.".into());
+                }
+                self.shell.run(command, "")?;
+            }
+            "addToList" => return self.add_to_list(text(args, "area")?, text(args, "key")?, text(args, "kind")?),
             "openPrivacy" => self.system.open_privacy(text(args, "page")?)?,
             "revealSettingsFile" => {
                 let folder = std::env::var_os("APPDATA").ok_or("The settings file can't be found.")?;
@@ -236,7 +257,9 @@ impl Inner {
             "aliases": prefs.aliases, "hidden": prefs.hidden,
             "hyper": { "key": prefs.hyper_key, "quickPress": prefs.hyper_quick_press, "includesShift": prefs.hyper_includes_shift },
             "launchAtLogin": self.system.launch_at_login(), "links": links, "sources": sources,
-            "raycastRunning": self.system.raycast_is_running(), "updates": updates::FEED.is_some(),
+            "raycastRunning": self.system.raycast_is_running(), "updates": self.source.is_some(),
+            "update": *lock(&self.update), "autoUpdates": prefs.checks_for_updates, "installed": self.system.is_installed(),
+            "language": self.language(),
             "sync": {
                 "enabled": local.sync.enabled, "folder": local.sync.folder, "chosen": chosen, "last": sync.last,
                 "cloudFolder": self.system.cloud_folder().map(|p| p.to_string_lossy().into_owned()),
@@ -265,6 +288,25 @@ impl Inner {
         let binding = wanted.and_then(|t| Binding::parse(t, mods).ok());
         let types = matches!(binding, Some(Binding::Combo(chord)) if chord.may_type_with_altgr());
         Ok(json!({ "warning": types.then_some("On some keyboards AltGr with this key types a character. This shortcut would take its place.") }))
+    }
+
+    /// Adds a folder, or a program's file name, to a setting that holds a list with `;` between its entries.
+    fn add_to_list(&self, area: &str, key: &str, kind: &str) -> Result<Value> {
+        let pick = if kind == "app" { Pick::Open("Programs", "exe") } else { Pick::Folder };
+        let Some(path) = self.system.pick(pick)? else { return Ok(Value::Null) };
+        let new = if kind == "app" { file_name(&path) } else { path.to_string_lossy().into_owned() };
+        if new.contains(';') {
+            return Err("A name with a semicolon can't be added.".into());
+        }
+        let _one = lock(&self.changing);
+        let known = self.shell.areas().into_iter().find(|a| a.id == area).ok_or("That setting isn't available.")?;
+        let old = known.settings[key].as_str().unwrap_or_default().to_string();
+        let mut list: Vec<&str> = old.split(';').map(str::trim).filter(|t| !t.is_empty()).collect();
+        if !list.iter().any(|t| t.eq_ignore_ascii_case(&new)) {
+            list.push(&new);
+        }
+        self.save_field(area, key, &json!(list.join("; ")))?;
+        Ok(json!(new))
     }
 
     fn set_sync_folder(&self, folder: String) -> Result {
@@ -320,7 +362,7 @@ impl Inner {
         self.ask_for_sync();
     }
 
-    fn import_raycast(&self, passphrase: &str, chosen: &BTreeSet<String>) -> Result<Value> {
+    fn import_raycast(&self, passphrase: &str, chosen: &BTreeSet<String>, reading: Option<&str>) -> Result<Value> {
         let path = lock(&self.page).raycast.clone().ok_or("Choose a Raycast export first.")?;
         if std::fs::metadata(&path).map_or(0, |m| m.len()) > MAX_RAYCAST {
             return Err("This Raycast export is too large to import.".into());
@@ -328,6 +370,17 @@ impl Inner {
         let raw = std::fs::read(&path).map_err(|e| format!("The file couldn't be opened: {e}"))?;
         let export = raycast::read(&raycast::decrypt(&raw, passphrase)?);
         drop(raw);
+        let shortcuts = chosen.contains("shortcuts") && !export.hotkeys.is_empty();
+        if shortcuts && reading.is_none() {
+            let ways = raycast::readings(&export.hotkeys);
+            if !ways.is_empty() {
+                let example = |way: &&str| {
+                    let shown = export.hotkeys.iter().take(4).filter_map(|h| Some([raycast_name(&h.target), h.read(way)?.to_string()]));
+                    json!({ "id": way, "examples": shown.collect::<Vec<_>>() })
+                };
+                return Ok(json!({ "readings": ways.iter().map(example).collect::<Vec<_>>() }));
+            }
+        }
         let mut report = backup::Report::default();
         let sources = self.sources();
         for (id, title, items) in [
@@ -397,10 +450,78 @@ impl Inner {
             }
             report.applied.push(("Settings".into(), done));
         }
-        if export.shortcuts > 0 {
-            report.skipped.push(format!("{} shortcuts: set these again here, so they can't clash with Raycast.", export.shortcuts));
+        if shortcuts {
+            let reading = reading.filter(|r| raycast::READINGS.contains(r));
+            self.import_raycast_shortcuts(&export, reading, &mut report)?;
+        }
+        if chosen.contains("shortcuts") && export.unread > 0 {
+            report.skipped.push(format!("{} shortcuts that can't be read.", export.unread));
         }
         self.imported("raycast", &report);
         serde_json::to_value(report).map_err(|e| e.to_string())
+    }
+
+    fn import_raycast_shortcuts(&self, export: &raycast::Export, reading: Option<&str>, report: &mut backup::Report) -> Result {
+        let Some(reading) = reading else {
+            report.skipped.push(format!("{} shortcuts: left out, because they couldn't be read for certain.", export.hotkeys.len()));
+            return Ok(());
+        };
+        let (areas, apps) = (self.shell.areas(), self.shell.apps());
+        let (mut done, mut missing) = (0, 0);
+        for hotkey in &export.hotkeys {
+            let command = match &hotkey.target {
+                raycast::Target::Panel => Some(crate::PANEL.to_string()),
+                raycast::Target::App(app) => apps
+                    .iter()
+                    .find(|a| a.id.eq_ignore_ascii_case(app) || a.path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(app)))
+                    .map(|a| format!("app:{}", a.id)),
+                raycast::Target::Command(group, name) => raycast::titles(group, name).iter().find_map(|title| {
+                    areas.iter().find_map(|area| {
+                        area.commands.iter().find(|c| c.title.eq_ignore_ascii_case(title)).map(|c| format!("{}:{}", area.id, c.id))
+                    })
+                }),
+            };
+            let (Some(command), Some(chord)) = (command, hotkey.read(reading)) else {
+                missing += 1;
+                continue;
+            };
+            let text = chord.to_string();
+            let result = if command == crate::PANEL {
+                // The panel is never left without a shortcut that works, so this one is tried first.
+                self.set_shortcut(&command, Some(&text)).map(drop)
+            } else if self.all_shortcuts().contains_key(&command) {
+                Err(format!("{} keeps the shortcut it has.", raycast_name(&hotkey.target)))
+            } else {
+                // Raycast may still hold these keys. The row says so until it lets go.
+                self.import(SHORTCUTS, &format!("shortcut/{command}"), Some(&json!(text)))
+            };
+            match result {
+                Ok(()) => done += 1,
+                Err(e) => report.skipped.push(e),
+            }
+        }
+        if let Some((key, shift)) = export.hyper.filter(|_| lock(&self.prefs).hyper().is_none()) {
+            self.import(SHORTCUTS, "hyper", Some(&json!({ "key": key, "quickPress": "none", "includesShift": shift })))?;
+        }
+        if missing > 0 {
+            report.skipped.push(format!("Shortcuts for things Niwcast doesn't have: {missing}"));
+        }
+        report.applied.push(("Shortcuts".into(), done));
+        Ok(())
+    }
+}
+
+fn raycast_name(target: &raycast::Target) -> String {
+    match target {
+        raycast::Target::Panel => "Show Launcher".into(),
+        raycast::Target::App(app) => {
+            let name = app.rsplit(['\\', '/']).next().unwrap_or(app);
+            name.strip_suffix(".lnk").or_else(|| name.strip_suffix(".exe")).unwrap_or(name).into()
+        }
+        raycast::Target::Command(group, name) => {
+            let title = raycast::titles(group, name).swap_remove(0);
+            let mut letters = title.chars();
+            letters.next().map(|c| c.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
+        }
     }
 }

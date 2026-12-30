@@ -51,6 +51,16 @@ impl Demo {
         ];
         areas[2].collections = vec![own("notes", "Notes", false), own("snippets", "Snippets", false)];
         areas[1].collections = vec![own("clipboard", "Clipboard History", true), own("custom-commands", "Custom Commands", false)];
+        areas.insert(3, area("files-system", "Files and System", vec![
+            Command::new("search-files", "Search Files", "search"), Command::new("import-scripts", "Import Raycast Scripts", "folder"),
+            Command::new("lock", "Lock Screen", "lock"),
+        ], vec![
+            field("fileSearchEnabled", "Enable File Search", "Indexes file names in your folders.", Control::Toggle),
+            field("fileSearchScopes", "Search Scopes", "The folders to search, separated by semicolons, such as ~; D:\\Work. ~ is your home folder.", Control::Text),
+            field("fileSearchIgnorePatterns", "Ignore Patterns", "More to skip, separated by semicolons: node_modules, *.tmp or ~/Movies. Put ! in front to include one, such as !build.", Control::Text),
+            field("customCommandsEnabled", "Enable custom commands", "Run as you in PowerShell or Command Prompt.", Control::Toggle),
+            field("customCommandsShowInLauncher", "Show in launcher", "Lists custom commands in the main search.", Control::Toggle),
+        ], json!({ "fileSearchEnabled": true, "fileSearchScopes": "~", "fileSearchIgnorePatterns": "node_modules; *.tmp", "customCommandsEnabled": true, "customCommandsShowInLauncher": true })));
         let mut items = BTreeMap::new();
         items.insert("notes-snippets/notes".to_string(), BTreeMap::from([("Ideas.md".to_string(), json!({ "text": "# Ideas" }))]));
         items.insert("notes-snippets/snippets".into(), BTreeMap::new());
@@ -126,6 +136,8 @@ pub struct FakeSystem {
     pub login: Mutex<bool>,
     pub fire: Mutex<Option<OnShortcut>>,
     pub cloud: Option<PathBuf>,
+    pub installed: Mutex<bool>,
+    pub setups: Mutex<Vec<PathBuf>>,
 }
 
 impl FakeSystem {
@@ -164,6 +176,13 @@ impl System for FakeSystem {
     fn reveal(&self, _: &Path) -> Result {
         Ok(())
     }
+    fn is_installed(&self) -> bool {
+        *self.installed.lock().unwrap()
+    }
+    fn run_setup(&self, path: &Path) -> Result {
+        self.setups.lock().unwrap().push(path.into());
+        Ok(())
+    }
     fn open_privacy(&self, _: &str) -> Result {
         Ok(())
     }
@@ -177,4 +196,82 @@ impl System for FakeSystem {
         false
     }
     fn stop(&self) {}
+}
+
+/// A Raycast export as the real ones are packed.
+pub fn raycast_export(payload: &Value, passphrase: &str) -> Vec<u8> {
+    use aes_gcm::{aead::{consts::U16, Aead}, aes::Aes256, AesGcm, KeyInit, Nonce};
+    use std::io::Write;
+    let gzip = |bytes: &[u8]| {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(bytes).unwrap();
+        gz.finish().unwrap()
+    };
+    let mut key = [0u8; 32];
+    scrypt::scrypt(passphrase.as_bytes(), &[7; 16], &scrypt::Params::new(14, 8, 1, 32).unwrap(), &mut key).unwrap();
+    let header = json!({ "schemaVersion": 3, "encryption": { "iv": "0b".repeat(16), "salt": "07".repeat(16) } });
+    let header = gzip(header.to_string().as_bytes());
+    let body = AesGcm::<Aes256, U16>::new(&key.into())
+        .encrypt(Nonce::<U16>::from_slice(&[0x0b; 16]), gzip(payload.to_string().as_bytes()).as_slice())
+        .unwrap();
+    [b"RAYCFG3\n".as_slice(), &(header.len() as u32).to_le_bytes(), &header, &body].concat()
+}
+
+/// Alt+Space for the panel and Ctrl+Shift+V for the clipboard, numbered as Windows does.
+pub fn raycast_payload() -> Value {
+    let key = |code: u16, mods: &[&str]| json!({ "kind": { "type": "SingleStep", "shortcut": {
+        "key": { "type": "LayoutIndependent", "code": code }, "modifiers": mods.iter().map(|m| json!({ "modifier": m })).collect::<Vec<_>>()
+    } }, "locality": "Global" });
+    let command = |group: &str, name: &str, hotkey: Value| json!({
+        "id": format!("c:r:{group}::-::{name}"), "extensionId": format!("e:r:{group}"), "windowsHotkey": hotkey
+    });
+    json!({ "settings": { "general": { "globalHotkey": key(0x20, &["Alt"]) }, "commands": [
+        command("clipboard-history", "history", key(0x56, &["Ctrl", "Shift"])),
+        command("applications", "x::=::C:\\Apps\\Notepad.lnk", key(0x4E, &["Ctrl", "Alt"])),
+        command("window-management", "leftHalf", key(0x25, &["Ctrl", "Alt"])),
+    ] } })
+}
+
+/// A release server on this PC, with a signed setup file. `tamper` changes the file after signing.
+pub fn release_server(version: &str, tamper: bool) -> niwcast_settings::updates::Source {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use ed25519_dalek::{Signer, SigningKey};
+    use niwcast_settings::updates::{signed_text, Source, Version};
+    use sha2::{Digest, Sha256};
+    use std::io::{BufRead, BufReader, Write};
+    let key = SigningKey::from_bytes(&[9; 32]);
+    let mut setup = vec![0x5A; 3_000_000];
+    let hash = Sha256::digest(&setup).into();
+    let signature = STANDARD.encode(key.sign(signed_text(&Version::parse(version).unwrap(), &hash).as_bytes()).to_bytes());
+    if tamper {
+        setup[1_000_000] ^= 1;
+    }
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/", server.local_addr().unwrap());
+    let name = format!("Niwcast_{version}_x64-setup.exe");
+    let feed = json!([{ "tag_name": format!("v{version}"), "assets": [
+        { "name": name, "browser_download_url": format!("{base}setup"), "size": setup.len() },
+        { "name": format!("{name}.sig"), "browser_download_url": format!("{base}sig") },
+    ] }]).to_string();
+    std::thread::spawn(move || {
+        for stream in server.incoming().flatten() {
+            let mut reader = BufReader::new(stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 2 {
+                line.clear();
+            }
+            let body = if first.contains("/setup") { &setup } else if first.contains("/sig") { signature.as_bytes() } else { feed.as_bytes() };
+            let stream = reader.get_mut();
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            for part in body.chunks(100_000) {
+                if stream.write_all(part).is_err() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    });
+    Source { feed: format!("{base}releases"), downloads: base, key: key.verifying_key() }
 }

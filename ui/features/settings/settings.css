@@ -89,7 +89,7 @@
 #say:empty { display: none; }
 #say.bad { border-color: #f87171; }
 #ask { margin: auto; width: 380px; padding: 18px; border: 1px solid rgb(var(--ink) / .2); border-radius: 12px; background: var(--raised); color: var(--text); }
-#ask::backdrop { background: rgb(0 0 0 / .4); }
+#ask::backdrop, .s-readings::backdrop { background: rgb(0 0 0 / .4); }
 #ask h3 { font-size: 15px; } #ask p { margin: 6px 0 16px; font-weight: 400; color: var(--dim); }
 #ask div { display: flex; justify-content: flex-end; gap: 8px; }
 .s-nothing { padding: 30px 8px; text-align: center; color: var(--dim); font-weight: 400; }
@@ -97,3 +97,11 @@
 .s-about img { width: 64px; height: 64px; }
 .s-about p { color: var(--dim); font-weight: 400; }
 .s-window .s-about h2 { padding: 8px 0 0; font-size: 18px; line-height: 24px; color: var(--text); }
+.s-readings { margin: auto; width: 440px; padding: 18px; border: 1px solid rgb(var(--ink) / .2); border-radius: 12px; background: var(--raised); color: var(--text); }
+.s-readings h3 { font-size: 15px; } .s-readings p { margin: 6px 0 12px; font-weight: 400; color: var(--dim); }
+.s-readings input { flex: none; width: 16px; height: 16px; accent-color: #0f766e; }
+.s-readings b { font-weight: 600; }
+.s-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.s-bar { width: 140px; height: 6px; accent-color: #0f766e; }
+.s-row.item { min-height: 34px; padding-top: 4px; padding-bottom: 4px; padding-left: 24px; }
+.s-window .s-row.item input[type=text] { flex: 1; }

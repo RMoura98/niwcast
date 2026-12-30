@@ -223,6 +223,8 @@ impl Results {
             }
         }
         let (history, _) = clipboard.as_ref()?;
+        let excluded = settings.clip_excluded.split(';').map(str::trim).filter(|a| !a.is_empty());
+        history.set_ignored_apps(&excluded.map(String::from).collect::<Vec<_>>());
         let days = u32::try_from(settings.clip_days).ok();
         for (what, done) in [
             ("keeping copies", history.set_retention_days(days)),
