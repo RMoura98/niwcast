@@ -15,7 +15,7 @@ const VIEWS = {
   clipboard: 'Type to filter entries...',
   emoji: 'Search emoji and symbols...',
 };
-const COLUMNS = 8; // The same number as in results.rs.
+let COLUMNS = 8;
 // The menu at the top right of a page. Titles and order from Tinycast (AGPL-3.0):
 // Tinycast/Features/Clipboard/Model/ClipboardFilter.swift and Tinycast/Features/Emoji/Model/EmojiCatalog.swift
 const FILTERS = {
@@ -167,6 +167,12 @@ function drawRow(row, i) {
   } else {
     node = el('div', 'row');
     node.append(icon(row), title(row), el('span', 'subtitle', row.subtitle), el('span', 'accessory', row.accessory));
+    if (row.alias) node.querySelector('.subtitle').before(el('span', 'alias', row.alias));
+    if (row.hotkey) {
+      const keys = el('span', 'keys');
+      keys.append(...row.hotkey.map((k) => el('kbd', '', k)));
+      node.querySelector('.subtitle').before(keys);
+    }
     const digit = digitOf(i);
     if (digit) node.append(el('kbd', 'digit', digit));
   }
@@ -285,6 +291,10 @@ function look() {
   const theme = info.appearance === 'system' ? (light.matches ? 'light' : 'dark') : info.appearance;
   document.documentElement.dataset.theme = theme;
   document.documentElement.toggleAttribute('data-glass', !!info.glass);
+  $('slot-clipboard').hidden = !info.clipboardHistory;
+  $('slot-emoji').hidden = !info.emojiSearch;
+  COLUMNS = info.emojiColumns || 8;
+  document.documentElement.style.setProperty('--columns', COLUMNS);
 }
 light.addEventListener('change', look);
 
@@ -431,18 +441,14 @@ async function act(action, id) {
 
 // Menus: the Niwcast menu at the bottom left, and the actions for the selected row.
 const APP_MENU = () => [
-  { label: 'Clipboard History', symbol: 'clipboard', run: () => open('clipboard') },
-  { label: 'Search Emoji & Symbols', symbol: 'emoji', run: () => open('emoji') },
+  info.clipboardHistory && { label: 'Clipboard History', symbol: 'clipboard', run: () => open('clipboard') },
+  info.emojiSearch && { label: 'Search Emoji & Symbols', symbol: 'emoji', run: () => open('emoji') },
   { label: 'Edit Quicklinks', symbol: 'link', run: () => act('open', 'cmd:quicklinks') },
   { label: 'Show Log', symbol: 'log', run: () => act('open', 'cmd:log') },
-  { label: 'About Niwcast', symbol: 'about', run: about },
-  { label: 'Settings', symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'cmd:settings') },
+  { label: 'About Niwcast', symbol: 'about', run: () => act('open', 'f:settings/about') },
+  { label: 'Settings', symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'f:settings/open') },
   { label: 'Quit Niwcast', symbol: 'quit', run: () => act('open', 'cmd:quit') },
-];
-function about() {
-  closeMenu();
-  status(`Niwcast ${info.version}. AGPL-3.0, based in part on Tinycast. Dictionary: Open English WordNet (CC BY 4.0). Editor: CodeMirror.`);
-}
+].filter(Boolean);
 function toggleMenu(kind) {
   if (slim) setSlim(false);
   if (menu?.kind === kind) return closeMenu();
@@ -506,9 +512,9 @@ function escape() {
   }
   if (custom && guard(() => custom.view.back?.(custom.ctx))) return;
   if ($('query').value && !$('query').hidden) { $('query').value = ''; return search(); }
-  if (view !== 'root') return open('root');
+  if (view !== 'root' && !info.escapeCloses) return open('root');
   if (info.compact && !slim) return setSlim(true);
-  return invoke('hide');
+  return invoke('hide', { startOver: !!info.escapeCloses });
 }
 
 const chord = (e) => [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
@@ -518,7 +524,7 @@ document.addEventListener('keydown', (e) => {
   if (key === 'Escape') { stop(); return void escape(); }
   if (key === 'Ctrl+K') { stop(); return toggleMenu('actions'); }
   if (key === 'Ctrl+P' && filters()) { stop(); return toggleMenu('filter'); }
-  if (key === 'Ctrl+,') { stop(); return void act('open', 'cmd:settings'); }
+  if (key === 'Ctrl+,') { stop(); return void act('open', 'f:settings/open'); }
   if (menu) {
     const n = menu.items.length;
     if (key === 'ArrowDown' || key === 'Tab') { stop(); if (n) pick((menu.at + 1) % n); }
@@ -548,7 +554,7 @@ document.addEventListener('keydown', (e) => {
     return guard(() => stripFocus.home.focus?.(stripFocus.ctx));
   }
   if (slim) {
-    const slots = [...$('slots').children], at = slots.indexOf(document.activeElement);
+    const slots = [...$('slots').children].filter((b) => !b.hidden), at = slots.indexOf(document.activeElement);
     if (key === 'ArrowDown') { stop(); setSlim(false); return $('query').focus(); }
     if (key === 'ArrowRight') { stop(); return (slots[at + 1] ?? slots.at(-1)).focus(); }
     if (key === 'ArrowLeft') { stop(); return (slots[at - 1] ?? $('query')).focus(); }
@@ -627,7 +633,13 @@ $('back').append(drawing('back'));
 $('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
-listen('panel-reset', ({ payload }) => { pointer = null; open(payload || 'root'); });
+listen('panel-reset', async ({ payload: { view: next, query, keep } }) => {
+  pointer = null;
+  if (!keep) return open(next, query);
+  const at = selected;
+  await open(view, $('query').value);
+  if (!custom && rows.length) select(Math.min(at, rows.length - 1));
+});
 for (const [name, label] of [['clipboard', 'Clipboard History'], ['emoji', 'Search Emoji & Symbols']]) {
   const button = el('button');
   button.type = 'button';
@@ -635,9 +647,10 @@ for (const [name, label] of [['clipboard', 'Clipboard History'], ['emoji', 'Sear
   button.setAttribute('aria-label', label);
   button.append(drawing(name));
   button.onclick = () => open(name);
+  button.id = `slot-${name}`;
   $('slots').append(button);
 }
-listen('look-changed', async () => { info = await invoke('info'); look(); });
+listen('look-changed', async () => { info = await invoke('info'); look(); if (!custom && !menu) search(true); });
 listen('panel-hidden', closeCustom);
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
 invoke('info').then(async (i) => { info = i; look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));

@@ -1,0 +1,53 @@
+//! What this crate needs from the app, beyond the `Host` every feature gets, because its pages show every feature.
+use niwcast_feature::{Collection, Command, Field, Result, Value};
+use serde::Serialize;
+use std::{collections::BTreeMap, sync::Arc};
+
+pub type ShellRef = Arc<dyn Shell>;
+
+/// A feature, the app itself (`general`, with no commands) or the app's own commands (`niwcast`).
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Area {
+    pub id: String,
+    pub title: String,
+    pub commands: Vec<Command>,
+    pub schema: Vec<Field>,
+    /// The values, with defaults filled in.
+    pub settings: Value,
+    pub collections: Vec<Collection>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    /// What follows `app:` in a command key.
+    pub id: String,
+    pub name: String,
+    /// The shortcut or program file, if it has one. Used to match a Raycast export.
+    pub path: Option<String>,
+}
+
+/// Called from any thread but the UI thread. Command keys are `area:id`, or `app:id` for an app.
+pub trait Shell: Send + Sync {
+    /// Every area but this crate's own. Called often, so answer from memory.
+    fn areas(&self) -> Vec<Area>;
+    fn apps(&self) -> Vec<InstalledApp>;
+    /// Saves the whole object for that area, then tells it, as `Host::save_settings` does.
+    fn save_settings(&self, area: &str, settings: Value) -> Result;
+    fn has_secret(&self, area: &str, name: &str) -> bool;
+    fn set_secret(&self, area: &str, name: &str, value: Option<&str>) -> Result;
+    fn export(&self, area: &str, collection: &str) -> Result<BTreeMap<String, Value>>;
+    fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result;
+    /// Runs a command as Enter would, showing the panel if it opens a view. `query` is empty for a hotkey.
+    fn run(&self, command: &str, query: &str) -> Result;
+    fn toggle_panel(&self);
+    /// Opens the panel with this text typed.
+    fn show_panel(&self, query: &str);
+    /// Forgets what the person picks most.
+    fn reset_ranking(&self) -> Result {
+        Err("The learned ranking can't be reset yet.".into())
+    }
+    /// Aliases or hidden commands changed: read `Settings::alias` and `Settings::is_hidden` again.
+    fn search_changed(&self);
+}

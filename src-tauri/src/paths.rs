@@ -7,6 +7,13 @@ fn test_folder() -> Option<PathBuf> {
     std::env::var_os("NIWCAST_DATA").filter(|p| !p.is_empty()).map(PathBuf::from)
 }
 
+/// Only these apps are found when a test folder names them in `apps.txt`, one a line. Pictures of a test run
+/// then show nothing about whose PC it is.
+pub fn sample_apps() -> Option<Vec<String>> {
+    let names = std::fs::read_to_string(test_folder()?.join("apps.txt")).ok()?;
+    Some(names.trim_start_matches('\u{feff}').lines().map(|l| l.trim().to_lowercase()).collect())
+}
+
 /// Stays on this PC: history, usage and downloaded data.
 pub fn data(app: &AppHandle) -> PathBuf {
     test_folder().unwrap_or_else(|| app.path().app_local_data_dir().unwrap_or_default())

@@ -10,16 +10,17 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{Datelike, Local, Timelike};
 use niwcast_core::{
-    calc::{calculate, Answer, CalcResult, Feed, RateStatus},
+    calc::{calculate, Answer, CalcResult, Feed, NumberFormat, RateStatus},
     color::Color,
-    quicklinks::{Destination, QuicklinkLibrary},
+    quicklinks::{Destination, Quicklink, QuicklinkLibrary},
     Context, Engine, Hit, Item, LocalTime,
 };
-use niwcast_feature::{Action, Outcome, Row};
+use niwcast_feature::{Action, Outcome, Row, Value};
+use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -37,8 +38,6 @@ const RESCAN_AFTER: Duration = Duration::from_secs(300);
 const ICON_SIZE: u32 = 64;
 /// Clipboard entries listed at once. Searching reaches the older ones.
 const CLIPS: usize = 300;
-/// The same number as in ui/app.js.
-const EMOJI_COLUMNS: usize = 8;
 
 pub fn act(id: &str) -> Action {
     let (label, keys) = match id {
@@ -78,7 +77,6 @@ const COMMANDS: &[Command] = &[
     Command { id: "cmd:paste-next", title: "Paste Sequentially", keywords: &["clipboard", "queue"] },
     Command { id: "cmd:emoji", title: "Search Emoji & Symbols", keywords: &["symbols", "smileys"] },
     Command { id: "cmd:quicklinks", title: "Edit Quicklinks", keywords: &["links", "bookmarks"] },
-    Command { id: "cmd:settings", title: "Niwcast Settings", keywords: &["preferences", "hotkey", "shortcut"] },
     Command { id: "cmd:log", title: "Show Log", keywords: &["debug"] },
     Command { id: "cmd:quit", title: "Quit Niwcast", keywords: &["exit"] },
 ];
@@ -88,7 +86,6 @@ fn symbol(command: &str) -> &'static str {
         "cmd:clipboard" | "cmd:paste-next" => "clipboard",
         "cmd:emoji" => "emoji",
         "cmd:quicklinks" => "link",
-        "cmd:settings" => "settings",
         "cmd:log" => "log",
         _ => "quit",
     }
@@ -104,9 +101,8 @@ struct Shared {
     app_items: Mutex<Vec<Item>>,
     /// Pages of the Windows Settings app.
     pages: Vec<windows::SettingsPage>,
-    clipboard: Option<ClipboardHistory>,
-    /// Recording stops when this is dropped.
-    _watcher: Option<ClipboardWatcher>,
+    /// None while the history is off. Recording stops when the watcher is dropped.
+    clipboard: Mutex<Option<(ClipboardHistory, ClipboardWatcher)>>,
     /// The window to paste into.
     before: AtomicIsize,
     memory_path: PathBuf,
@@ -131,8 +127,12 @@ impl Shared {
         }
     }
 
+    fn history(&self) -> Option<ClipboardHistory> {
+        lock(&self.clipboard).as_ref().map(|(history, _)| history.clone())
+    }
+
     fn refresh_items(&self, features: &Features) {
-        let mut items = command_items(&features.commands());
+        let mut items = command_items(&self.app.state::<App>().settings(), &features.commands());
         items.extend(lock(&self.app_items).iter().cloned());
         items.extend(self.pages.iter().map(|p| Item {
             id: format!("win:{}", p.id),
@@ -141,6 +141,14 @@ impl Shared {
             priority: 2,
             ..Item::default()
         }));
+        if let Some(window) = features.settings_window() {
+            items.retain(|item| !window.is_hidden(&command_key(&item.id)));
+            for item in &mut items {
+                let key = command_key(&item.id);
+                item.alias = window.alias(&key);
+                item.has_hot_key = window.shortcut(&key).is_some();
+            }
+        }
         lock(&self.engine).set_items(items);
     }
 }
@@ -156,7 +164,8 @@ impl Results {
         self.0.before.load(Ordering::SeqCst)
     }
 
-    pub fn start(app: &AppHandle, settings: &Settings, log: &Log, problems: &mut Vec<String>) -> Self {
+    /// `follow` comes next, once `App` is in place.
+    pub fn start(app: &AppHandle, log: &Log, problems: &mut Vec<String>) -> Self {
         let dir = paths::data(app);
         let config = paths::config(app);
         let memory_path = dir.join("memory.json");
@@ -174,26 +183,6 @@ impl Results {
             log.write(format!("quicklinks: {e}"));
             problems.push(format!("Quicklinks: {e}"));
         }
-        engine.set_items(command_items(&[]));
-
-        let (mut clipboard, mut watcher) = (None, None);
-        if settings.clipboard_history {
-            let events = app.clone();
-            let opened = ClipboardHistory::open(dir.join("clipboard")).and_then(|history| {
-                let watching = history.watch(move || drop(events.emit("results-changed", "clipboard")))?;
-                Ok((history, watching))
-            });
-            match opened {
-                Ok((history, watching)) => {
-                    log.write("clipboard history on");
-                    (clipboard, watcher) = (Some(history), Some(watching));
-                }
-                Err(e) => {
-                    log.write(format!("clipboard history failed: {e}"));
-                    problems.push("Clipboard history could not start. See the log.".into());
-                }
-            }
-        }
         Self(Arc::new(Shared {
             app: app.clone(),
             engine: Mutex::new(engine),
@@ -201,13 +190,116 @@ impl Results {
             scanned: Mutex::new(None),
             app_items: Mutex::default(),
             pages: windows::settings_pages(),
-            clipboard,
-            _watcher: watcher,
+            clipboard: Mutex::default(),
             before: AtomicIsize::new(0),
             memory_path,
             quicklinks_path,
             quicklinks_read: Mutex::default(),
         }))
+    }
+
+    /// Takes over the settings, at start and after each change. Returns what went wrong, for the panel.
+    pub fn follow(&self, settings: &Settings) -> Option<String> {
+        {
+            let mut engine = lock(&self.0.engine);
+            engine.sensitivity = settings.search_sensitivity;
+            engine.skin_tone = settings.emoji_skin_tone;
+        }
+        let log = &self.0.app.state::<App>().log;
+        let mut clipboard = lock(&self.0.clipboard);
+        if !settings.clipboard_history {
+            if clipboard.take().is_some() {
+                log.write("clipboard history off");
+            }
+            return None;
+        }
+        if clipboard.is_none() {
+            let events = self.0.app.clone();
+            let opened = ClipboardHistory::open(paths::data(&self.0.app).join("clipboard")).and_then(|history| {
+                let watching = history.watch(move || drop(events.emit("results-changed", "clipboard")))?;
+                Ok((history, watching))
+            });
+            match opened {
+                Ok(opened) => {
+                    log.write("clipboard history on");
+                    *clipboard = Some(opened);
+                }
+                Err(e) => {
+                    log.write(format!("clipboard history failed: {e}"));
+                    return Some("Clipboard history could not start. See the log.".into());
+                }
+            }
+        }
+        let (history, _) = clipboard.as_ref()?;
+        let days = u32::try_from(settings.clip_days).ok();
+        for (what, done) in [
+            ("keeping copies", history.set_retention_days(days)),
+            ("reading text in pictures", history.set_text_search(settings.clip_text_search)),
+        ] {
+            if let Err(e) = done {
+                log.write(format!("{what} failed: {e}"));
+            }
+        }
+        None
+    }
+
+    pub fn forget_ranking(&self) {
+        lock(&self.0.engine).usage.reset_all();
+        self.0.save_memory();
+    }
+
+    /// Without the ones the person turned off.
+    pub fn own_commands(&self) -> Vec<niwcast_feature::Command> {
+        let own = |c: &Command| niwcast_feature::Command::new(&c.id[4..], c.title, symbol(c.id)).keywords(c.keywords.iter().copied());
+        available(&self.0.app.state::<App>().settings()).map(own).collect()
+    }
+
+    /// Every page of the Windows Settings app, as commands.
+    pub fn windows_settings(&self) -> Vec<niwcast_feature::Command> {
+        let command = |p: &windows::SettingsPage| niwcast_feature::Command {
+            subtitle: p.section.clone(),
+            ..niwcast_feature::Command::new(&p.id, &p.name, "settings").keywords(p.keywords.iter().cloned())
+        };
+        self.0.pages.iter().map(command).collect()
+    }
+
+    pub fn installed_apps(&self) -> Vec<InstalledApp> {
+        let apps = self.0.apps.read().unwrap_or_else(|e| e.into_inner());
+        let mut all: Vec<InstalledApp> = apps
+            .values()
+            .map(|a| InstalledApp { id: a.id.clone(), name: a.name.clone(), path: a.path.clone() })
+            .collect();
+        all.sort_by_key(|a| a.name.to_lowercase());
+        all
+    }
+
+    /// Quicklinks for backup and sync, by id.
+    pub fn quicklinks(&self) -> Result<BTreeMap<String, Value>, String> {
+        let engine = lock(&self.0.engine);
+        engine.quicklinks.links().iter().map(|l| Ok((l.id.clone(), serde_json::to_value(l).map_err(|e| e.to_string())?))).collect()
+    }
+
+    /// Adds, replaces or deletes one quicklink. An unknown id adds a new one.
+    pub fn import_quicklink(&self, id: &str, value: Option<&Value>) -> Result<(), String> {
+        let mut engine = lock(&self.0.engine);
+        let before = engine.quicklinks.clone();
+        match value {
+            None => engine.quicklinks.remove(id),
+            Some(value) => {
+                let mut link = value.clone();
+                let fields = link.as_object_mut().ok_or("That quicklink can't be read.")?;
+                fields.insert("id".into(), id.into());
+                let link: Quicklink = serde_json::from_value(link).map_err(|_| "That quicklink can't be read.")?;
+                if engine.quicklinks.get(id).is_some() {
+                    engine.quicklinks.update(link).map_err(|e| e.to_string())?;
+                } else {
+                    // Its own id is new, so the same link coming twice is only added once.
+                    engine.quicklinks.merge(vec![link]);
+                }
+            }
+        }
+        let json = serde_json::to_vec_pretty(&engine.quicklinks).map_err(|e| e.to_string())?;
+        save(&self.0.quicklinks_path, &json).inspect_err(|_| engine.quicklinks = before)
     }
 
     /// Call just before the panel takes focus.
@@ -216,7 +308,9 @@ impl Results {
         let region = region::read();
         {
             let settings = &mut lock(&self.0.engine).settings;
-            (settings.clock, settings.format, settings.region) = (region.clock, region.format, region.currency);
+            let english = app.state::<App>().settings().number_format == "english";
+            let format = if english { NumberFormat::ENGLISH } else { region.format };
+            (settings.clock, settings.format, settings.region) = (region.clock, format, region.currency);
         }
         self.reload_quicklinks(app);
         self.scan(app);
@@ -247,7 +341,10 @@ impl Results {
         let (shared, app) = (self.0.clone(), app.clone());
         std::thread::spawn(move || {
             let start = Instant::now();
-            let found = windows::installed_apps();
+            let mut found = windows::installed_apps();
+            if let Some(names) = paths::sample_apps() {
+                found.retain(|a| names.contains(&a.name.to_lowercase()));
+            }
             let store = found.iter().filter(|a| a.kind == AppKind::Store).count();
             let mut items: Vec<Item> = vec![];
             items.extend(found.iter().map(|a| Item {
@@ -262,6 +359,7 @@ impl Results {
             *shared.apps.write().unwrap_or_else(|e| e.into_inner()) =
                 found.into_iter().map(|a| (format!("app:{}", a.id), a)).collect();
             *lock(&shared.app_items) = items;
+            app.state::<App>().features.refresh_settings_window(&app);
             shared.refresh_items(&app.state::<App>().features);
             app.state::<App>()
                 .log
@@ -280,6 +378,7 @@ impl Results {
     }
 
     fn root_rows(&self, features: &Features, query: &str) -> Vec<Row> {
+        let settings = self.0.app.state::<App>().settings();
         let blank = query.trim().is_empty();
         let (favorites, hits, fallbacks) = {
             let engine = lock(&self.0.engine);
@@ -297,17 +396,19 @@ impl Results {
         if blank {
             let mut seen = HashSet::new();
             rows.retain(|r| r.id.starts_with("app:") && seen.insert(r.id.clone()));
-            rows.truncate(SUGGESTIONS);
+            rows.truncate(if settings.show_suggestions { SUGGESTIONS } else { 0 });
             rows.iter_mut().for_each(|r| r.section = "Suggestions".into());
             let favorites = favorites.into_iter().filter_map(|f| self.row(f.hit, &commands));
             let mut favorites: Vec<Row> = favorites.collect();
             favorites.iter_mut().for_each(|r| r.section = "Favorites".into());
             let pinned: HashSet<String> = favorites.iter().map(|r| r.id.clone()).collect();
             rows.splice(0..0, favorites.into_iter().chain(features.home_rows()));
-            let own = COMMANDS.iter().map(|c| command_row(c.id, c.title, "Commands"));
+            let hidden = |id: &str| features.settings_window().is_some_and(|w| w.is_hidden(&command_key(id)));
+            let own = available(&settings).map(|c| command_row(c.id, c.title, "Commands"));
             let added = commands.iter().map(|(id, c)| feature_row(id, c, "Commands"));
-            rows.extend(own.chain(added).filter(|r| !pinned.contains(&r.id)));
+            rows.extend(own.chain(added).filter(|r| !pinned.contains(&r.id) && !hidden(&r.id)));
         } else {
+            rows.retain(|r| settings.emoji_search || !r.id.starts_with("emoji:"));
             rows.extend(features.search(query));
         }
         {
@@ -470,21 +571,22 @@ impl Results {
     }
 
     fn clipboard_rows(&self, query: &str, filter: &str) -> Vec<Row> {
-        let Some(history) = &self.0.clipboard else { return vec![] };
+        let Some(history) = self.0.history() else { return vec![] };
         let filter = serde_json::from_value(filter.into()).unwrap_or(ClipFilter::All);
         let today = Local::now().date_naive();
-        history.search(query, filter).into_iter().take(CLIPS).map(|item| clips::row(item, today)).collect()
+        let action = self.0.app.state::<App>().settings().clip_action;
+        history.search(query, filter).into_iter().take(CLIPS).map(|item| clips::row(item, today, &action)).collect()
     }
 
     fn clip(&self, id: &str) -> Option<ClipItem> {
-        let history = self.0.clipboard.as_ref()?;
+        let history = self.0.history()?;
         history.search("", ClipFilter::All).into_iter().find(|c| c.id == id)
     }
 
     pub fn clip_detail(&self, id: &str) -> Option<serde_json::Value> {
         let id = id.strip_prefix("clip:")?;
         let item = self.clip(id)?;
-        let png = self.0.clipboard.as_ref()?.image_png(id);
+        let png = self.0.history()?.image_png(id);
         let source = item.source_app.as_deref().map(|exe| {
             let apps = self.0.apps.read().unwrap_or_else(|e| e.into_inner());
             let known = apps.iter().find(|(_, app)| {
@@ -504,7 +606,7 @@ impl Results {
             features.icon(rest)?
         } else if let Some(clip) = id.strip_prefix("clip:") {
             let item = self.clip(clip)?;
-            return clips::picture(&item, self.0.clipboard.as_ref()?.image_png(clip));
+            return clips::picture(&item, self.0.history()?.image_png(clip));
         } else {
             let app = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(id)?.clone();
             windows::icon_png(&app, ICON_SIZE)?
@@ -588,7 +690,7 @@ impl Results {
                 }
             }
             ("clip", _) => {
-                let history = self.0.clipboard.as_ref().ok_or("Clipboard history is off.")?;
+                let history = self.0.history().ok_or("Clipboard history is off.")?;
                 match action {
                     "pin" => history.toggle_pin(rest).map(|_| Outcome::Refresh),
                     "delete" => history.remove(rest).map(|_| Outcome::Refresh),
@@ -663,7 +765,7 @@ impl Results {
         let (pausing, reading) = (app.clone(), app.clone());
         connect_clipboard(ClipboardLink {
             borrowing: Box::new(move |on| {
-                if let Some(history) = &pausing.state::<App>().results.0.clipboard {
+                if let Some(history) = &pausing.state::<App>().results.0.history() {
                     history.set_paused(on);
                 }
             }),
@@ -677,7 +779,7 @@ impl Results {
 
     /// For `{clipboard}` in a quicklink or a snippet, newest first.
     fn recent_text(&self) -> Vec<String> {
-        let Some(history) = &self.0.clipboard else { return vec![] };
+        let Some(history) = self.0.history() else { return vec![] };
         let mut items = history.search("", ClipFilter::All);
         items.retain(|i| i.kind == ClipKind::Text);
         items.sort_by_key(|i| std::cmp::Reverse(i.created_at));
@@ -686,6 +788,7 @@ impl Results {
 
     /// `filter` is `all` or the title of a section, such as `Pinned` or `Food & Drink`.
     fn emoji_rows(&self, query: &str, filter: &str) -> Vec<Row> {
+        let columns = self.0.app.state::<App>().settings().emoji_columns;
         let engine = lock(&self.0.engine);
         let row = |hit: Hit, section: &str| {
             let pinned = matches!(&hit, Hit::Emoji { glyph, .. } if engine.emoji_pins.contains(glyph));
@@ -695,7 +798,7 @@ impl Results {
         if !blank && filter == "all" {
             return engine.search_emoji(query, 200).into_iter().filter_map(|h| row(h, "Results")).collect();
         }
-        let sections = engine.emoji_sections(EMOJI_COLUMNS).into_iter().filter(|s| filter == "all" || s.title == filter);
+        let sections = engine.emoji_sections(columns).into_iter().filter(|s| filter == "all" || s.title == filter);
         let listed = sections.flat_map(|s| s.emoji.into_iter().filter_map(move |h| row(h, s.title)));
         if blank {
             return listed.collect();
@@ -725,14 +828,13 @@ impl Results {
         match name {
             "clipboard" | "emoji" => Ok(Outcome::View(name.into())),
             "paste-next" => {
-                let history = self.0.clipboard.as_ref().ok_or("Clipboard history is off.")?;
+                let history = self.0.history().ok_or("Clipboard history is off.")?;
                 let open = state.visible.load(Ordering::SeqCst);
                 let target = if open { self.before() } else { windows::focused_window() };
                 panel::hide(app, "paste");
                 let pasted = history.paste_next(target)?;
                 Ok(if pasted { Outcome::Close } else { Outcome::Status("Nothing left to paste".into()) })
             }
-            "settings" => open_file(&state.settings_path),
             "quicklinks" => open_file(&self.0.quicklinks_path),
             "log" => open_file(state.log.path()),
             "quit" => {
@@ -744,7 +846,16 @@ impl Results {
     }
 }
 
-fn command_items(features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
+fn available(settings: &Settings) -> impl Iterator<Item = &'static Command> {
+    let (clips, emoji) = (settings.clipboard_history, settings.emoji_search);
+    COMMANDS.iter().filter(move |c| match c.id {
+        "cmd:clipboard" | "cmd:paste-next" => clips,
+        "cmd:emoji" => emoji,
+        _ => true,
+    })
+}
+
+fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
     let item = |id: &str, title: &str, keywords: Vec<String>| Item {
         id: id.into(),
         title: title.into(),
@@ -752,15 +863,29 @@ fn command_items(features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
         priority: 3,
         ..Item::default()
     };
-    let own = COMMANDS.iter().map(|c| item(c.id, c.title, c.keywords.iter().map(|k| k.to_string()).collect()));
+    let own = available(settings).map(|c| item(c.id, c.title, c.keywords.iter().map(|k| k.to_string()).collect()));
     let added = features.iter().map(|(id, c)| item(id, &c.title, c.keywords.clone()));
     own.chain(added).collect()
 }
 
-/// Every command a hotkey can be given to: id, title and suggested keys.
-pub fn commands(features: &Features) -> Vec<(String, String, Option<String>)> {
-    let own = COMMANDS.iter().map(|c| (c.id.to_string(), c.title.to_string(), None));
-    own.chain(features.commands().into_iter().map(|(id, c)| (id, c.title, c.suggested_hotkey))).collect()
+/// The settings window's name for a row: `f:notes/search` is `notes:search` there.
+pub fn command_key(row: &str) -> String {
+    match row.split_once(':') {
+        Some(("cmd", id)) => format!("niwcast:{id}"),
+        Some(("win", id)) => format!("windows-settings:{id}"),
+        Some(("f", path)) => path.replacen('/', ":", 1),
+        _ => row.into(),
+    }
+}
+
+/// `command_key` the other way round.
+pub fn row_of(key: &str) -> String {
+    match key.split_once(':') {
+        Some(("app", _)) | None => key.into(),
+        Some(("niwcast", id)) => format!("cmd:{id}"),
+        Some(("windows-settings", id)) => format!("win:{id}"),
+        Some((area, id)) => format!("f:{area}/{id}"),
+    }
 }
 
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
@@ -864,4 +989,21 @@ fn open_file(path: &Path) -> Result<Outcome, String> {
         .spawn()
         .map(|_| Outcome::Close)
         .map_err(|e| format!("Couldn't open the file: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{command_key, row_of};
+
+    #[test]
+    fn command_names_go_both_ways() {
+        for (row, key) in [
+            ("cmd:clipboard", "niwcast:clipboard"),
+            ("win:ms-settings:display", "windows-settings:ms-settings:display"),
+            ("f:files-system/cmd.a/b", "files-system:cmd.a/b"),
+            ("app:Notepad.lnk", "app:Notepad.lnk"),
+        ] {
+            assert_eq!((command_key(row).as_str(), row_of(key).as_str()), (key, row));
+        }
+    }
 }

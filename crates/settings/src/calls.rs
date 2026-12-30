@@ -1,0 +1,406 @@
+//! What the pages can ask for. Arguments come from a web page, so each one is checked here.
+use crate::{
+    backup::{self, Store},
+    chord::Binding,
+    library::{SETTINGS, SHORTCUTS},
+    links, lock, now_ms,
+    raycast,
+    shell::Area,
+    sync,
+    system::Pick,
+    updates, Inner, PendingLink, AREA,
+};
+use niwcast_feature::{json, Control, Result, Value};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeSet, path::Path, sync::Arc};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const BACKUP: (&str, &str) = ("Niwcast backup", "niwcast");
+const RAYCAST: (&str, &str) = ("Raycast export", "rayconfig");
+const MAX_RAYCAST: u64 = 1024 * 1024 * 1024;
+
+fn text<'a>(args: &'a Value, name: &str) -> Result<&'a str> {
+    args[name].as_str().ok_or_else(|| format!("Missing {name}."))
+}
+fn flag(args: &Value, name: &str) -> Result<bool> {
+    args[name].as_bool().ok_or_else(|| format!("Missing {name}."))
+}
+fn choices(args: &Value) -> Result<BTreeSet<String>> {
+    let list = args["categories"].as_array().ok_or("Missing categories.")?;
+    Ok(list.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+}
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+impl Inner {
+    pub(crate) fn call(self: &Arc<Self>, method: &str, args: &Value) -> Result<Value> {
+        match method {
+            "state" => return Ok(self.state()),
+            "apps" => return serde_json::to_value(self.shell.apps()).map_err(|e| e.to_string()),
+            "setField" => {
+                let _one = lock(&self.changing);
+                self.save_field(text(args, "area")?, text(args, "key")?, &args["value"])?;
+            }
+            "setSecret" => {
+                let (area, key) = (text(args, "area")?, text(args, "key")?);
+                let schema = self.shell.areas().into_iter().find(|a| a.id == area).map(|a| a.schema);
+                let known = schema.is_some_and(|s| s.iter().any(|f| f.key == key && f.control == Control::Secret));
+                if !known {
+                    return Err("That setting isn't available.".into());
+                }
+                self.shell.set_secret(area, key, args["value"].as_str().map(str::trim).filter(|v| !v.is_empty()))?;
+            }
+            "pickFolder" => {
+                let (area, key) = (text(args, "area")?, text(args, "key")?);
+                let Some(folder) = self.system.pick(Pick::Folder)? else { return Ok(Value::Null) };
+                let _one = lock(&self.changing);
+                self.save_field(area, key, &json!(folder.to_string_lossy()))?;
+            }
+            "record" => self.record(flag(args, "on")?),
+            "setShortcut" => {
+                // While paused, a clash with another program can't be seen.
+                self.record(false);
+                return self.set_shortcut(text(args, "command")?, args["text"].as_str());
+            }
+            "setAlias" | "setHidden" => {
+                let command = text(args, "command")?;
+                if self.title(command).is_none() {
+                    return Err("That command isn't available.".into());
+                }
+                let (kind, value) = match method {
+                    "setAlias" => ("alias", args["text"].as_str().filter(|t| !t.trim().is_empty()).map(|t| json!(t))),
+                    _ => ("hidden", flag(args, "on")?.then(|| json!(true))),
+                };
+                self.import(SHORTCUTS, &format!("{kind}/{command}"), value.as_ref())?;
+            }
+            "setHyper" => self.import(SHORTCUTS, "hyper", Some(args))?,
+            "setLaunchAtLogin" => self.system.set_launch_at_login(flag(args, "on")?)?,
+            "resetRanking" => self.shell.reset_ranking()?,
+            "copyLink" => {
+                let link = links::url_for(text(args, "command")?).ok_or("That command can't be opened from a link.")?;
+                self.host.copy_text(&link)?;
+            }
+            "removeLink" => {
+                let key = text(args, "key")?;
+                self.change_local(|l| {
+                    l.allowed_links.remove(key);
+                })?;
+            }
+            "welcome" => self.show_welcome(),
+            "showSettings" => self.show_settings(args["tab"].as_str().unwrap_or("general")),
+            "finishWelcome" => {
+                self.change_local(|l| l.onboarded = true)?;
+                self.host.close_window("welcome");
+                self.shell.show_panel("");
+            }
+            "welcomeSeen" => self.change_local(|l| l.onboarded = true)?,
+            "exportBackup" => return self.export_backup(&choices(args)?),
+            "chooseBackup" => return self.choose_backup(),
+            "importBackup" => return self.import_backup(&choices(args)?, args["confirmed"] == true),
+            "chooseRaycast" => {
+                let Some(path) = self.system.pick(Pick::Open(RAYCAST.0, RAYCAST.1))? else { return Ok(Value::Null) };
+                let mut start = [0u8; 8];
+                let read = std::fs::File::open(&path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut start));
+                let valid = read.is_ok() && raycast::is_export(&start);
+                let answer = json!({ "name": file_name(&path), "valid": valid });
+                lock(&self.page).raycast = valid.then_some(path);
+                return Ok(answer);
+            }
+            "importRaycast" => return self.import_raycast(text(args, "passphrase")?, &choices(args)?),
+            "chooseSyncFolder" => {
+                let Some(folder) = self.system.pick(Pick::Folder)? else { return Ok(Value::Null) };
+                self.set_sync_folder(folder.to_string_lossy().into_owned())?;
+            }
+            "useCloudFolder" => {
+                let folder = self.system.cloud_folder().ok_or("OneDrive isn't set up on this PC.")?;
+                self.set_sync_folder(folder.to_string_lossy().into_owned())?;
+            }
+            "setSync" => {
+                let on = flag(args, "on")?;
+                if on && lock(&self.local).sync.folder.is_empty() {
+                    return Err("Choose a folder first.".into());
+                }
+                let _one = lock(&self.syncing);
+                self.change_local(|l| l.sync.enabled = on)?;
+                if !on {
+                    // Both this PC's data and the folder stay as they are. Turning it on again merges.
+                    sync::forget(&self.host.data_dir());
+                }
+                self.ask_for_sync();
+            }
+            "setSyncCategory" => {
+                let (id, on) = (text(args, "id")?, flag(args, "on")?);
+                let source = self.sources().into_iter().find(|s| s.id == id && !s.executable);
+                let source = source.ok_or("That can't be synced.")?;
+                self.change_local(|l| {
+                    let list = if source.sensitive { &mut l.sync.opted_in } else { &mut l.sync.off };
+                    if on == source.sensitive { list.insert(source.id) } else { list.remove(&source.id) };
+                })?;
+                self.ask_for_sync();
+            }
+            "syncNow" => self.ask_for_sync(),
+            "deleteSyncData" => {
+                let _one = lock(&self.syncing);
+                let folder = lock(&self.local).sync.folder.clone();
+                self.change_local(|l| l.sync.enabled = false)?;
+                sync::forget(&self.host.data_dir());
+                sync::delete_data(Path::new(&folder))?;
+            }
+            "link" => {
+                let link = lock(&self.page).link.clone();
+                return Ok(link.map_or(Value::Null, |l| {
+                    json!({ "id": l.id, "title": self.title(&l.key), "text": links::summary(&l.text) })
+                }));
+            }
+            "answerLink" => {
+                // Only the link that was on screen when the button was pressed.
+                let link = lock(&self.page).link.take_if(|l| args["id"].as_u64() == Some(l.id));
+                let Some(PendingLink { key, text, .. }) = link else { return Err("That link is gone.".into()) };
+                let answer = args["answer"].as_str();
+                self.host.close_window("link");
+                if answer == Some("always") {
+                    self.change_local(|l| {
+                        l.allowed_links.insert(links::consent_key(&key, &text));
+                    })?;
+                }
+                if matches!(answer, Some("always" | "once")) {
+                    self.run_link(&key, &text);
+                }
+            }
+            "checkUpdates" => {
+                return updates::check(VERSION).map(|v| json!({ "version": v.map(|v| v.to_string()) }));
+            }
+            "openPrivacy" => self.system.open_privacy(text(args, "page")?)?,
+            "revealSettingsFile" => {
+                let folder = std::env::var_os("APPDATA").ok_or("The settings file can't be found.")?;
+                self.system.reveal(&Path::new(&folder).join("app.niwcast.launcher").join("settings.json"))?;
+            }
+            "openSource" => self.host.open_url("https://github.com/abue-ammar/tinycast")?,
+            _ => return Err(format!("Unknown call {method}.")),
+        }
+        Ok(Value::Null)
+    }
+
+    /// Everything the settings pages show.
+    fn state(&self) -> Value {
+        // Another program may have let go of the keys since.
+        if !lock(&self.failures).is_empty() {
+            self.apply();
+        }
+        let prefs = lock(&self.prefs).clone();
+        let local = lock(&self.local).clone();
+        let hyper = prefs.hyper().map(|h| h.mods);
+        let failures = lock(&self.failures).clone();
+        let shortcuts: serde_json::Map<String, Value> = self
+            .all_shortcuts()
+            .into_iter()
+            .map(|(command, text)| {
+                let caps = Binding::parse(&text, prefs.hyper_mods()).map_or(vec![text.clone()], |b| b.caps(hyper));
+                let shown = json!({ "text": text, "caps": caps, "problem": failures.get(&command) });
+                (command, shown)
+            })
+            .collect();
+        let mut areas = self.shell.areas();
+        areas.push(Area { id: AREA.into(), title: "Settings".into(), commands: crate::commands(), ..Area::default() });
+        let areas: Vec<Value> = areas
+            .iter()
+            .map(|area| {
+                let mut value = serde_json::to_value(area).unwrap_or_default();
+                // Which keys are saved, never what they are.
+                let secrets: Vec<&str> = area
+                    .schema
+                    .iter()
+                    .filter(|f| f.control == Control::Secret && self.shell.has_secret(&area.id, &f.key))
+                    .map(|f| f.key.as_str())
+                    .collect();
+                value["secrets"] = json!(secrets);
+                value
+            })
+            .collect();
+        let links: Vec<Value> = local
+            .allowed_links
+            .iter()
+            .map(|consent| {
+                let (key, text) = links::consent_parts(consent);
+                json!({ "key": consent, "title": self.title(&key).unwrap_or(key), "text": links::summary(&text) })
+            })
+            .collect();
+        let syncer = self.syncer(&local.sync);
+        let sources = self.sources();
+        let chosen = self.synced_sources(&local.sync);
+        let sync = lock(&self.sync);
+        let page = lock(&self.page);
+        json!({
+            "tab": page.tab, "version": VERSION, "areas": areas, "shortcuts": shortcuts,
+            "aliases": prefs.aliases, "hidden": prefs.hidden,
+            "hyper": { "key": prefs.hyper_key, "quickPress": prefs.hyper_quick_press, "includesShift": prefs.hyper_includes_shift },
+            "launchAtLogin": self.system.launch_at_login(), "links": links, "sources": sources,
+            "raycastRunning": self.system.raycast_is_running(), "updates": updates::FEED.is_some(),
+            "sync": {
+                "enabled": local.sync.enabled, "folder": local.sync.folder, "chosen": chosen, "last": sync.last,
+                "cloudFolder": self.system.cloud_folder().map(|p| p.to_string_lossy().into_owned()),
+                "error": sync.error, "problems": sync.outcome.problems, "counts": sync.outcome.counts,
+                "devices": if local.sync.folder.is_empty() { vec![] } else { syncer.device_list() },
+                "thisDevice": syncer.this_device(),
+            },
+        })
+    }
+
+    fn set_shortcut(&self, command: &str, wanted: Option<&str>) -> Result<Value> {
+        let _one = lock(&self.changing);
+        if self.title(command).is_none() {
+            return Err("That command isn't available.".into());
+        }
+        let before = self.all_shortcuts().remove(command);
+        self.store_shortcut(command, wanted)?;
+        // On its own line, so the lock is let go before the shortcut is put back.
+        let problem = lock(&self.failures).get(command).cloned();
+        if let Some(problem) = problem {
+            // Put back what worked, so a refused shortcut never costs the old one.
+            self.store_shortcut(command, before.as_deref())?;
+            return Err(problem);
+        }
+        let mods = lock(&self.prefs).hyper_mods();
+        let binding = wanted.and_then(|t| Binding::parse(t, mods).ok());
+        let types = matches!(binding, Some(Binding::Combo(chord)) if chord.may_type_with_altgr());
+        Ok(json!({ "warning": types.then_some("On some keyboards AltGr with this key types a character. This shortcut would take its place.") }))
+    }
+
+    fn set_sync_folder(&self, folder: String) -> Result {
+        let _one = lock(&self.syncing);
+        self.change_local(|l| l.sync.folder = folder)?;
+        self.ask_for_sync();
+        Ok(())
+    }
+
+    /// The page shows settings and shortcuts as one row, as Tinycast does.
+    fn expand(&self, mut chosen: BTreeSet<String>) -> BTreeSet<String> {
+        if chosen.contains(SETTINGS) {
+            chosen.insert(SHORTCUTS.into());
+        }
+        chosen
+    }
+
+    fn export_backup(&self, chosen: &BTreeSet<String>) -> Result<Value> {
+        let (bytes, count) = backup::write(self, &self.expand(chosen.clone()), VERSION, now_ms())?;
+        let pick = Pick::Save(BACKUP.0, BACKUP.1, "Niwcast.niwcast".into());
+        let Some(path) = self.system.pick(pick)? else { return Ok(Value::Null) };
+        crate::prefs::write_file(&path, &bytes)?;
+        self.host.log(&format!("backup: {count} items exported"));
+        Ok(json!({ "name": file_name(&path), "count": count }))
+    }
+
+    fn choose_backup(&self) -> Result<Value> {
+        let Some(path) = self.system.pick(Pick::Open(BACKUP.0, BACKUP.1))? else { return Ok(Value::Null) };
+        lock(&self.page).backup = None;
+        let mut answer = backup::open(&path)?.describe();
+        answer["name"] = json!(file_name(&path));
+        lock(&self.page).backup = Some(path);
+        Ok(answer)
+    }
+
+    fn import_backup(&self, chosen: &BTreeSet<String>, confirmed: bool) -> Result<Value> {
+        let path = lock(&self.page).backup.clone().ok_or("Choose a backup first.")?;
+        let chosen = self.expand(chosen.clone());
+        let mut file = backup::open(&path)?;
+        let runs = self.sources().iter().any(|s| s.executable && chosen.contains(&s.id) && file.categories().contains_key(&s.id));
+        if runs && !confirmed {
+            return Ok(json!({ "confirm": true }));
+        }
+        let report = file.apply(self, &chosen);
+        self.imported("backup", &report);
+        serde_json::to_value(report).map_err(|e| e.to_string())
+    }
+
+    fn imported(&self, what: &str, report: &backup::Report) {
+        let count: usize = report.applied.iter().map(|(_, n)| n).sum();
+        self.host.log(&format!("{what}: {count} items imported, {} notes", report.skipped.len()));
+        self.host.emit("changed", json!({}));
+        self.ask_for_sync();
+    }
+
+    fn import_raycast(&self, passphrase: &str, chosen: &BTreeSet<String>) -> Result<Value> {
+        let path = lock(&self.page).raycast.clone().ok_or("Choose a Raycast export first.")?;
+        if std::fs::metadata(&path).map_or(0, |m| m.len()) > MAX_RAYCAST {
+            return Err("This Raycast export is too large to import.".into());
+        }
+        let raw = std::fs::read(&path).map_err(|e| format!("The file couldn't be opened: {e}"))?;
+        let export = raycast::read(&raycast::decrypt(&raw, passphrase)?);
+        drop(raw);
+        let mut report = backup::Report::default();
+        let sources = self.sources();
+        for (id, title, items) in [
+            ("snippets", "Snippets", &export.snippets),
+            ("quicklinks", "Quicklinks", &export.quicklinks),
+            ("clipboard", "Clipboard History", &export.clipboard),
+        ] {
+            if !chosen.contains(id) || items.is_empty() {
+                continue;
+            }
+            let Some(source) = sources.iter().find(|s| s.id.rsplit('/').next() == Some(id)) else {
+                report.skipped.push(format!("{title}: this part of Niwcast isn't available yet."));
+                continue;
+            };
+            let (mut done, mut why) = (0, None);
+            for item in items {
+                // The same item always gets the same key, so importing twice adds nothing.
+                let hash: String = Sha256::digest(item.to_string()).iter().take(12).map(|b| format!("{b:02x}")).collect();
+                match self.import(&source.id, &format!("raycast-{hash}"), Some(item)) {
+                    Ok(()) => done += 1,
+                    Err(e) => drop(why.get_or_insert(e)),
+                }
+            }
+            if let Some(why) = why {
+                report.skipped.push(format!("{title}: {} skipped. {why}", items.len() - done));
+            }
+            report.applied.push((title.into(), done));
+        }
+        if chosen.contains("clipboard") && export.pictures > 0 {
+            report.skipped.push(format!("{} copied pictures: the export doesn't contain them.", export.pictures));
+        }
+        if chosen.contains("aliases") && !export.aliases.is_empty() {
+            let apps = self.shell.apps();
+            let mut done = 0;
+            for (app, alias) in &export.aliases {
+                let same = |a: &&crate::shell::InstalledApp| {
+                    a.id.eq_ignore_ascii_case(app) || a.path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(app))
+                };
+                if let Some(found) = apps.iter().find(same) {
+                    self.import(SHORTCUTS, &format!("alias/app:{}", found.id), Some(&json!(alias)))?;
+                    done += 1;
+                }
+            }
+            if done < export.aliases.len() {
+                report.skipped.push(format!("{} aliases for apps that aren't installed here.", export.aliases.len() - done));
+            }
+            report.applied.push(("Aliases".into(), done));
+        }
+        if chosen.contains("settings") {
+            let mut done = 0;
+            if let Some(on) = export.launch_at_login {
+                self.system.set_launch_at_login(on)?;
+                done += 1;
+            }
+            let general = self.general();
+            for (label, value) in &export.settings {
+                let field = general.iter().flat_map(|a| &a.schema).find(|f| f.label.eq_ignore_ascii_case(label));
+                let Some(field) = field else { continue };
+                // A choice holds text, so a number of seconds becomes "90".
+                let value = match (&field.control, value) {
+                    (Control::Choice { .. }, Value::Number(n)) => json!(n.to_string()),
+                    (Control::Toggle, Value::String(mode)) => json!(mode == "compact"),
+                    _ => value.clone(),
+                };
+                let _one = lock(&self.changing);
+                done += usize::from(self.save_field("general", &field.key, &value).is_ok());
+            }
+            report.applied.push(("Settings".into(), done));
+        }
+        if export.shortcuts > 0 {
+            report.skipped.push(format!("{} shortcuts: set these again here, so they can't clash with Raycast.", export.shortcuts));
+        }
+        self.imported("raycast", &report);
+        serde_json::to_value(report).map_err(|e| e.to_string())
+    }
+}

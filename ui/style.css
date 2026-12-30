@@ -58,6 +58,8 @@ h2:first-child { padding-top: 4px; }
 .title { flex: 0 1 auto; }
 .title b { font-weight: 700; }
 .subtitle { flex: 1 1 0; color: var(--faint); font-weight: 400; min-width: 0; }
+.alias { flex: none; padding: 1px 6px; border-radius: 6px; background: rgb(var(--ink) / .08); color: var(--dim); font-weight: 400; }
+.row > .keys { flex: none; display: flex; gap: 2px; }
 .accessory { margin-left: auto; color: var(--dim); font-weight: 400; white-space: nowrap; }
 
 .card { display: grid; grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr); align-items: center; height: 92px; border-radius: 10px; background: var(--hover); text-align: center; }
@@ -70,9 +72,9 @@ h2:first-child { padding-top: 4px; }
 .card div { padding: 0 16px; font-size: 22px; line-height: 30px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* minmax(0) keeps a wide glyph from stretching its column past the window. */
-.grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; padding: 0 8px; }
+.grid { display: grid; grid-template-columns: repeat(var(--columns, 8), minmax(0, 1fr)); gap: 8px; padding: 0 8px; }
 .grid + h2 { padding-top: 14px; }
-.cell { position: relative; overflow: hidden; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font: 40px/1 "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", sans-serif; white-space: nowrap; border-radius: 12px; background: rgb(var(--ink) / .045); border: 2px solid transparent; }
+.cell { position: relative; overflow: hidden; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font: calc(320px / var(--columns, 8))/1 "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", sans-serif; white-space: nowrap; border-radius: 12px; background: rgb(var(--ink) / .045); border: 2px solid transparent; }
 .cell:hover { border-color: rgb(var(--ink) / .42); }
 .cell[aria-selected=true] { border-color: rgb(var(--ink) / .92); background: var(--select); }
 /* A blurred copy of the emoji lights its own tile. */

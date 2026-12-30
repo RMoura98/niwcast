@@ -103,6 +103,8 @@ function Shot($name) {
 }
 function Open-Panel {
     if (Is-Open) { return }
+    # As slow as a person. Reopening within about 30 ms has its own check below.
+    Start-Sleep -Milliseconds 300
     Press Alt Shift Space
     if (-not (Wait-For { Is-Open })) { Check 'hotkey opens the panel with the keyboard in it' $false; Finish }
     Start-Sleep -Milliseconds 350
@@ -126,6 +128,11 @@ $mine | Stop-Process -Force
 $data = Join-Path $root 'logs\proof-data'
 Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $data | Out-Null
+# Only apps every Windows PC has, so the pictures show nothing about this one.
+[IO.File]::WriteAllLines("$data\apps.txt", [string[]]('Calculator', 'Camera', 'Clock', 'File Explorer', 'Microsoft Edge', 'Notepad', 'Paint', 'Photos', 'Settings', 'Snipping Tool', 'Terminal', 'Weather'))
+# The welcome guide would open over the checks.
+New-Item -ItemType Directory -Force "$data\features\settings" | Out-Null
+[IO.File]::WriteAllText("$data\features\settings\local.json", '{"onboarded":true}')
 $env:NIWCAST_DATA = $data
 Start-Sleep -Milliseconds 500
 $script:proc = Start-Process $exe -PassThru
@@ -200,9 +207,9 @@ Send-Key-Closing Enter
 Check 'Enter pastes the emoji into the last window' (Wait-For { Pasted ([char]::ConvertFromUtf32(0x1F680)) })
 
 foreach ($copy in 'A small, fast launcher for Windows.', 'https://github.com/abue-ammar/tinycast', '#FF7F62', '#9452FF') { Set-Clipboard $copy; Start-Sleep -Milliseconds 500 }
-$sample = "Niwcast proof $(Get-Random)"
+$sample = "Order $(Get-Random -Minimum 10000 -Maximum 99999) ships on Friday"
 Set-Clipboard $sample; Start-Sleep -Milliseconds 500
-Set-Clipboard 'Niwcast second copy'; Start-Sleep -Milliseconds 500
+Set-Clipboard 'Lunch on Thursday at 12:30?'; Start-Sleep -Milliseconds 500
 if (-not (Wait-For { Target-Active })) { Check 'test window is active again' $false; Finish }
 Open-Panel; Send-Text 'clipboard history'; Send-Key Enter; Start-Sleep -Milliseconds 400; Shot '8a-clipboard-page'
 Send-Key Down; Send-Key Down; Shot '8b-clipboard-color'

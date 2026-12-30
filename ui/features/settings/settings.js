@@ -1,0 +1,500 @@
+'use strict';
+// The settings window. Layout and wording follow Tinycast (AGPL-3.0): Features/Settings/{SettingsRootView,
+// SettingsSidebarView,SettingsDetailView}.swift, Settings/Panes, Backup/Settings, CloudSync/Settings, About.
+const $ = (id) => document.getElementById(id);
+const PAGES = NIWCAST_PAGES.flatMap((s) => s.pages);
+const LATER = "This setting isn't available yet.";
+const PANEL = 'niwcast:panel';
+let state = null;
+let apps = null;
+let tab = 'general';
+let placed = null; // where each field and command goes
+// What the person has typed or ticked but not sent.
+const draft = { apps: '', backup: {}, exportOff: new Set(), exportOn: new Set(), raycast: {}, report: null, syncNote: '', updates: '' };
+
+// ---- Talking to the app
+
+let sayTimer = 0;
+function say(text, bad = false) {
+  clearTimeout(sayTimer);
+  $('say').textContent = text;
+  $('say').classList.toggle('bad', bad);
+  if (text) sayTimer = setTimeout(() => say(''), bad ? 9000 : 5000);
+}
+/** Calls the app, shows what went wrong, and draws the page again either way so it shows what is really set. */
+async function act(method, args = {}, done = '') {
+  try {
+    const answer = await ctx.call(method, args);
+    say(done);
+    await refresh(true);
+    return answer ?? true;
+  } catch (e) {
+    say(message(e), true);
+    await refresh(true);
+    return undefined;
+  }
+}
+let shown = '';
+let waiting = false;
+async function refresh(force = false) {
+  let next;
+  try { next = await ctx.call('state'); } catch (e) { say(message(e), true); return; }
+  const text = JSON.stringify(next);
+  if (!force && text === shown) return;
+  // Someone is in the middle of typing or recording: wait until they're done.
+  const box = document.activeElement;
+  if (!force && (stopRecording.now || (box?.matches('#page input:not([type=checkbox])') && box.value !== box.defaultValue))) { waiting = true; return; }
+  waiting = false;
+  shown = text;
+  state = next;
+  useTheme(state);
+  placed = place(state);
+  draw();
+}
+function ask(title, text, yes, danger = false) {
+  const box = $('ask');
+  box.querySelector('h3').textContent = title;
+  box.querySelector('p').textContent = text;
+  const [no, ok] = box.querySelectorAll('button');
+  ok.textContent = yes;
+  ok.className = `s-button ${danger ? 'danger' : 'main'}`;
+  return new Promise((resolve) => {
+    box.returnValue = 'no';
+    no.onclick = () => box.close('no');
+    ok.onclick = () => box.close('yes');
+    box.onclose = () => resolve(box.returnValue === 'yes');
+    box.showModal();
+    (danger ? no : ok).focus();
+  });
+}
+
+// ---- Which page shows what
+
+const same = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
+const rowsOf = (page) => (page.groups || []).flatMap((g) => g.rows || []).filter(Array.isArray);
+const inArea = (page, area) => !page.area || page.area.test(area.id);
+
+function place({ areas }) {
+  const taken = new Set();
+  const out = { rows: new Map(), extras: new Map(), commands: new Map(), pages: [] };
+  const add = (map, page, item) => map.set(page, [...(map.get(page) || []), item]);
+  const fields = areas.flatMap((area) => area.schema.map((field) => ({ area, field })));
+  for (const f of fields) if (f.area.id === 'general' && f.field.key === 'hotkey') taken.add(f);
+  // A setting goes where Tinycast has the row with its title. A page's own `key` decides between two that fit.
+  for (const sure of [true, false]) {
+    for (const page of PAGES) {
+      if (page.closed) continue;
+      for (const row of rowsOf(page)) {
+        if (out.rows.has(row)) continue;
+        const fits = fields.filter((f) => !taken.has(f) && same(f.field.label, row[0]) && inArea(page, f.area));
+        const hit = fits.find((f) => page.key?.test(f.field.key)) || (!sure || !page.key || fits.length === 1 ? fits[0] : null);
+        if (hit) { out.rows.set(row, hit); taken.add(hit); }
+      }
+    }
+  }
+  const own = (area, text) => {
+    const near = PAGES.filter((p) => p.area && !p.closed && p.area.test(area.id));
+    return near.find((p) => p.key?.test(text)) || near.find((p) => !p.key);
+  };
+  const other = (area) => {
+    let page = out.pages.find((p) => p.id === `area-${area.id}`);
+    if (!page) out.pages.push(page = { id: `area-${area.id}`, title: area.title || area.id, icon: 'puzzle', tint: 'gray', words: '', groups: [{ title: 'Commands', custom: 'commands' }] });
+    return page;
+  };
+  for (const f of fields) {
+    if (!taken.has(f)) add(out.extras, own(f.area, `${f.field.key} ${f.field.label}`) || other(f.area), f);
+  }
+  const commandsPage = PAGES.find((p) => p.id === 'commands');
+  for (const area of areas) {
+    for (const command of area.commands) {
+      const text = `${command.id} ${command.title}`;
+      // A page has to list commands to be given one.
+      let page = own(area, text);
+      if (!page?.groups?.some((g) => g.custom === 'commands')) page = area.id === 'niwcast' || area.id === 'settings' || page ? commandsPage : null;
+      if (!page && PAGES.some((p) => p.area?.test(area.id))) page = commandsPage;
+      add(out.commands, page || other(area), { key: `${area.id}:${command.id}`, ...command });
+    }
+  }
+  return out;
+}
+const sections = () => NIWCAST_PAGES.map((s) => (s.section === 'Features' ? { ...s, pages: [...s.pages, ...placed.pages] } : s));
+const pageOf = (id) => PAGES.find((p) => p.id === id) || placed.pages.find((p) => p.id === id);
+
+// ---- Rows
+
+function row(title, help, end, more = {}) {
+  return el('div', { class: `s-row${more.off ? ' off' : ''}${more.lead ? ' lead' : ''}`, 'data-row': title, title: more.off ? more.why || LATER : '' },
+    more.tile, el('div', { class: 's-text' }, el('span', {}, title), help ? el('small', {}, help) : null, more.problem ? el('small', { class: 's-bad' }, more.problem) : null),
+    end ? el('div', { class: 's-end' }, end) : null);
+}
+const group = (title, rows, foot, join) => el('section', { class: `s-group${join ? ' join' : ''}` }, title && !join ? el('h2', {}, title) : null, el('div', { class: 's-card' }, rows), foot ? el('p', { class: 's-foot' }, foot) : null);
+const lead = (page) => tile(page.icon, page.tint, true);
+
+/** A row of Tinycast's that nothing here provides yet. */
+function missing([title, help, kind], more = {}) {
+  let end;
+  if (kind === 'toggle') end = toggle(false, () => {}, { disabled: true, label: title });
+  else if (kind.startsWith('button')) end = button(kind.slice(7) || 'Open…', () => {}, { disabled: true, label: title });
+  else end = el('select', { disabled: true, 'aria-label': title }, el('option', {}, kind));
+  return row(title, help, end, { off: true, ...more });
+}
+
+function control({ area, field }) {
+  const kind = typeof field.control === 'string' ? field.control : field.control.type || Object.keys(field.control)[0];
+  const type = kind.toLowerCase();
+  const detail = typeof field.control === 'string' ? {} : field.control.type ? field.control : Object.values(field.control)[0] || {};
+  const value = area.settings?.[field.key];
+  const key = `${area.id}/${field.key}`;
+  const save = (v) => act('setField', { area: area.id, key: field.key, value: v });
+  if (type === 'toggle') return toggle(value === true, save, { label: field.label, key });
+  if (type === 'choice') {
+    const menu = el('select', { 'aria-label': field.label, 'data-key': key }, detail.options.map(([v, text]) => el('option', { value: v, selected: String(value) === v }, text)));
+    menu.addEventListener('change', () => save(menu.value));
+    return menu;
+  }
+  if (type === 'folder') {
+    return [value ? el('span', { class: 's-value' }, String(value)) : null,
+      button('Choose…', () => act('pickFolder', { area: area.id, key: field.key }), { key, label: `Choose ${field.label}` }),
+      value ? el('button', { type: 'button', class: 's-remove', 'aria-label': `Clear ${field.label}`, onclick: () => save('') }, drawing('close')) : null];
+  }
+  if (type === 'secret') {
+    const has = area.secrets.includes(field.key);
+    const box = el('input', { type: 'password', placeholder: has ? 'Saved' : '', autocomplete: 'off', 'aria-label': field.label, 'data-key': key });
+    onDone(box, () => box.value && act('setSecret', { area: area.id, key: field.key, value: box.value }, 'Saved.'));
+    return [box, has ? button('Remove', () => act('setSecret', { area: area.id, key: field.key, value: null }), { danger: true, label: `Remove ${field.label}` }) : null];
+  }
+  const number = type === 'number';
+  const box = el('input', { type: number ? 'number' : 'text', 'aria-label': field.label, 'data-key': key, spellcheck: false, autocomplete: 'off', min: number ? detail.min : undefined, max: number ? detail.max : undefined, step: number ? 'any' : undefined });
+  box.defaultValue = value === undefined || value === null ? '' : String(value);
+  onDone(box, () => (number ? box.value !== '' && box.validity.valid ? save(box.valueAsNumber) : (say(`Choose a number from ${detail.min} to ${detail.max}.`, true), refresh(true)) : save(box.value)));
+  return box;
+}
+/** Runs once when the person leaves the box or presses Enter, and only if they changed it. */
+function onDone(box, fn) {
+  let sent = box.defaultValue;
+  const go = () => { if (box.value !== sent) { sent = box.value; fn(); } else if (waiting) refresh(); };
+  box.addEventListener('blur', go);
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') go();
+    if (e.key === 'Escape' && box.value !== box.defaultValue) { e.stopPropagation(); box.value = sent = box.defaultValue; }
+  });
+}
+const fieldRow = (f, more = {}) => row(f.field.label, f.field.help || more.help, control(f), more);
+
+function shortcutDone(text, bad) { if (text) say(text, bad); return refresh(true); }
+function commandRow({ key, title, subtitle }, icon) {
+  const alias = el('input', { type: 'text', class: 's-alias', placeholder: 'Alias', 'aria-label': `Alias for ${title}`, 'data-key': `alias/${key}`, spellcheck: false, autocomplete: 'off' });
+  alias.defaultValue = state.aliases[key] || '';
+  onDone(alias, () => act('setAlias', { command: key, text: alias.value }));
+  const hidden = Boolean(state.hidden[key] ?? state.hidden.includes?.(key));
+  const shortcut = state.shortcuts[key];
+  return row(title, [subtitle, hidden && (shortcut ? 'Hidden from search · Shortcut still works' : 'Hidden from search')].filter(Boolean).join(' · '), [
+    alias,
+    recorder({ command: key, shortcut, label: title, key: `keys/${key}`, done: shortcutDone }),
+    check(!hidden, (on) => act('setHidden', { command: key, on: !on }), { label: `Show ${title} in search`, title: 'Show in search', key: `show/${key}` }),
+  ], { tile: icon, problem: shortcut?.problem });
+}
+
+const CUSTOM = {
+  panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone }), { problem: state.shortcuts[PANEL]?.problem })],
+  launchAtLogin: () => row('Launch at login', '', toggle(state.launchAtLogin, (on) => act('setLaunchAtLogin', { on }), { label: 'Launch at login', key: 'login' })),
+  welcome: () => row('Welcome guide', '', button('Show Again', () => act('welcome'), { key: 'welcome' })),
+  ranking: () => row('Learned ranking', 'Forgets which results you pick most.', button('Reset…', async () => {
+    if (await ask('Reset learned ranking?', 'Results go back to their first order. This can’t be undone.', 'Reset', true)) act('resetRanking', {}, 'Learned ranking was reset.');
+  }, { key: 'ranking' })),
+  hyper() {
+    const { key, quickPress, includesShift } = state.hyper;
+    const set = (more) => act('setHyper', { key, quickPress, includesShift, ...more });
+    const menu = (label, options, value, change, disabled) => {
+      const m = el('select', { 'aria-label': label, 'data-key': label, disabled }, options.map(([v, text]) => el('option', { value: v, selected: v === value }, text)));
+      m.addEventListener('change', () => change(m.value));
+      return m;
+    };
+    const names = [['none', 'None'], ['capsLock', 'Caps Lock'], ['rightControl', 'Right Ctrl'], ['rightShift', 'Right Shift'], ['menu', 'Menu key']];
+    const off = key === 'none';
+    const name = names.find(([k]) => k === key)[1];
+    return [
+      row('Hyper Key', `Hold it as ${includesShift ? 'Ctrl + Alt + Shift + Win' : 'Ctrl + Alt + Win'} in Niwcast’s shortcuts.`, menu('Hyper Key', names, key, (v) => set({ key: v }))),
+      row('Quick Press', 'When you tap the key without holding it.', menu('Quick Press', [['none', 'Does Nothing'], ['escape', 'Trigger Escape'], ...(off ? [] : [['original', `Trigger ${name}`]])], quickPress, (v) => set({ quickPress: v }), off), { off, why: 'Choose a Hyper Key first.' }),
+      row('Include Shift', '', toggle(includesShift, (on) => set({ includesShift: on }), { disabled: off, label: 'Include Shift', key: 'shift' }), { off, why: 'Choose a Hyper Key first.' }),
+    ];
+  },
+  links: () => (state.links.length ? state.links.map((l) => row(l.title, l.text, el('button', { type: 'button', class: 's-remove', 'aria-label': `Stop allowing ${l.title}`, onclick: () => act('removeLink', { key: l.key }) }, drawing('close'))))
+    : [el('div', { class: 's-list' }, 'None. A link from another app or a web page asks before it runs a command.')]),
+  commands: (page) => (placed.commands.get(page) || []).map((c) => commandRow(c)),
+  apps() {
+    if (!apps) return [el('div', { class: 's-list' }, 'Reading your apps…')];
+    const find = el('input', { type: 'text', class: 's-filter', placeholder: 'Filter apps', 'aria-label': 'Filter apps', 'data-key': 'apps', spellcheck: false, autocomplete: 'off' });
+    find.defaultValue = draft.apps;
+    const box = el('div', {});
+    const list = () => {
+      const wanted = draft.apps.trim().toLowerCase();
+      const hits = apps.filter((a) => a.name.toLowerCase().includes(wanted));
+      box.replaceChildren(...hits.slice(0, 200).map((a) => commandRow({ key: `app:${a.id}`, title: a.name })), ...(hits.length ? [] : [el('div', { class: 's-list' }, 'No apps match.')]),
+        ...(hits.length > 200 ? [el('div', { class: 's-list' }, `And ${hits.length - 200} more. Type a name to find them.`)] : []));
+      for (const r of box.children) r.classList.add('s-row');
+    };
+    find.addEventListener('input', () => { draft.apps = find.value; find.defaultValue = find.value; list(); });
+    list();
+    return [el('div', { class: 's-row' }, find), box];
+  },
+};
+
+// ---- Whole pages
+
+const FULL = {
+  permissions: () => [
+    group('', [
+      row('Microphone', 'Allows dictating text.', button('Open…', () => act('openPrivacy', { page: 'privacy-microphone' }), { label: 'Open microphone privacy' }), { tile: tile('mic', 'pink', true) }),
+      row('Camera', 'Allows the camera preview before a meeting.', button('Open…', () => act('openPrivacy', { page: 'privacy-webcam' }), { label: 'Open camera privacy' }), { tile: tile('camera', 'red', true) }),
+    ], 'Opens Windows Settings, where you choose which apps may use them. Windows needs no permission for pasting or for finding files. Apps running as administrator can’t be pasted into.'),
+  ],
+  sync() {
+    const s = state.sync;
+    const flip = async (on) => {
+      if (on && !s.folder) { say('Choose a folder first.', true); return refresh(true); }
+      const yes = on
+        ? await ask('Turn on Sync?', 'Selected items will sync, but what starts with Windows and permissions stay on each PC.', 'Turn On')
+        : await ask('Turn off Sync?', 'This PC stops syncing. Its data, and the copy in the folder, stay as they are.', 'Turn Off');
+      return yes ? act('setSync', { on }) : refresh(true);
+    };
+    const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const status = !s.enabled ? '' : s.error || (s.last ? `Last synced ${when(s.last)}` : 'Syncing…');
+    const count = (id) => { const c = s.counts?.[id]; return s.enabled && c ? `${c[0]} here, ${c[1]} in the folder` : ''; };
+    const item = (x) => row(x.title, [x.sensitive && 'May hold private text. Off until you tick it.', count(x.id)].filter(Boolean).join(' '), toggle(s.chosen.includes(x.id), (on) => act('setSyncCategory', { id: x.id, on }), { label: `Sync ${x.title}`, key: `sync/${x.id}` }));
+    const basic = (x) => x.id === 'settings' || x.id === 'shortcuts';
+    const may = state.sources.filter((x) => !x.executable);
+    const runs = state.sources.filter((x) => x.executable);
+    const page = pageOf('sync');
+    return [
+      group('', [
+        row('Sync with a folder', 'Sync content and shortcuts through a folder that OneDrive, Dropbox or another app keeps on each PC.', toggle(s.enabled, flip, { label: 'Sync with a folder', key: 'sync' }), { tile: lead(page), lead: true, problem: s.enabled && s.error ? s.error : '' }),
+        row('Folder', s.folder || 'None chosen', [
+          s.cloudFolder && !s.folder.startsWith(s.cloudFolder) ? button('Use OneDrive', () => act('useCloudFolder'), { key: 'onedrive' }) : null,
+          button('Choose…', () => act('chooseSyncFolder'), { key: 'syncfolder', label: 'Choose the sync folder' })]),
+        s.enabled ? row('Sync now', s.error ? '' : status, button('Sync', () => act('syncNow', {}, 'Syncing…'), { key: 'syncnow' })) : null,
+      ], s.enabled ? '' : 'Choose what syncs before you turn Sync on. Niwcast makes its own “Niwcast Sync” folder inside the one you choose.'),
+      s.problems?.length ? group('Left alone', s.problems.map((p) => row(p, '', null))) : null,
+      group('Synced Content', may.filter((x) => !basic(x)).map(item), may.some((x) => x.sensitive) ? 'Items in the folder aren’t encrypted by Niwcast. Anyone who can open the folder can read them.' : ''),
+      group('Synced Settings', may.filter(basic).map(item)),
+      group('Not Synced', [el('ul', { class: 's-list' },
+        [['API keys and passwords', 'They stay in Windows Credential Manager on this PC.'], ['Launch at login and folders', 'Each PC has its own.'], ['Links you allowed', 'Each PC asks for itself.'],
+          ...runs.map((x) => [x.title, 'It can run programs, so move it with a backup instead.'])].map(([t, why]) => el('li', {}, el('b', {}, t), ` · ${why}`)))]),
+      s.devices.length ? group('Synced PCs', s.devices.map((d) => row(d.name, d.id === s.thisDevice ? 'This PC' : `Last seen ${when(d.lastSeen)}`, null, { tile: tile('pc', 'gray') }))) : null,
+      group('', [row('Delete Synced Data', 'Removes everything Niwcast stored in the folder. Each PC keeps its own data.', button('Delete…', async () => {
+        if (await ask('Delete synced data?', 'This deletes Niwcast’s data and PCs from the folder and turns off sync. Data on each PC stays.', 'Delete', true)) act('deleteSyncData', {}, 'The synced data was deleted.');
+      }, { danger: true, disabled: !s.folder, key: 'syncdelete', label: 'Delete synced data' }), { off: !s.folder, why: 'No folder is chosen.' })]),
+    ];
+  },
+  backup() {
+    const ticks = (list, isOn, change, key) => list.map((x) => el('label', { class: 's-row' }, check(isOn(x.id), (on) => { change(x.id, on); draw(); }, { key: `${key}/${x.id}` }), el('span', { class: 's-text' }, el('span', {}, x.title), x.help ? el('small', {}, x.help) : null)));
+    // Shortcuts travel with the settings, as one line.
+    const sources = state.sources.filter((x) => x.id !== 'shortcuts').map((x) => ({ ...x, title: x.id === 'settings' ? 'Settings and Shortcuts' : x.title, help: x.sensitive ? 'May hold private text, saved unencrypted. Off until you tick it.' : x.executable ? 'Can run programs.' : '' }));
+    const exporting = (id) => (sources.find((x) => x.id === id).sensitive ? draft.exportOn.has(id) : !draft.exportOff.has(id));
+    const put = (set, id, on) => { if (on) set.add(id); else set.delete(id); };
+    const b = draft.backup; const r = draft.raycast;
+    const inFile = b.file ? Object.entries(b.file.categories).filter(([id]) => id !== 'shortcuts' || !b.file.categories.settings).sort(([x], [y]) => (y === 'settings') - (x === 'settings')).map(([id, c]) => ({ id, title: id === 'settings' ? 'Settings and Shortcuts' : c.title, help: `${c.count} ${c.count === 1 ? 'item' : 'items'}` })) : [];
+    const kinds = [['snippets', 'Snippets'], ['quicklinks', 'Quicklinks'], ['clipboard', 'Clipboard History'], ['aliases', 'App aliases'], ['settings', 'Settings']].map(([id, title]) => ({ id, title }));
+    const pass = el('input', { type: 'password', placeholder: 'Export password', 'aria-label': 'Passphrase', 'data-key': 'passphrase', autocomplete: 'off', disabled: !r.file?.valid });
+    pass.addEventListener('input', () => { r.passphrase = pass.value; document.querySelector('[data-key=rayimport]').disabled = !pass.value; });
+    if (r.passphrase) pass.value = r.passphrase;
+    const work = async (what, fn) => {
+      draft.busy = what; draw();
+      try { await fn(); } catch (e) { say(message(e), true); }
+      draft.busy = ''; await refresh(true);
+    };
+    const load = (confirmed) => work('backup', async () => {
+      const answer = await ctx.call('importBackup', { categories: [...b.on], confirmed });
+      if (answer.confirm) {
+        if (await ask('Import items that can run programs?', 'This backup holds custom commands. Import them only if you made this backup yourself or trust who did.', 'Import', true)) await load(true);
+        return;
+      }
+      draft.report = { from: 'backup', ...answer };
+      draft.backup = {};
+    });
+    return [
+      draft.report ? group('Imported', [el('div', { class: 's-row' }, el('div', { class: 's-text' }, reportOf(draft.report)), button('Done', () => { draft.report = null; draw(); }, { key: 'reportdone' }))]) : null,
+      group('Export', [
+        row('Export Backup', 'The ticked items, as one .niwcast file.', button('Export…', () => work('export', async () => {
+          const done = await ctx.call('exportBackup', { categories: sources.map((x) => x.id).filter(exporting) });
+          if (done) say(`Saved ${done.count} ${done.count === 1 ? 'item' : 'items'} to ${done.name}.`);
+        }), { disabled: Boolean(draft.busy) || !sources.some((x) => exporting(x.id)), key: 'export' })),
+        ticks(sources, exporting, (id, on) => (sources.find((x) => x.id === id).sensitive ? put(draft.exportOn, id, on) : put(draft.exportOff, id, !on)), 'export'),
+      ]),
+      group('Not Included', [el('ul', { class: 's-list' }, [['API keys and passwords', 'They stay in Windows Credential Manager on this PC.'], ['AI conversations', 'They stay on this PC.'], ['Links you allowed', 'Each PC asks for itself.'], ['Sync folder', 'Choose it on each PC.']].map(([t, why]) => el('li', {}, el('b', {}, t), ` · ${why}`)))]),
+      group('Import', [
+        row('Backup File', b.file ? b.file.name : 'A .niwcast file exported from Niwcast.', button('Choose…', () => work('choose', async () => {
+          const file = await ctx.call('chooseBackup');
+          if (file) draft.backup = { file, on: new Set(Object.keys(file.categories).filter((id) => !state.sources.find((x) => x.id === id)?.executable)) };
+        }), { disabled: Boolean(draft.busy), key: 'choosebackup', label: 'Choose a backup file' })),
+        b.file ? ticks(inFile, (id) => b.on.has(id), (id, on) => put(b.on, id, on), 'import') : null,
+        b.file ? row('Import', 'Adds to what is here and replaces items with the same name. Nothing is deleted.', button(draft.busy === 'backup' ? 'Importing…' : 'Import', () => load(false), { main: true, disabled: Boolean(draft.busy) || !b.on.size, key: 'importbackup' })) : null,
+      ]),
+      group('Import from Raycast', [
+        row('Raycast Export', !r.file ? 'A .rayconfig file from Raycast 2.0 or later.' : r.file.valid ? r.file.name : `${r.file.name} isn’t a Raycast export.`, button('Choose…', () => work('choose', async () => {
+          const file = await ctx.call('chooseRaycast');
+          if (file) draft.raycast = { file, passphrase: '', on: new Set(['snippets', 'quicklinks', 'aliases', 'settings']) };
+        }), { disabled: Boolean(draft.busy), key: 'chooseraycast', label: 'Choose a Raycast export' })),
+        r.file?.valid ? ticks(kinds, (id) => r.on.has(id), (id, on) => put(r.on, id, on), 'raycast') : null,
+        row('Passphrase', '', pass, { off: !r.file?.valid, why: 'Choose an export first.' }),
+        r.file?.valid ? row('Import', '', button(draft.busy === 'raycast' ? 'Importing…' : 'Import', () => work('raycast', async () => {
+          const answer = await ctx.call('importRaycast', { passphrase: r.passphrase, categories: [...r.on] });
+          draft.report = { from: 'raycast', ...answer };
+          draft.raycast = {};
+        }), { main: true, disabled: Boolean(draft.busy) || !r.on.size || !r.passphrase, key: 'rayimport' })) : null,
+      ], state.raycastRunning ? 'Raycast is running. Quit it to avoid shortcut conflicts.' : 'Unset matching Raycast shortcuts to avoid conflicts.'),
+      group('Settings File', [row('Settings file', 'Close Niwcast before you edit it by hand.', button('Show in File Explorer', () => act('revealSettingsFile'), { key: 'reveal' }))]),
+    ];
+  },
+  about: () => [
+    group('', [el('div', { class: 's-about' }, el('img', { src: '../../logo.svg', alt: '' }), el('h2', {}, 'Niwcast'), el('p', {}, `Version ${state.version}`))]),
+    group('', [row('Check for Updates', draft.updates || (state.updates ? 'Looks for a newer version. Nothing is installed by itself.' : 'Updates aren’t set up yet, because there are no published versions.'), button('Check', async () => {
+      draft.updates = 'Checking…'; draw();
+      try { const { version } = await ctx.call('checkUpdates'); draft.updates = version ? `Version ${version} is available.` : 'This is the newest version.'; } catch (e) { draft.updates = message(e); }
+      draw();
+    }, { disabled: !state.updates, key: 'updates', label: 'Check for updates' }), { off: !state.updates, why: 'Updates aren’t set up yet.' })]),
+    group('Credits', [row('Tinycast', 'Much of Niwcast is ported from Tinycast, an open source launcher for the Mac.', button('Open on GitHub', () => act('openSource'), { key: 'source' })),
+      row('Licence', 'Niwcast is free software under the GNU Affero General Public License, version 3.', null),
+      row('Dictionary', 'Open English WordNet, CC BY 4.0.', null), row('Note editor', 'CodeMirror, MIT licence.', null), row('Typeface', 'Inter, SIL Open Font License.', null)]),
+  ],
+};
+
+function drawPage(page) {
+  if (FULL[page.custom]) return FULL[page.custom]();
+  const parts = [];
+  let grey = false;
+  const commands = placed.commands.get(page) || [];
+  if (page.banner) parts.push(el('div', { class: 's-banner', role: 'note' }, drawing('info'), el('div', {}, el('strong', {}, page.banner[0]), el('p', {}, page.banner[1]))));
+  const why = page.closed ? 'Not done for now, because Windows already has this.' : LATER;
+  page.groups.forEach((g, i) => {
+    if (g.custom === 'commands' && !commands.length) return;
+    const rows = g.custom ? CUSTOM[g.custom](page) : g.rows.map((r) => {
+      if (r.custom) return CUSTOM[r.custom]();
+      const more = i === 0 && !g.title && page.id !== 'general' ? { tile: lead(page), lead: true } : {};
+      const hit = placed.rows.get(r);
+      if (hit) return fieldRow(hit, { ...more, help: r[1] });
+      grey = true;
+      return missing(r, { ...more, why });
+    });
+    parts.push(group(g.title, rows, g.footer, g.join && parts.at(-1)?.querySelector('h2')?.textContent === g.title));
+  });
+  const extras = placed.extras.get(page) || [];
+  if (extras.length) parts.push(group('More', extras.map((f) => fieldRow(f))));
+  if (grey && !page.closed) parts.push(el('p', { class: 's-foot' }, 'Greyed-out settings aren’t available yet.'));
+  return parts;
+}
+
+// ---- Drawing
+
+let drawnTab = null;
+function draw() {
+  const page = pageOf(tab) || PAGES[0];
+  tab = page.id;
+  const main = $('main');
+  const focus = $('page').contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const top = main.scrollTop;
+  stopRecording.now?.();
+  $('title').textContent = page.title;
+  $('page').replaceChildren(...drawPage(page).filter(Boolean));
+  main.scrollTop = drawnTab === tab ? top : 0;
+  drawnTab = tab;
+  if (focus) $('page').querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  drawTabs();
+  if (page.id === 'applications' && !apps) {
+    ctx.call('apps').then((list) => { apps = list.sort((a, b) => a.name.localeCompare(b.name)); if (tab === 'applications') draw(); }).catch((e) => say(message(e), true));
+  }
+}
+function tabButton(page, more = {}) {
+  return el('button', { type: 'button', class: 's-tab', 'aria-current': !more.crumb && page.id === tab ? 'page' : null, 'data-tab': page.id, onclick: () => show(page.id, more.row) },
+    tile(page.icon, page.tint), el('span', {}, more.title || page.title, more.crumb ? el('small', {}, more.crumb) : null));
+}
+function drawTabs() {
+  const words = $('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const box = $('tabs');
+  const top = box.scrollTop;
+  const focus = box.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
+  if (!words.length) {
+    box.replaceChildren(...sections().flatMap((s) => [el('h2', {}, s.section), ...s.pages.map((p) => tabButton(p))]));
+  } else {
+    const hits = searchAll(words);
+    box.replaceChildren(...(hits.length ? [el('h2', {}, 'Results'), ...hits.map(({ page, row, title, crumb }) => tabButton(page, { row, title, crumb }))] : [el('p', { class: 's-nothing' }, `No results for “${$('find').value.trim()}”`)]));
+  }
+  box.scrollTop = top;
+  if (focus && !words.length) box.querySelector(`[data-tab="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+}
+function searchAll(words) {
+  const hits = [];
+  for (const section of sections()) {
+    for (const page of section.pages) {
+      const add = (title, group, notes, row) => {
+        const name = title.toLowerCase();
+        const all = `${name} ${notes || ''} ${group || ''} ${page.title}`.toLowerCase();
+        if (!words.every((w) => all.includes(w))) return;
+        const phrase = words.join(' ');
+        const rank = name === phrase ? 0 : name.startsWith(phrase) ? 1 : name.includes(phrase) ? 2 : words.every((w) => name.includes(w)) ? 3 : 4;
+        hits.push({ page, row, title, crumb: [section.section, row ? page.title : null, group].filter(Boolean).join(' › '), rank });
+      };
+      add(page.title, '', page.words);
+      for (const [title, notes] of page.find || []) add(title, '', notes, title);
+      for (const g of page.groups || []) {
+        for (const [title, notes] of g.find || []) add(title, g.title, notes, title);
+        for (const r of g.rows || []) add(r.title || r[0], g.title, r.custom ? r.words : `${r[3]} ${r[1]}`, r.title || r[0]);
+      }
+      for (const { field } of placed.extras.get(page) || []) add(field.label, 'More', field.help, field.label);
+      for (const c of placed.commands.get(page) || []) add(c.title, 'Commands', '', c.title);
+    }
+  }
+  return hits.sort((a, b) => a.rank - b.rank).slice(0, 40);
+}
+function show(id, rowTitle) {
+  tab = pageOf(id) ? id : 'general';
+  draw();
+  if (!rowTitle) return;
+  const target = [...document.querySelectorAll('#page [data-row]')].find((r) => r.dataset.row === rowTitle)
+    || [...document.querySelectorAll('#page h2')].find((h) => same(h.textContent, rowTitle));
+  if (!target) return;
+  target.scrollIntoView({ block: 'center' });
+  target.classList.add('found');
+}
+
+// ---- Keyboard
+
+$('find').addEventListener('input', drawTabs);
+$('find').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); $('tabs').querySelector('button')?.focus(); }
+  if (e.key === 'Enter' && $('find').value.trim()) $('tabs').querySelector('button')?.click();
+});
+$('tabs').addEventListener('keydown', (e) => {
+  const list = [...$('tabs').querySelectorAll('button')];
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const next = list.indexOf(document.activeElement) + step;
+  if (next < 0) { $('find').focus(); return; }
+  if (!list[next]) return;
+  const { tab: id } = list[next].dataset;
+  if (!$('find').value.trim()) list[next].click();
+  // The list was drawn again.
+  const now = $('find').value.trim() ? list[next] : $('tabs').querySelector(`[data-tab="${CSS.escape(id)}"]`);
+  now.focus();
+  now.scrollIntoView({ block: 'nearest' });
+});
+addEventListener('keydown', (e) => {
+  if (stopRecording.now || $('ask').open) return;
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('find').focus(); $('find').select(); }
+  if (e.key === 'Escape') {
+    if ($('find').value) { $('find').value = ''; drawTabs(); $('find').focus(); } else ctx.close();
+  }
+  if (e.ctrlKey && e.key.toLowerCase() === 'w') ctx.close();
+});
+addEventListener('pagehide', () => { ctx.call('record', { on: false }).catch(() => {}); });
+addEventListener('focus', () => refresh());
+
+$('glass').append(drawing('search'));
+ctx.on('changed', () => refresh());
+ctx.on('synced', () => refresh());
+ctx.on('show', ({ tab: id }) => { if (state) show(id); });
+(async () => {
+  await refresh(true);
+  if (state) show(state.tab || 'general');
+})();

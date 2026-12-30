@@ -43,7 +43,7 @@ Check 'installs over itself while running' ($p.ExitCode -eq 0 -and (Test-Path $e
 Check 'settings and clipboard history are unchanged' ((Fingerprint) -eq $before)
 
 Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
-# As the tray menu's "Start with Windows" does, to see that uninstalling removes it.
+# As "Launch at login" in Settings does, to see that uninstalling removes it.
 New-ItemProperty $run -Name Niwcast -Value "`"$exe`"" -Force | Out-Null
 Start-Process (Join-Path $dir 'uninstall.exe') '/S' -Wait
 $w.Restart(); while ((Test-Path $exe) -and $w.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 200 }
