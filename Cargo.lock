@@ -2775,6 +2775,7 @@ dependencies = [
  "niwcast-extensions",
  "niwcast-feature",
  "niwcast-files-system",
+ "niwcast-navigation",
  "niwcast-notes-snippets",
  "niwcast-quicklinks",
  "niwcast-settings",
@@ -2909,6 +2910,19 @@ dependencies = [
  "unicode-normalization",
  "windows",
  "windows-collections",
+]
+
+[[package]]
+name = "niwcast-navigation"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "niwcast-core",
+ "niwcast-feature",
+ "niwcast-windows",
+ "serde",
+ "serde_json",
+ "windows",
 ]
 
 [[package]]

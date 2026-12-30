@@ -56,6 +56,8 @@ pub fn act(id: &str) -> Action {
         "unpin-emoji" => return Action::new("pin", "Unpin Emoji", "Ctrl+."),
         "admin" => ("Run as Administrator", "Ctrl+Shift+Enter"),
         "copy-path" => ("Copy Path", "Ctrl+Shift+C"),
+        // No keys, as in Tinycast, so nobody starts it by accident.
+        "uninstall" => ("Uninstall Application", ""),
         "folder" => ("Show in File Explorer", "Ctrl+Enter"),
         "plain" => ("Paste as Plain Text", "Ctrl+Shift+V"),
         "reveal" => return Action::new("folder", "Show in File Explorer", "Ctrl+F"),
@@ -417,6 +419,7 @@ impl Results {
                     actions.insert(1, act("folder"));
                     actions.push(act("copy-path"));
                 }
+                actions.push(act("uninstall"));
                 Row {
                     subtitle: app.subtitle.clone().unwrap_or_default(),
                     accessory: "Application".into(),
@@ -590,6 +593,12 @@ impl Results {
                 let gone = "That app is no longer installed.";
                 let found = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned().ok_or(gone)?;
                 match action {
+                    // It opens a question, and only a yes there starts anything.
+                    "uninstall" => {
+                        let wanted = serde_json::json!({ "target": found.shell_target, "path": found.path, "name": found.name });
+                        app.state::<App>().features.call("files-system", "uninstallApp", wanted)?;
+                        return Ok(Outcome::View("files-system/confirm".into()));
+                    }
                     "folder" => show_in_folder(found.path.as_deref().ok_or("This app has no folder.")?)?,
                     "copy-path" => windows::set_clipboard_text(found.path.as_deref().ok_or("This app has no path.")?)?,
                     "admin" => windows::launch_as_admin(&found)?,

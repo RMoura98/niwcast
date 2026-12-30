@@ -27,8 +27,9 @@ custom command and importing scripts go through `src/confirm.rs`. The job stays 
 400 ms of the question is refused, so the Enter that picked the command can't answer it. A question expires after two minutes.
 
 ### For the app
-- Needs `patches/files-system-app.patch` in the shared folder: `Command.kind` and `actions`, `Host::file_url` and `on_main_thread`,
-  `ctx.filter`, a few icons, and `favorite_key` for commands only. Without `file_url`, sound and video show a still picture.
+- `call("uninstallApp", { target, path, name })` asks to uninstall an app of the Start menu: it finds the matching entry in Windows' list of
+  programs and prepares the question, which the view `confirm` then shows. An app's own row in the main search uses it.
+- `call("status")` tells how many files are indexed, for the Settings page. "Paste File to Word" gets the name from the area `navigation`.
 - A hotkey on such a command returns `Outcome::View("confirm")`, so the panel must open. If it can't, nothing happens.
 - Row ids can hold file paths (`file:C:\...`). Don't log them.
 - An uninstall ends minutes later with `host.show_view("leftovers")`, but only if something was left behind.
@@ -83,6 +84,10 @@ picture, press Esc.
 13. Share… on a file: the Windows share sheet opens. Close it without choosing anything.
 14. A custom command `Proof fails` with `throw 'on purpose'`, without Show output: a message named "“Proof fails” Failed" opens. Delete it afterwards.
 
+15. Ctrl+K on an app in the main search has Uninstall Application at the end. Pick it on an app from an installer, on a Store app and on one
+    that is part of Windows: the first two ask about the right program (press Esc), and the last says that no uninstaller was found.
+16. Settings, File Search: Indexed Items shows the number of files. With Notepad in front before, the paste action reads "Paste File to Notepad".
+
 Changes something for a moment, so ask Ascend before trying: Lock Screen, Sleep, Hibernate, Sleep Displays, Show Screen Saver, Toggle System
 Appearance, Toggle Hidden Files, Toggle Bluetooth, Eject All Disks, media keys, Show Desktop, the two Minimize/Restore commands.
 
@@ -90,7 +95,7 @@ Appearance, Toggle Hidden Files, Toggle Bluetooth, Eject All Disks, media keys, 
 
 | | |
 |---|---|
-| Tested on Linux | 33 tests: index, search, ignore rules, confirmation, custom commands, favorites, failure messages, leftovers rules, backup. Scripts ran in real PowerShell 7.4 |
+| Tested on Linux | 34 tests: index, search, ignore rules, confirmation, custom commands, favorites, failure messages, leftovers rules, backup. Scripts ran in real PowerShell 7.4 |
 | Tested under Wine 9 | the same tests plus the Windows ones for watching a folder and listing programs. Copying a file to the clipboard also worked. The tests that run PowerShell, the one for subfolders and the one for PDFs skip themselves there |
 | Tested in Chromium | every view inside the app's own page, and the three windows, with pretend answers instead of the Rust side |
 | Not tried on real Windows | everything |

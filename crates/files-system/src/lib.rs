@@ -240,6 +240,16 @@ impl Feature for FilesSystem {
                 let filter = serde_json::from_value(args["filter"].clone()).unwrap_or_default();
                 Ok(inner.file_list(&text("query")?, filter))
             }
+            "status" => Ok(json!(inner.files.status())),
+            // For an app's own row in the main search, which knows it by what starts it.
+            "uninstallApp" => {
+                let (target, name) = (text("target")?, text("name")?);
+                lock(&inner.installed).clear();
+                inner.app("");
+                let found = uninstall::behind(&target, args["path"].as_str(), &name, &lock(&inner.installed)).map(|a| a.id.clone());
+                let id = found.ok_or_else(|| format!("No uninstaller was found for “{name}”. It may be part of Windows, or need no installing."))?;
+                to_json(inner.app_action(&id, "open")?)
+            }
             "preview" => inner.preview(&text("path")?, false),
             "pdfPage" => {
                 let number = |key: &str| args[key].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("Which page?");
@@ -469,7 +479,8 @@ fn percent(level: f32) -> u32 {
     (level.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
-fn file_actions(is_dir: bool, favorite: bool) -> Vec<Action> {
+/// `into` is the app a pasted file goes to, if its name is known.
+fn file_actions(is_dir: bool, favorite: bool, into: Option<&str>) -> Vec<Action> {
     let mut actions = vec![
         Action::new("open", if is_dir { "Open Folder" } else { "Open File" }, ""),
         Action::new("reveal", "Show in File Explorer", "Ctrl+Enter"),
@@ -477,7 +488,7 @@ fn file_actions(is_dir: bool, favorite: bool) -> Vec<Action> {
         Action::new("share", "Share…", ""),
         Action::new("favorite", if favorite { "Remove from Favorites" } else { "Add to Favorites" }, "Ctrl+."),
         Action::new("copy-file", "Copy File", "Ctrl+Alt+C"),
-        Action::new("paste", "Paste File to Active App", "Ctrl+Shift+V"),
+        Action::new("paste", &format!("Paste File to {}", into.unwrap_or("Active App")), "Ctrl+Shift+V"),
         Action::new("copy-name", "Copy Name", "Ctrl+Alt+Shift+C"),
         Action::new("copy-path", "Copy Path", "Ctrl+Shift+C"),
         Action::new("trash", "Move to Recycle Bin", "Ctrl+X"),
@@ -509,7 +520,14 @@ impl Inner {
 
     // Files
 
+    /// The app that was active before the panel opened. The navigation area knows names.
+    fn active_app(&self) -> Option<String> {
+        let name = self.host.ask("navigation", "appOf", json!({ "window": self.host.target_window() })).ok()?;
+        name.as_str().map(str::to_owned)
+    }
+
     fn file_list(&self, text: &str, filter: Filter) -> Value {
+        let into = self.active_app();
         let rows: Vec<_> = self
             .files
             .search(text, filter)
@@ -518,7 +536,7 @@ impl Inner {
                 let (folder, name) = split_path(&f.path);
                 let parent = split_path(folder).1;
                 json!({ "path": f.path, "name": name, "isDir": f.is_dir, "parent": parent,
-                        "highlights": query::highlights(text, name), "actions": file_actions(f.is_dir, self.favorites.contains(&f.path)) })
+                        "highlights": query::highlights(text, name), "actions": file_actions(f.is_dir, self.favorites.contains(&f.path), into.as_deref()) })
             })
             .collect();
         json!({ "rows": rows, "status": self.files.status() })
@@ -530,7 +548,7 @@ impl Inner {
 
     fn file_row(&self, f: &files::index::Found, text: &str) -> Row {
         let (folder, name) = split_path(&f.path);
-        let mut actions = file_actions(f.is_dir, self.favorites.contains(&f.path));
+        let mut actions = file_actions(f.is_dir, self.favorites.contains(&f.path), None);
         // The Quick Look window belongs to the Search Files page, which closes it again.
         actions.retain(|a| a.id != "quick-look");
         Row {
