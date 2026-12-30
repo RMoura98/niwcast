@@ -12,7 +12,7 @@ use serde::Serialize;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
@@ -32,6 +32,8 @@ struct State {
     recognised: HashMap<String, String>,
     /// Failed tries and when to try again, by entry id.
     failed: HashMap<String, (u32, u64)>,
+    /// A thread is about to save, after a series of imports.
+    saving: bool,
     /// Wakes the recognition thread. None while the setting is off, which also ends the thread.
     recogniser: Option<SyncSender<()>>,
 }
@@ -42,8 +44,6 @@ struct Shared {
     sequence: Mutex<Option<PasteSequence>>,
     /// Change number of the last copy the watcher has dealt with.
     seen: AtomicU32,
-    /// Restored entries wait a moment to be saved together.
-    saving: AtomicBool,
 }
 
 /// Cheap to clone; every clone is the same history.
@@ -79,6 +79,13 @@ fn read_encrypted<T: DeserializeOwned + Default>(path: &Path) -> Result<T, Strin
         let _ = fs::rename(path, path.with_extension("unreadable"));
         T::default()
     }))
+}
+
+/// Width and height, from the start every PNG has.
+fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    let head = png.strip_prefix(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")?;
+    let number = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
+    Some((number(0)?, number(4)?)).filter(|&(w, h)| (1..=30_000).contains(&w) && (1..=30_000).contains(&h))
 }
 
 /// Some(true) for a PDF, Some(false) for a picture Windows can open.
@@ -149,10 +156,11 @@ impl ClipboardHistory {
             ignored: DEFAULT_IGNORED_APPS.iter().map(|s| s.to_string()).collect(),
             recognised,
             failed: HashMap::new(),
+            saving: false,
             recogniser: None,
         };
-        let (sequence, seen, saving) = (Mutex::new(None), AtomicU32::new(0), AtomicBool::new(false));
-        let this = Self(Arc::new(Shared { dir, state: Mutex::new(state), sequence, seen, saving }));
+        let (sequence, seen) = (Mutex::new(None), AtomicU32::new(0));
+        let this = Self(Arc::new(Shared { dir, state: Mutex::new(state), sequence, seen }));
         this.delete_stray_images();
         let _ = fs::remove_dir_all(this.shown_dir());
         Ok(this)
@@ -173,6 +181,73 @@ impl ClipboardHistory {
     pub fn search(&self, query: &str, filter: ClipFilter) -> Vec<ClipItem> {
         let state = self.lock();
         state.history.search(query, filter, state.recogniser.is_some().then_some(&state.recognised))
+    }
+
+    pub fn get(&self, id: &str) -> Option<ClipItem> {
+        self.lock().history.get(id).cloned()
+    }
+
+    /// Every entry, newest first.
+    pub fn all(&self) -> Vec<ClipItem> {
+        self.lock().history.items.clone()
+    }
+
+    /// Adds an entry from a backup, another PC or another program. `png` is the picture of an image entry, whose id
+    /// comes from there too. `replace`: see `History::restore`. Many can come at once, so the file is written once
+    /// they stop, half a second later.
+    pub fn restore(&self, mut item: ClipItem, png: Option<Vec<u8>>, replace: bool) -> Result<(), String> {
+        let mut state = self.lock();
+        if item.kind == ClipKind::Image {
+            // The id names a file here, so nothing but letters and digits will do.
+            if item.id.is_empty() || item.id.len() > 32 || !item.id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err("Some pictures can't be read.".into());
+            }
+            let known = state.history.get(&item.id).map(|i| i.kind);
+            match known {
+                Some(ClipKind::Image) => item.size = state.history.get(&item.id).and_then(|i| i.size),
+                Some(_) => return Err("Some pictures can't be read.".into()),
+                None => {
+                    let png = png.ok_or("Some pictures are missing.")?;
+                    item.size = Some(png_size(&png).ok_or("Some pictures can't be read.")?);
+                    write_encrypted(&self.image_path(&item.id), &png)?;
+                }
+            }
+        }
+        let id = item.id.clone();
+        let restored = state.history.restore(item, replace, now());
+        let gone = restored.as_ref().cloned().unwrap_or_else(|_| if id.is_empty() { vec![] } else { vec![id] });
+        self.forget_files(&gone);
+        self.save_soon(&mut state);
+        restored.map(drop)
+    }
+
+    /// Deletes entries another PC deleted, pinned or not.
+    pub fn remove_where(&self, unwanted: impl Fn(&ClipItem) -> bool) {
+        let mut state = self.lock();
+        let ids: Vec<String> = state.history.items.iter().filter(|i| unwanted(i)).map(|i| i.id.clone()).collect();
+        for id in &ids {
+            let gone = state.history.remove(id);
+            self.forget_files(&gone);
+        }
+        if !ids.is_empty() {
+            self.save_soon(&mut state);
+        }
+    }
+
+    fn save_soon(&self, state: &mut State) {
+        if std::mem::replace(&mut state.saving, true) {
+            return;
+        }
+        let this = self.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(500));
+            let mut state = this.lock();
+            state.saving = false;
+            let _ = this.save(&mut state, vec![]);
+            if let Some(wake) = &state.recogniser {
+                let _ = wake.try_send(());
+            }
+        });
     }
 
     /// Puts an entry back on the clipboard and moves it to the top.
@@ -319,33 +394,12 @@ impl ClipboardHistory {
         self.change(|h| h.remove(id))
     }
 
-    /// Every text entry, for a backup. Pictures and files stay on this PC.
-    pub fn texts(&self) -> Vec<ClipItem> {
-        self.lock().history.items.iter().filter(|i| i.kind == ClipKind::Text).cloned().collect()
-    }
-
-    /// Puts back a text entry from a backup or another launcher. Times are milliseconds since 1970.
-    /// An old one that isn't pinned goes again if it is past the time history is kept.
-    pub fn restore(&self, id: &str, text: String, created_at: u64, pinned_at: Option<u64>) -> Result<(), String> {
-        self.lock().history.restore(id, text, created_at, pinned_at)?;
-        // Hundreds may come at once, and each save writes the whole file.
-        if !self.0.saving.swap(true, Ordering::SeqCst) {
-            let this = self.clone();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(300));
-                this.0.saving.store(false, Ordering::SeqCst);
-                let _ = this.change(|h| h.prune(now()));
-            });
-        }
-        Ok(())
-    }
-
     /// Deletes everything except pinned entries.
     pub fn clear(&self) -> Result<(), String> {
         self.change(|h| h.clear())
     }
 
-    /// Days to keep unpinned entries. `None` keeps them until the 1000-entry limit.
+    /// Days to keep unpinned entries. `None` keeps them until the 10,000-entry limit.
     pub fn set_retention_days(&self, days: Option<u32>) -> Result<(), String> {
         self.change(|h| {
             h.retention_days = days;
@@ -440,11 +494,15 @@ impl ClipboardHistory {
         self.save(&mut state, gone)
     }
 
-    fn save(&self, state: &mut State, gone: Vec<String>) -> Result<(), String> {
-        for id in gone {
-            let _ = fs::remove_file(self.image_path(&id));
-            let _ = fs::remove_file(self.shown_path(&id));
+    fn forget_files(&self, images: &[String]) {
+        for id in images {
+            let _ = fs::remove_file(self.image_path(id));
+            let _ = fs::remove_file(self.shown_path(id));
         }
+    }
+
+    fn save(&self, state: &mut State, gone: Vec<String>) -> Result<(), String> {
+        self.forget_files(&gone);
         // What was read inside an entry goes with the entry.
         let State { history, recognised, failed, .. } = state;
         let before = recognised.len();

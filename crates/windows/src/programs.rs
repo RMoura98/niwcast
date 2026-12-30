@@ -39,9 +39,7 @@ mod tests {
             name: "Notes".into(),
             kind,
             path: path.map(String::from),
-            subtitle: None,
-            keywords: vec![],
-            shell_target: String::new(),
+            ..App::default()
         }
     }
 
