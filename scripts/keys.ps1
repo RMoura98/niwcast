@@ -1,4 +1,5 @@
 # Real key presses, mouse moves and window facts, for prove.ps1 and prove-windows.ps1.
+if ($env:NIWCAST_TEST_KEYS) { . $env:NIWCAST_TEST_KEYS; return } # Another screen and keyboard, to try the scripts where there is no Windows.
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;
@@ -130,7 +131,7 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
-$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; P = 0x50; X = 0x58; F4 = 0x73; Win = 0x5B; Left = 0x25; F9 = 0x78 }
+$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; P = 0x50; X = 0x58; F4 = 0x73; Win = 0x5B; Left = 0x25; F9 = 0x78; Tab = 0x09; F11 = 0x7A }
 
 # Waits until nobody has touched the PC for a while, then starts a second program that ends the test after `$seconds`, or as soon as
 # this script is gone for any reason. It stops only copies of Niwcast started from $exe since now, and what is listed in $others.
@@ -138,7 +139,9 @@ $VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter 
 function Start-Watched([int]$seconds, [string]$exe, [string]$others) {
     if (-not $env:GITHUB_ACTIONS) {
         $end = (Get-Date).AddMinutes(20)
-        while ([Win]::IdleSeconds() -lt 60) {
+        # The later scripts of one round follow the first at once.
+        $quiet = if ($env:NIWCAST_ROUND) { 3 } else { 60 }
+        while ([Win]::IdleSeconds() -lt $quiet) {
             if ((Get-Date) -gt $end) { Write-Host 'Someone is using the PC. Nothing was shown or pressed.'; exit 9 }
             Start-Sleep 2
         }
@@ -165,4 +168,22 @@ if ('$again' -eq 'True') { Start-Process '$exe' }
     Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
     Start-Sleep -Milliseconds 1500
     [Win]::Begin()
+}
+
+function Save-Picture($r, $file) {
+    $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+    $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $g.Dispose()
+    $b.Save($file, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+}
+function Work-Area { [Windows.Forms.Screen]::PrimaryScreen.WorkingArea }
+# A window of the test's own to paste into. It writes its text to $file, so nothing else is touched.
+function Start-Target($file) {
+    $code = @"
+Add-Type -AssemblyName System.Windows.Forms
+`$f = New-Object Windows.Forms.Form -Property @{ Text = 'Paste target'; Width = 420; Height = 160; StartPosition = 'CenterScreen' }
+`$t = New-Object Windows.Forms.TextBox -Property @{ Dock = 'Fill'; Multiline = `$true }
+`$t.Add_TextChanged({ [IO.File]::WriteAllText('$file', `$t.Text) })
+`$f.Controls.Add(`$t); `$f.Add_Shown({ `$f.Activate(); `$t.Focus() }); [void]`$f.ShowDialog()
+"@
+    Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-STA', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
 }
