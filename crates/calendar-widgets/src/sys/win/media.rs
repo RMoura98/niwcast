@@ -119,10 +119,8 @@ pub fn player_icon() -> Option<Vec<u8>> {
         id: target.clone(),
         name: String::new(),
         kind: AppKind::Desktop,
-        path: None,
-        subtitle: None,
-        keywords: vec![],
         shell_target: target,
+        ..App::default()
     };
     niwcast_windows::icon_png(&app, 64)
 }

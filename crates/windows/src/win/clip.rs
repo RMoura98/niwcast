@@ -6,6 +6,7 @@
 
 use super::{image, wide};
 use crate::history::MAX_FILES;
+use crate::markup;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::thread::sleep;
@@ -153,6 +154,13 @@ impl Clipboard {
         Some(String::from_utf16_lossy(&units)).filter(|t| !t.trim().is_empty())
     }
 
+    /// For a copy that has neither plain text nor a picture.
+    fn formatted_text(&self) -> Option<String> {
+        let rtf = self.bytes(Self::format(w!("Rich Text Format")), markup::MAX_RTF_BYTES);
+        let html = || self.bytes(Self::format(w!("HTML Format")), markup::MAX_HTML_BYTES);
+        rtf.and_then(|r| markup::from_rtf(&r)).or_else(|| markup::from_html(&html()?))
+    }
+
     fn files(&self) -> Vec<String> {
         let Some(handle) = self.handle(CF_HDROP.0.into()) else { return vec![] };
         let drop = HDROP(handle.0);
@@ -235,11 +243,14 @@ pub fn read(ignored: &[String]) -> Option<Read> {
     }
     // Files first: Explorer adds other formats beside them.
     let mut files = clipboard.files();
-    let text = clipboard.text();
+    let mut text = clipboard.text();
     // A program that stages a scratch file beside a picture or text means the picture or text.
     let temp = std::env::temp_dir();
     files.retain(|f| !Path::new(f).starts_with(&temp));
     let picture = if text.is_none() { clipboard.picture() } else { None };
+    if files.is_empty() && picture.is_none() {
+        text = text.or_else(|| clipboard.formatted_text());
+    }
     drop(clipboard);
 
     // Slow work waits until other programs can use the clipboard again.
@@ -322,6 +333,14 @@ pub fn write_marked(text: &str, mark: &str, value: &[u8]) {
     let mark = wide(mark);
     clipboard.put(Clipboard::format(PCWSTR(mark.as_ptr())), value).unwrap();
     clipboard.put(CF_UNICODETEXT.0.into(), &utf16_bytes(text)).unwrap();
+}
+
+/// Test helper: one format alone.
+#[cfg(test)]
+pub fn write_format(name: PCWSTR, data: &[u8]) {
+    let clipboard = Clipboard::open_to_write().unwrap();
+    unsafe { EmptyClipboard() }.unwrap();
+    clipboard.put(Clipboard::format(name), data).unwrap();
 }
 
 /// Test helper: whether files are on the clipboard, and its text, even when we wrote them.
