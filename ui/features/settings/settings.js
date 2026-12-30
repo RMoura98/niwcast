@@ -146,6 +146,7 @@ const typeControl = (field) => (field.control.type || Object.keys(field.control)
 /** A row of Tinycast's that nothing here provides yet. */
 function missing([title, help, kind, , wanted], more = {}) {
   let end;
+  if (title === 'Indexed Items' && fileIndex?.on) help = raw(fileIndex.building ? `Indexing… ${fileIndex.count.toLocaleString()} items` : `${fileIndex.count.toLocaleString()} items`);
   const command = kind.startsWith('button') && !more.closed && commandNamed(more.page, [title, ...(wanted || [])]);
   if (command) return row(title, help, button(kind.slice(7), () => act('runCommand', { command }), { label: title, key: `run/${command}` }), more);
   if (kind.startsWith('list')) end = button('Add…', () => {}, { disabled: true, label: title });
@@ -202,6 +203,13 @@ function fieldRow(f, more = {}) {
 }
 
 // Dictation's own page API, so its downloads show here as they do in Tinycast.
+// How many files the index holds, for its row on the File Search page.
+const files = niwcast.feature('files-system');
+let fileIndex = null;
+async function readIndex(given) {
+  try { fileIndex = given || await files.call('status'); } catch { fileIndex = null; }
+  if (tab === 'file-search') draw();
+}
 const dictation = niwcast.feature('dictation');
 let models = [];
 async function readModels(given) {
@@ -460,6 +468,7 @@ function draw() {
   if (focus) $('page').querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   drawTabs();
   if (page.id === 'dictation' && fresh) readModels();
+  if (page.id === 'file-search' && fresh) readIndex();
   if (page.id === 'applications' && !apps) {
     ctx.call('apps').then((list) => { apps = list.sort((a, b) => a.name.localeCompare(b.name)); if (tab === 'applications') draw(); }).catch((e) => say(message(e), true));
   }
@@ -554,6 +563,7 @@ $('glass').append(drawing('search'));
 ctx.on('changed', () => refresh());
 ctx.on('synced', () => refresh());
 dictation.on('models', readModels);
+files.on('files', readIndex);
 ctx.on('show', ({ tab: id }) => { if (state) show(id); });
 (async () => {
   await refresh(true);

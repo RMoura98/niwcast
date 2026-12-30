@@ -1,0 +1,6 @@
+/* Sizes follow Tinycast (AGPL-3.0): Features/WindowSwitcher/UI/WindowSwitchList.swift */
+.f-navigation .windows { height: 100%; overflow-y: auto; scrollbar-gutter: stable; padding: 8px 0 8px 8px; }
+.f-navigation .title { flex: 0 1 auto; min-width: 0; }
+.f-navigation .accessory { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.f-navigation .minimized .icon { opacity: .5; }
+.f-navigation .minimized .title { color: var(--dim); }
