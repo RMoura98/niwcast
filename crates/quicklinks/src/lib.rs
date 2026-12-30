@@ -13,7 +13,7 @@ use niwcast_core::{
     quicklinks::{has_placeholder, Destination, Quicklink, QuicklinkError, QuicklinkLibrary, ID_PREFIX},
     Context,
 };
-use niwcast_feature::{Collection, Command, Context as LinkContext, Control, Feature, Field, HostRef, Input, Outcome, Result};
+use niwcast_feature::{Collection, Command, Context as LinkContext, Control, Feature, Field, HostRef, LinkInput, Outcome, Result, Values};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -401,7 +401,7 @@ impl Inner {
 
     /// A `niwcast://` link offers new quicklinks. One fills in the editor, and a list shows what is in it first.
     /// Nothing is saved before the person says so.
-    fn offer(&self, input: &Input) -> Option<Outcome> {
+    fn offer(&self, input: &LinkInput) -> Option<Outcome> {
         let Some(LinkContext::Many(list)) = &input.context else {
             let link = input.field("link").or(input.text.as_deref())?;
             let program = self.installed(input.field("openWith").map(String::from));
@@ -566,7 +566,7 @@ impl Feature for Quicklinks {
         }
     }
 
-    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &LinkInput) -> Result<Option<Outcome>> {
         let it = &self.0;
         if id == "create" {
             return Ok(it.offer(input));
@@ -586,6 +586,13 @@ impl Feature for Quicklinks {
             Some((a.name.clone(), value.filter(|v| a.options.is_empty() || a.options.contains(v))?))
         });
         it.open(&link.id, values.collect(), Way::Normal).map(Some)
+    }
+
+    fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
+        if action != "open" || lock(&self.0.store).library.get(id).is_none() {
+            return self.run(id, action, query);
+        }
+        self.0.open(id, values.clone().into_iter().collect(), Way::Normal)
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {

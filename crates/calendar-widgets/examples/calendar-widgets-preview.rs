@@ -52,7 +52,7 @@ fn answer(mut stream: TcpStream, feature: &dyn Feature, app: &str) {
     } else {
         let name = path.rsplit('/').next().unwrap_or("");
         let folder = if path.starts_with("/features/") {
-            here.join("ui")
+            Path::new(app).join("features/calendar-widgets")
         } else if name.starts_with("preview.") {
             here.join("examples")
         } else {

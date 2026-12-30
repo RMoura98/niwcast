@@ -682,7 +682,7 @@ impl Feature for NotesSnippets {
         }
     }
 
-    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &LinkInput) -> Result<Option<Outcome>> {
         let it = &self.0;
         let text = input.field("text").or(input.text.as_deref());
         Ok(match id {
@@ -721,6 +721,27 @@ impl Feature for NotesSnippets {
                 let query: String = read(&args, "query")?;
                 let notes = it.notes();
                 json_of(if query.trim().is_empty() { notes.list()? } else { notes.search(&query)? })
+            }
+            // For the widget, which belongs to another area. Only what the card shows.
+            "widget.notes" => {
+                let on = lock(&it.settings).notes_enabled;
+                let notes = if on { it.notes().list()? } else { vec![] };
+                let items: Vec<_> = notes.into_iter().take(32).map(|n| json!({ "id": n.id, "title": n.title, "at": n.modified })).collect();
+                Ok(json!({ "on": on, "items": items }))
+            }
+            "widget.note" | "widget.search" if !lock(&it.settings).notes_enabled => Err("Notes is off. Turn it on in Settings.".into()),
+            "widget.note" => {
+                let id = match args.get("id") {
+                    Some(_) => id()?,
+                    None => it.notes().create("")?,
+                };
+                it.show_note(Some(&id))?;
+                it.host.hide_panel();
+                Ok(Value::Null)
+            }
+            "widget.search" => {
+                it.host.show_view("notes");
+                Ok(Value::Null)
             }
             "notes.open" => it.note(read(&args, "id")?),
             "notes.create" => it.note(Some(it.notes().create("")?)),
@@ -1145,8 +1166,8 @@ mod tests {
     fn links_bring_text() {
         let (_, f) = feature();
         let fields = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
-        let with = |context| Input { context: Some(context), ..Input::default() };
-        assert_eq!(f.run_from_link("notes.create", &Input::text("From a link")).unwrap(), Some(Outcome::Close));
+        let with = |context| LinkInput { context: Some(context), ..LinkInput::default() };
+        assert_eq!(f.run_from_link("notes.create", &LinkInput::text("From a link")).unwrap(), Some(Outcome::Close));
         let note = f.call("notes.open", json!({ "id": null })).unwrap();
         assert_eq!(note["text"], "From a link");
 
@@ -1163,6 +1184,6 @@ mod tests {
         assert_eq!(f.run_from_link("snippets.create", &with(nothing)).unwrap(), Some(Outcome::Close));
 
         f.settings_changed(&json!({ "notesEnabled": false }));
-        assert!(f.run_from_link("notes.create", &Input::text("x")).is_err());
+        assert!(f.run_from_link("notes.create", &LinkInput::text("x")).is_err());
     }
 }

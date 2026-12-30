@@ -55,6 +55,12 @@ that command: "Import Raycast Scripts", "Rebuild Index", "Create Quicklink", "Cr
 **Dictation.** The Downloads rows talk to the area `dictation` directly: calls `models`, `download`, `cancelDownload`,
 `remove`, and the event `models`.
 
+### Lists of items
+
+`lists.js` shows what a person made (custom commands, quicklinks, snippets, presets, MCP servers and so on) with edit, delete,
+switch and order. Each list asks its area through that area's own page calls. `BUTTONS` there wins over a command with the same title.
+Editors that belong to the launcher open in it through `Shell::show_view`; the AI area's editors open over the page.
+
 ### Language
 
 `ui/language.js` works on any page: load it, then `await niwcast.language.use(code)` and `niwcast.language.tr('Clipboard
@@ -86,8 +92,9 @@ Each `Collection` a feature lists becomes a line in Backup and Sync. `sensitive:
 
 - `import(collection, key, Some(value))` adds or replaces. **An unknown key must add the item**; the feature may then
   store it under a key of its own. `None` deletes, and is only used by sync.
-- Raycast items go to the collections `snippets` `{name, text, keyword}`, `quicklinks` `{name, link}` and `clipboard`
-  `{text, createdAt, pinned}`, with keys `raycast-<hash>`. Importing twice sends the same keys.
+- Raycast items go to the collections `snippets` `{name, text, keyword}`, `quicklinks` `{name, link, openWith, createdAt}`
+  (seconds) and `clipboard` `{text, createdAt, pinnedAt}` (milliseconds), with keys `raycast-<hash>`. Importing twice sends the
+  same keys. `openWith` is only ever the path of an installed app. Favorites go to `niwcast/favorites`, key `launcher`.
 - A collection that can run programs (`custom-commands` and the like, see `library.rs`) never syncs, and asks once more
   before it is imported.
 
@@ -196,7 +203,7 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
 
 ## 5. What is tested
 
-- **Tested on Linux:** 32 unit tests (shortcuts, taps, Hyper, links, backup, sync, Raycast decryption with an export the
+- **Tested on Linux:** 35 unit tests (shortcuts, taps, Hyper, links, backup, sync, Raycast decryption with an export the
   test builds itself) and 17 tests through the same calls the pages make, against a made-up app. Updates were tried
   against a local server with a throwaway key: a good file, a changed file, a cancelled download.
 - **Tested under Wine, not Windows:** real `RegisterHotKey`, the keyboard hook with simulated keys, Launch at login in the

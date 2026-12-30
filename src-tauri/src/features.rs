@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, Input, Outcome, Result, Row, Value, Window};
+use niwcast_feature::{Command, Feature, Host, HostRef, LinkInput, Outcome, Result, Row, Tone, Value, Values, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -175,20 +175,28 @@ impl Features {
     }
 
     pub fn run(&self, path: &str, action: &str, query: &str) -> Result<Outcome> {
+        self.run_with(path, action, query, &Values::new())
+    }
+
+    pub fn run_with(&self, path: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
         let (feature, id) = self.route(path)?;
-        Ok(match feature.run(id, action, query)? {
+        let done = if values.is_empty() { feature.run(id, action, query) } else { feature.run_with(id, action, query, values) };
+        Ok(match done? {
+            // The main search has quicklinks as rows of their own.
+            Outcome::Ask { id, values } if feature.id() == "quicklinks" => Outcome::Ask { id: format!("link:{id}"), values },
+            Outcome::Ask { id, values } => Outcome::Ask { id: format!("f:{}/{id}", feature.id()), values },
             Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
             other => other,
         })
     }
 
     /// Whether a link may give this command that input.
-    pub fn takes(&self, path: &str, input: &Input) -> bool {
+    pub fn takes(&self, path: &str, input: &LinkInput) -> bool {
         self.route(path).is_ok_and(|(feature, id)| feature.takes(id, input))
     }
 
     /// `None` when the feature has nothing of its own to do with it.
-    pub fn run_from_link(&self, path: &str, input: &Input) -> Result<Option<Outcome>> {
+    pub fn run_from_link(&self, path: &str, input: &LinkInput) -> Result<Option<Outcome>> {
         let (feature, id) = self.route(path)?;
         Ok(feature.run_from_link(id, input)?.map(|done| match done {
             Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
@@ -234,6 +242,22 @@ impl Features {
     pub fn stop(&self) {
         self.each().for_each(|(_, f)| f.stop());
     }
+}
+
+/// On its own thread: a feature may call this while it holds a lock that `commands()` needs.
+pub fn commands_changed(app: &AppHandle, area: &str) {
+    let (app, area) = (app.clone(), area.to_string());
+    std::thread::spawn(move || {
+        let state = app.state::<App>();
+        state.features.read_commands();
+        if area == "quicklinks" {
+            state.results.take_quicklinks(&state.features);
+        }
+        state.features.refresh_settings_window(&app);
+        state.results.refresh_items(&state.features);
+        state.log.write(format!("feature {area} changed its commands"));
+        let _ = app.emit("look-changed", ());
+    });
 }
 
 /// `notes-snippets` as `Notes and Snippets`.
@@ -318,19 +342,7 @@ impl Host for AppHost {
     }
 
     fn commands_changed(&self) {
-        let (app, area) = (self.app.clone(), self.area);
-        // On its own thread: a feature may call this while it holds a lock that `commands()` needs.
-        std::thread::spawn(move || {
-            let state = app.state::<App>();
-            state.features.read_commands();
-            if area == "quicklinks" {
-                state.results.take_quicklinks(&state.features);
-            }
-            state.features.refresh_settings_window(&app);
-            state.results.refresh_items(&state.features);
-            state.log.write(format!("feature {area} changed its commands"));
-            let _ = app.emit("look-changed", ());
-        });
+        commands_changed(&self.app, self.area);
     }
 
     fn log(&self, message: &str) {
@@ -343,6 +355,10 @@ impl Host for AppHost {
 
     fn toast(&self, message: &str) {
         toast(&self.app, message);
+    }
+
+    fn toast_as(&self, tone: Tone, message: &str) {
+        toast_as(&self.app, tone, message);
     }
 
     fn show_view(&self, view: &str) {
@@ -368,19 +384,25 @@ impl Host for AppHost {
             return Err("That page is outside the feature's folder.".into());
         }
         let url = WebviewUrl::App(format!("features/{}/{}", self.area, window.page).into());
+        let zoom = zoom_of(&self.app, &label);
+        // One that can be resized may come back with the size it had, so only its contents grow.
+        let grow = if window.resizable && !fits { 1.0 } else { zoom };
+        let glass = panel::glass(&self.app).filter(|_| !window.transparent);
         let mut builder = WebviewWindowBuilder::new(&self.app, label, url)
             .title(&window.title)
-            .inner_size(window.width, if fits { 200.0 } else { window.height })
+            .inner_size(window.width * grow, if fits { 200.0 } else { window.height * grow })
             .resizable(window.resizable)
             .always_on_top(window.always_on_top)
             .focused(window.focus)
             .focusable(window.focus)
-            .transparent(window.transparent)
+            .transparent(window.transparent || glass.is_some())
             .shadow(!window.transparent)
             .decorations(false)
             .skip_taskbar(!window.decorations)
             .visible(false);
-        if !window.transparent {
+        if glass.is_some() {
+            builder = builder.initialization_script("window.niwcastGlass = true;");
+        } else if !window.transparent {
             // Before the page has drawn, the window would flash white.
             let state = self.app.state::<App>();
             let light = match state.settings().appearance.as_str() {
@@ -409,6 +431,10 @@ impl Host for AppHost {
                 });
             }
         });
+        let _ = built.set_zoom(zoom);
+        if let Some(Err(e)) = glass.map(|glass| built.set_effects(glass)) {
+            self.log(&format!("glass look failed: {e}"));
+        }
         if let Some((x, y)) = window.position {
             let _ = built.set_position(PhysicalPosition::new(x, y));
         }
@@ -514,12 +540,25 @@ pub fn set_secret(app: &AppHandle, area: &str, name: &str, value: Option<&str>) 
 static TOAST: AtomicU64 = AtomicU64::new(0);
 static TOAST_WINDOW: Mutex<()> = Mutex::new(());
 
+/// How much larger a window's contents are. Settings keep their size, and the dictation strip has its own.
+fn zoom_of(app: &AppHandle, label: &str) -> f64 {
+    let own = ["f-settings", "f-dictation"].iter().any(|area| label.starts_with(area));
+    if own { 1.0 } else { panel::zoom(app) }
+}
+
 /// Shows a message near the bottom of the screen for about two seconds, without taking focus.
 pub fn toast(app: &AppHandle, message: &str) {
+    toast_as(app, Tone::of(message), message);
+}
+
+pub fn toast_as(app: &AppHandle, tone: Tone, message: &str) {
     let mine = TOAST.fetch_add(1, Ordering::SeqCst) + 1;
     let (app, message) = (app.clone(), message.to_string());
     std::thread::spawn(move || {
         let Some(window) = toast_window(&app) else { return };
+        let zoom = panel::zoom(&app);
+        let _ = window.set_zoom(zoom);
+        let _ = window.set_size(LogicalSize::new(460.0 * zoom, 56.0 * zoom));
         let monitor = app
             .cursor_position()
             .ok()
@@ -529,12 +568,17 @@ pub fn toast(app: &AppHandle, message: &str) {
             let area = m.work_area();
             let _ = window.set_position(PhysicalPosition::new(
                 area.position.x + (area.size.width as i32 - size.width as i32) / 2,
-                area.position.y + area.size.height as i32 - size.height as i32 - 24,
+                area.position.y + area.size.height as i32 - size.height as i32 - (40.0 * m.scale_factor()) as i32,
             ));
         }
-        let _ = window.emit("toast", &message);
+        let _ = window.emit("toast", json!({ "message": message, "tone": tone }));
         let _ = window.show();
         std::thread::sleep(Duration::from_millis(2400));
+        if TOAST.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        let _ = window.emit("toast", ());
+        std::thread::sleep(Duration::from_millis(200));
         if TOAST.load(Ordering::SeqCst) == mine {
             let _ = window.hide();
         }
@@ -623,7 +667,8 @@ pub fn fit_window(window: tauri::WebviewWindow, height: f64) -> Result {
     let first = !window.is_visible().unwrap_or(true);
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let width = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale).width;
-    let height = height.clamp(40.0, 2000.0).ceil();
+    // The page measures itself before it is enlarged.
+    let height = (height * zoom_of(window.app_handle(), window.label())).clamp(40.0, 2000.0).ceil();
     window.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
     if !first {
         return Ok(());

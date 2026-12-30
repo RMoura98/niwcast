@@ -384,15 +384,15 @@ fn one_typed_line() {
 #[test]
 fn a_link_sets_the_volume_or_fills_a_command() {
     let a = app(json!({}), &[]);
-    let ordered = |v: &[&str]| Input { arguments: Some(Arguments::Ordered(v.iter().map(|v| v.to_string()).collect())), ..Input::default() };
+    let ordered = |v: &[&str]| LinkInput { arguments: Some(Arguments::Ordered(v.iter().map(|v| v.to_string()).collect())), ..LinkInput::default() };
     for (typed, fits) in [("0", true), ("50%", true), (" 100 ", true), ("101", false), ("-1", false), ("NaN", false), ("loud", false)] {
-        assert_eq!(a.feature.takes(SET_VOLUME, &Input::text(typed)), fits, "{typed}");
+        assert_eq!(a.feature.takes(SET_VOLUME, &LinkInput::text(typed)), fits, "{typed}");
     }
     assert_eq!(a.feature.run_from_link(SET_VOLUME, &ordered(&["25"])).unwrap(), Some(Outcome::Close));
     assert_eq!(*a.ops.level.lock().unwrap(), 0.25);
-    assert!(a.feature.run_from_link(SET_VOLUME, &Input::text("200")).is_err());
+    assert!(a.feature.run_from_link(SET_VOLUME, &LinkInput::text("200")).is_err());
     assert_eq!(*a.ops.level.lock().unwrap(), 0.25);
-    assert_eq!(a.feature.run_from_link("sys.lock-screen", &Input::text("x")).unwrap(), None);
+    assert_eq!(a.feature.run_from_link("sys.lock-screen", &LinkInput::text("x")).unwrap(), None);
 
     let argument = |name: &str, is_optional: bool| json!({ "name": name, "isOptional": is_optional });
     let saved = a.feature.call("saveCommand", json!({ "name": "Greet", "command": "echo", "requiresConfirmation": true, "arguments": [argument("who", false), argument("how", true)] })).unwrap();

@@ -15,7 +15,7 @@ mod settings;
 mod shell;
 
 use crate::{features::Features, log::Log, results::Results, settings::Settings};
-use niwcast_feature::{Outcome, Row};
+use niwcast_feature::{Outcome, Row, Values};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -37,6 +37,7 @@ pub struct App {
     pub features: Features,
     pub opened_at: Mutex<Option<Instant>>,
     pub closed_at: Mutex<Option<Instant>>,
+    pub screen: Mutex<panel::Screen>,
     problems: Mutex<Vec<String>>,
 }
 
@@ -118,13 +119,21 @@ fn search(state: State<App>, view: String, query: String, filter: Option<String>
         rows.len(),
         start.elapsed().as_secs_f64() * 1000.0
     ));
-    let window = state.features.settings_window().filter(|_| view == "root");
-    let shown = |row: Row| {
-        let key = results::command_key(&row.id);
-        let (alias, hotkey) = window.map_or((None, None), |w| (w.alias(&key), w.shortcut(&key)));
-        Shown { row, alias, hotkey }
-    };
-    Ok(rows.into_iter().map(shown).collect())
+    let named = view == "root";
+    Ok(rows.into_iter().map(|row| shown(&state, row, named)).collect())
+}
+
+fn shown(state: &App, row: Row, named: bool) -> Shown {
+    let key = results::command_key(&row.id);
+    let window = state.features.settings_window().filter(|_| named);
+    let (alias, hotkey) = window.map_or((None, None), |w| (w.alias(&key), w.shortcut(&key)));
+    Shown { row, alias, hotkey }
+}
+
+/// The one row that `Outcome::Ask` is about.
+#[tauri::command(async)]
+fn row(state: State<App>, id: String) -> Option<Shown> {
+    state.results.row_by_id(&state.features, &id).map(|row| shown(&state, row, true))
 }
 
 #[tauri::command(async)]
@@ -134,9 +143,14 @@ fn run(
     id: String,
     action: String,
     query: String,
+    // Never logged: a field can hold a password.
+    values: Option<Values>,
 ) -> Result<Outcome, String> {
     let kind = id.split(':').next().unwrap_or_default().to_string();
-    let done = state.results.run(&app, &id, &action, &query);
+    let done = state.results.run(&app, &id, &action, &query, &values.unwrap_or_default(), true);
+    if let Ok(Outcome::View(view)) = &done {
+        panel::opened_by(&state, &id, view);
+    }
     match &done {
         Ok(_) => state.log.write(format!("run kind={kind} action={action} ok")),
         Err(e) => state.log.write(format!("run kind={kind} action={action} failed: {e}")),
@@ -200,11 +214,17 @@ fn launched_again(app: &AppHandle, args: Vec<String>) {
 }
 
 #[tauri::command]
-fn hide(app: AppHandle, state: State<App>, start_over: bool) {
+fn hide(app: AppHandle, state: State<App>, start_over: Option<bool>) {
     panel::hide(&app, "Esc");
-    if start_over {
+    if start_over == Some(true) {
         state.forget_closing();
     }
+}
+
+/// The page shows this screen now.
+#[tauri::command]
+fn viewing(state: State<App>, view: String) {
+    panel::lock_screen(&state).now = view;
 }
 
 /// The slim bar grew or shrank.
@@ -222,7 +242,7 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, hide, slim, ui_ready, feature_call, features::fit_window])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, row, hide, viewing, slim, ui_ready, feature_call, features::fit_window])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));
@@ -275,6 +295,7 @@ fn main() {
                 problems: Mutex::new(problems),
                 opened_at: Mutex::default(),
                 closed_at: Mutex::default(),
+                screen: Mutex::default(),
             });
             let state = app.state::<App>();
             state.results.lend_clipboard(&handle);

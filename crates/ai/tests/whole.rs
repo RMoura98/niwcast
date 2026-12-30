@@ -276,6 +276,31 @@ fn a_chat_from_key_to_history() {
 }
 
 #[test]
+fn what_the_widgets_ask_for() {
+    let (url, _) = provider();
+    let rig = Rig::new(FakeText::default());
+    rig.connect(&url);
+    let old = rig.new_chat();
+    rig.ask(&old, "first");
+    std::thread::sleep(Duration::from_millis(5));
+    let new = rig.new_chat();
+    rig.ask(&new, "second");
+    rig.call("pin", json!({ "id": old, "pinned": true }));
+    let chats = rig.call("widget.chats", json!({}));
+    let ids: Vec<&Value> = chats["items"].as_array().unwrap().iter().map(|c| &c["id"]).collect();
+    assert_eq!(ids, [&json!(new), &json!(old)], "by time, whatever is pinned");
+    assert!(chats["items"][0].get("preview").is_none());
+    rig.call("widget.chat", json!({ "id": old }));
+    assert!(rig.calls().contains(&"open_window: chat".to_string()));
+    rig.call("widget.open", json!({ "view": "history" }));
+    assert!(rig.ai.call("widget.open", json!({ "view": "elsewhere" })).is_err());
+    rig.set(json!({ "enabled": false }));
+    for call in ["widget.chats", "widget.plans"] {
+        assert_eq!(rig.call(call, json!({})), json!({ "on": false, "items": [] }));
+    }
+}
+
+#[test]
 fn stop_and_two_places() {
     let rig = Rig::new(FakeText::default());
     rig.connect(&provider().0);
@@ -459,6 +484,8 @@ fn installed_apps() {
     assert_eq!(text(&ask("claude", "low").1), "Claude says effort low, remembering");
     assert_eq!(text(&ask("claude", "max").1), "Claude says no effort, remembering");
 
+    let on = rig.call("widget.plans", json!({}));
+    assert_eq!((&on["on"], on["items"].as_array().unwrap().len()), (&json!(true), 2));
     let plans = until("the limits", || Some(rig.call("usage", json!({}))).filter(|u| u[0]["plan"].is_object() && u[1]["plan"].is_object()));
     assert_eq!((&plans[0]["plan"]["windows"][0]["used"], &plans[1]["plan"]["resets"]), (&json!(42.0), &json!(1)));
     assert!(rig.ai.call("useReset", json!({})).is_err(), "never without a yes");
@@ -578,7 +605,7 @@ fn a_connection_turned_off() {
 
 #[test]
 fn links_open_and_fill_but_never_send() {
-    use niwcast_feature::{Input, Outcome};
+    use niwcast_feature::{LinkInput, Outcome};
     let rig = Rig::new(FakeText::default());
     let (url, asked) = provider();
     rig.connect(&url);
@@ -586,13 +613,13 @@ fn links_open_and_fill_but_never_send() {
     rig.ask(&id, "hello");
     let before = asked.lock().unwrap().len();
 
-    assert_eq!(rig.ai.run_from_link("ai-chat", &Input::text("from a link")).unwrap(), Some(Outcome::Close));
+    assert_eq!(rig.ai.run_from_link("ai-chat", &LinkInput::text("from a link")).unwrap(), Some(Outcome::Close));
     assert_eq!(rig.call("open", json!({ "surface": "window" }))["draft"], "from a link");
     // A window that is already there takes it, once.
-    rig.ai.run_from_link("ai-chat", &Input::text("again")).unwrap();
+    rig.ai.run_from_link("ai-chat", &LinkInput::text("again")).unwrap();
     assert!(rig.calls().iter().any(|c| c.starts_with("emit: draft")));
     assert_eq!([rig.call("takeDraft", json!({})), rig.call("takeDraft", json!({}))], [json!("again"), Value::Null]);
-    assert_eq!(rig.ai.run_from_link("ask", &Input::text("x")).unwrap(), None);
+    assert_eq!(rig.ai.run_from_link("ask", &LinkInput::text("x")).unwrap(), None);
 
     rig.new_chat();
     rig.call("openChat", json!({ "id": id }));

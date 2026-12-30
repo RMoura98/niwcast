@@ -13,7 +13,9 @@
     <span id="glass" aria-hidden="true" data-tauri-drag-region></span>
     <input id="query" type="text" autocomplete="off" spellcheck="false" role="combobox"
       aria-expanded="true" aria-controls="list" aria-label="Search" placeholder="Search for apps and commands…">
+    <div id="inputs" role="group" aria-label="Values" hidden></div>
     <div id="slots"></div>
+    <button id="ask-ai" type="button" tabindex="-1" title="Press Tab to ask Quick AI" hidden>Quick AI <kbd aria-hidden="true">Tab</kbd></button>
     <button id="filter" type="button" aria-haspopup="menu" title="Filter  Ctrl+P" hidden></button>
   </header>
   <div id="body">
@@ -31,7 +33,7 @@
   </footer>
   <div id="menu" role="dialog" aria-label="Menu" hidden>
     <div id="menu-list" role="listbox"></div>
-    <input id="menu-query" type="text" autocomplete="off" spellcheck="false" aria-label="Search for actions" placeholder="Search for actions...">
+    <input id="menu-query" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="menu-list" aria-label="Search for actions" placeholder="Search for actions...">
   </div>
 </main>
 <script src="icons.js"></script>

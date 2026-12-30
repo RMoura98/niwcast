@@ -2,7 +2,7 @@
 //! Ported from Tinycast's `Features/Extensions/Model/Catalog/ExtensionManifest.swift` and
 //! `Model/ExtensionRefreshPolicy.swift` (AGPL-3.0, commit c5328552^). Platform-keyed values read `Windows`.
 
-use niwcast_feature::{Arguments, Input};
+use niwcast_feature::{Arguments, LinkInput};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::{path::Path, time::Duration};
@@ -201,7 +201,7 @@ impl Command {
 
     /// The arguments a link gives. `None` for an unknown name, a choice that isn't offered, a password, or
     /// anything else than names with values or the text for a single text field, as in Tinycast.
-    pub fn from_link(&self, input: &Input) -> Option<Map<String, Value>> {
+    pub fn from_link(&self, input: &LinkInput) -> Option<Map<String, Value>> {
         let given = match (&input.context, &input.arguments, &input.text) {
             (None, Some(Arguments::Named(given)), None) => given.clone(),
             (None, None, Some(text)) => {

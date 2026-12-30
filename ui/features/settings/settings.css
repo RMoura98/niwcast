@@ -125,3 +125,15 @@
 .s-bar { width: 140px; height: 6px; accent-color: #0f766e; }
 .s-row.item { min-height: 34px; padding-top: 4px; padding-bottom: 4px; padding-left: 24px; }
 .s-window .s-row.item input[type=text] { flex: 1; }
+/* Lists of things to edit, and an editor over the page. */
+.s-remove svg { width: 16px; height: 16px; }
+.s-remove.turn svg { transform: rotate(180deg); }
+.s-remove:disabled { opacity: .3; }
+.d-box.s-editor { width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 80px); padding: 16px; border-radius: 18px; overflow-y: auto; text-align: left; }
+.d-box.s-editor .setup { display: block; height: auto; }
+.d-box.s-editor .setup > nav { display: none; }
+.d-box.s-editor .main-side { padding: 0; overflow: visible; }
+.s-note { margin-top: 10px; font-weight: 400; color: var(--dim); }
+.s-note.bad { color: #fca5a5; }
+:root[data-theme=light] .s-note.bad { color: #b91c1c; }
+.s-note:empty { display: none; }

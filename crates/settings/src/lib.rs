@@ -17,7 +17,7 @@ pub mod win;
 
 use chord::Binding;
 use links::Link;
-use niwcast_feature::{json, Command, Feature, HostRef, Input, Outcome, Result, Value, Window};
+use niwcast_feature::{json, Command, Feature, HostRef, LinkInput, Outcome, Result, Value, Window};
 use prefs::{Local, Prefs};
 use shell::ShellRef;
 use std::{
@@ -113,7 +113,7 @@ struct Page {
 struct PendingLink {
     id: u64,
     key: String,
-    input: Input,
+    input: LinkInput,
 }
 
 #[derive(Default)]
@@ -575,10 +575,11 @@ impl Inner {
     pub(crate) fn open_link(&self, address: &str, own: bool) -> Result {
         match links::parse(address).ok_or(UNKNOWN_LINK)? {
             Link::Panel(text) if text.is_empty() => self.shell.show_panel(""),
-            Link::Panel(text) => return self.run_after_consent(PANEL, Input::text(text), own),
+            Link::Panel(text) => return self.run_after_consent(PANEL, LinkInput::text(text), own),
             Link::Settings(tab) => self.show_settings(&tab),
             // The address holds a code that works once, so it goes nowhere else, and never into the log.
             // The extensions area takes it only while the person is signing in, and only with the state it sent.
+            Link::SignIn if !self.shell.areas().iter().any(|a| a.id == "extensions") => return Err(UNKNOWN_LINK.into()),
             Link::SignIn => return self.host.ask("extensions", "signInReturned", json!({ "url": address })).map(drop),
             Link::Chat(id) => {
                 self.available(links::AI_CHAT)?;
@@ -612,7 +613,7 @@ impl Inner {
         Err(links::turned_off(key, is_off).map_or(UNKNOWN_LINK.into(), |name| format!("“{name}” is turned off")))
     }
 
-    fn run_after_consent(&self, key: &str, input: Input, own: bool) -> Result {
+    fn run_after_consent(&self, key: &str, input: LinkInput, own: bool) -> Result {
         let asks = !own && links::asks_first(key, &input);
         if !asks || lock(&self.local).allowed_links.contains(&links::consent_key(key, &input)) {
             return self.run_link(key, &input);
@@ -647,7 +648,7 @@ impl Inner {
         opened
     }
 
-    pub(crate) fn run_link(&self, key: &str, input: &Input) -> Result {
+    pub(crate) fn run_link(&self, key: &str, input: &LinkInput) -> Result {
         if key == PANEL {
             self.shell.show_panel(input.text.as_deref().unwrap_or_default());
             return Ok(());
