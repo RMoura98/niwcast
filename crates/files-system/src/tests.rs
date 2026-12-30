@@ -77,6 +77,9 @@ impl App {
         }
         self.feature.call("answer", json!({ "token": token, "yes": yes }))
     }
+    fn called(&self, call: &str) -> bool {
+        self.host.calls.lock().unwrap().iter().any(|c| c == call)
+    }
     fn toasts(&self) -> String {
         self.host.calls.lock().unwrap().iter().filter(|c| c.starts_with("toast")).cloned().collect::<Vec<_>>().join("\n")
     }
@@ -154,10 +157,15 @@ fn file_actions_stay_in_bounds() {
     let a = app(json!({}), &["a.txt", "node_modules/b.js"]);
     let act = |path: &str, action: &str| a.feature.call("fileAction", json!({ "path": path, "action": action }));
     act(&a.path("a.txt"), "open").unwrap();
+    act(&a.path("a.txt"), "share").unwrap();
+    a.feature.call("dragFile", json!({ "path": a.path("a.txt") })).unwrap();
     act(&a.path("a.txt"), "trash").unwrap();
-    assert_eq!(a.ops.take(), [format!("open {}", a.path("a.txt")), format!("recycle {}", a.path("a.txt"))]);
+    assert_eq!(a.ops.take(), ["open", "share", "drag", "recycle"].map(|w| format!("{w} {}", a.path("a.txt"))));
     for bad in [a.home.clone(), a.path("node_modules/b.js"), a.path("gone"), "a.txt".into(), r"\\server\x".into(), "https://x".into()] {
         assert!(act(&bad, "trash").is_err(), "{bad}");
+    }
+    for method in ["dragFile", "quickLook", "preview", "pdfPage"] {
+        assert!(a.feature.call(method, json!({ "path": r"\\server\x", "page": 0, "width": 9 })).is_err());
     }
     assert!(act("https://x", "open").is_err() && a.ops.take().is_empty());
     let p = a.feature.call("preview", json!({ "path": a.path("a.txt") })).unwrap();
@@ -195,12 +203,68 @@ fn empty_bin_and_volume() {
     let a = app_with(FakeOps { level: Mutex::new(0.5), ..Default::default() }, json!({}), &[]);
     assert_eq!(a.feature.run("sys.empty-trash", "open", ""), Ok(Outcome::Close));
     a.feature.run("sys.volume-up", "open", "").unwrap();
-    a.feature.run("volume:30", "open", "").unwrap();
-    assert!(a.toasts().contains("already empty") && a.toasts().contains("Volume 55%") && a.toasts().contains("Volume 30%"));
-    assert!(a.feature.run("volume:200", "open", "").is_err());
-    assert_eq!(a.feature.rows("volume", "").unwrap()[0].id, "volume:30");
-    assert_eq!(a.feature.rows("volume", "45%").unwrap()[0].id, "volume:45");
-    assert!(a.feature.rows("volume", "x").unwrap().is_empty());
+    assert_eq!(a.feature.call("volume", json!({})).unwrap()["percent"], 55);
+    assert_eq!(a.feature.call("setVolume", json!({ "percent": 30 })).unwrap()["kind"], "close");
+    assert!(a.toasts().contains("already empty"));
+    assert_eq!(a.feature.call("volumeBox", json!({})).unwrap(), json!({ "percent": 30, "muted": false }));
+    assert!(a.feature.call("setVolume", json!({ "percent": 200 })).is_err());
+    a.feature.run("sys.toggle-microphone-mute", "open", "").unwrap();
+    wait("microphone", || a.feature.call("volumeBox", json!({})).unwrap()["microphone"] == json!(true));
+    wait("box", || a.called("open_window: volume"));
+}
+
+#[test]
+fn failures_explain_themselves() {
+    let a = app(json!({}), &[]);
+    a.feature.run("sys.hibernate", "open", "").unwrap();
+    wait("message", || a.called("show_view: confirm"));
+    let q = a.feature.call("question", json!({})).unwrap();
+    assert_eq!((&q["title"], &q["message"]), (&json!("“Hibernate” Failed"), &json!("Hibernation is turned off on this PC.")));
+    assert_eq!((&q["cancel"], &q["confirm"]), (&json!(false), &json!("OK")));
+    // Nothing is decided here, so the first Enter closes it.
+    assert_eq!(a.feature.call("answer", json!({ "token": q["token"], "yes": true })).unwrap()["kind"], "close");
+}
+
+#[test]
+fn favorite_files() {
+    let a = app(json!({}), &["docs/plan.txt", "b.txt"]);
+    let toggle = |name: &str| a.feature.call("fileAction", json!({ "path": a.path(name), "action": "favorite" })).unwrap();
+    toggle("docs/plan.txt");
+    toggle("docs");
+    let rows = a.feature.home_rows();
+    assert_eq!(rows.iter().map(|r| (r.title.as_str(), r.accessory.as_str(), r.section.as_str())).collect::<Vec<_>>(),
+        [("plan.txt", "File", "Favorites"), ("docs", "Folder", "Favorites")]);
+    assert!(rows[0].actions.iter().any(|x| x.id == "favorite" && x.label == "Remove from Favorites"));
+    // They answer in the launcher even while other files don't.
+    assert_eq!(a.feature.search("pl").len(), 1);
+    assert!(a.feature.search("b.txt").is_empty() && a.feature.search(" ").is_empty());
+    let saved = a.feature.export("favorite-files").unwrap();
+    assert!(saved.keys().all(|k| k.starts_with('~')));
+    a.feature.run(&rows[0].id, "favorite", "").unwrap();
+    assert_eq!(a.feature.home_rows().len(), 1);
+    for (key, value) in &saved {
+        a.feature.import("favorite-files", key, Some(value)).unwrap();
+    }
+    assert_eq!(a.feature.home_rows().len(), 2);
+    a.feature.import("favorite-files", saved.keys().next().unwrap(), None).unwrap();
+    assert_eq!(a.feature.home_rows().len(), 1);
+}
+
+#[test]
+fn quick_look_follows_the_list() {
+    let a = app(json!({}), &["a.txt", "b.pdf"]);
+    let look = |name: &str, toggle: bool| a.feature.call("quickLook", json!({ "path": a.path(name), "toggle": toggle })).unwrap();
+    assert!(a.feature.call("quickLookFile", json!({})).is_err());
+    assert_eq!(look("a.txt", true), json!(true));
+    assert_eq!(a.feature.call("quickLookFile", json!({})).unwrap()["text"], "a.txt");
+    assert_eq!(look("b.pdf", false), json!(true));
+    let shown = a.feature.call("quickLookFile", json!({})).unwrap();
+    assert_eq!((&shown["pages"], &shown["text"]), (&json!([[595.0, 842.0]]), &Value::Null));
+    let page = |n: u32| a.feature.call("pdfPage", json!({ "path": a.path("b.pdf"), "page": n, "width": 500 })).unwrap();
+    assert!(page(0).is_string() && page(1).is_null());
+    assert_eq!(a.host.calls.lock().unwrap().iter().filter(|c| *c == "open_window: quick-look").count(), 1);
+    assert_eq!(look("b.pdf", true), json!(false));
+    assert!(a.called("close_window: quick-look") && a.feature.call("quickLookFile", json!({})).is_err());
 }
 
 #[test]
@@ -209,7 +273,7 @@ fn command_library_flow() {
     let save = |v: Value| a.feature.call("saveCommand", v);
     let saved = save(json!({ "name": "Greet", "command": "'hi'", "requiresConfirmation": true, "arguments": [{ "name": "Who" }] })).unwrap();
     let id = format!("cmd.{}", saved["id"].as_str().unwrap());
-    assert!(a.feature.commands().iter().any(|c| c.id == id && c.title == "Greet"));
+    assert!(a.feature.commands().iter().any(|c| c.id == id && c.title == "Greet" && c.kind == "Custom Command" && c.actions[1].id == "edit"));
     assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::View("command-arguments".into())));
     let next = a.feature.call("runCommand", json!({ "id": saved["id"], "values": ["you"] })).unwrap();
     assert_eq!(next["value"], "confirm");
@@ -220,7 +284,8 @@ fn command_library_flow() {
     assert!(a.feature.run(&id, "open", "").is_err());
     a.feature.run(&id, "delete", "").unwrap();
     assert_eq!(a.answer(true).unwrap()["value"], "commands");
-    assert_eq!(a.feature.rows("commands", "").unwrap()[0].id, "create-command");
+    assert_eq!(a.feature.call("commands", json!({ "query": "" })).unwrap(), json!({ "any": false, "rows": [] }));
+    a.feature.call("commandAction", json!({ "id": "", "action": "create" })).unwrap();
 }
 
 #[test]
@@ -274,5 +339,6 @@ fn import_asks_first() {
     a.answer(true).unwrap();
     assert_eq!(a.feature.0.library.all()[0].name, "Hello");
     a.feature.run("import-scripts", "open", "").unwrap();
-    wait("repeat", || a.toasts().contains("already here"));
+    wait("repeat", || shown() == 2);
+    assert_eq!(a.feature.call("question", json!({})).unwrap()["title"], "Nothing to Import");
 }

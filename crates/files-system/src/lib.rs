@@ -17,6 +17,7 @@ mod win;
 use commands::run::{self, Event, Run, State};
 use commands::{CustomCommand, Library};
 use confirm::{Confirm, Job, Question};
+use files::favorites::Favorites;
 use files::kind::Filter;
 use files::policy::{abbreviate, Policy};
 use files::{query, FileSearch};
@@ -48,6 +49,7 @@ struct Inner {
     host: HostRef,
     ops: Arc<dyn Ops>,
     files: FileSearch,
+    favorites: Favorites,
     library: Library,
     confirm: Confirm,
     /// The newest run, which the output view shows.
@@ -56,6 +58,10 @@ struct Inner {
     chosen: Mutex<Option<String>>,
     installed: Mutex<Vec<Installed>>,
     leftovers: Mutex<Option<(String, Vec<Leftover>)>>,
+    /// The file in the Quick Look window, while that is open.
+    looking: Mutex<Option<String>>,
+    /// What the volume box shows, and how often it was asked for.
+    volume_box: Mutex<(u64, Value)>,
     microphone_busy: AtomicBool,
     stopping: AtomicBool,
 }
@@ -72,11 +78,14 @@ impl FilesSystem {
             host.toast(&problem);
         }
         let inner = Inner {
+            favorites: Favorites::open(host.data_dir().join("favorites.json"), &files::policy::tidy(&home)),
             files: FileSearch::new(host.clone(), home, watch),
             host,
             ops,
             library,
             confirm: Confirm::default(),
+            looking: Mutex::default(),
+            volume_box: Mutex::default(),
             run: Mutex::default(),
             chosen: Mutex::default(),
             installed: Mutex::default(),
@@ -91,6 +100,7 @@ impl FilesSystem {
 
 /// The custom commands, for backup and sync.
 const COLLECTION: &str = "custom-commands";
+const FAVORITES: &str = "favorite-files";
 
 fn is_on(settings: &Value, key: &str) -> bool {
     settings[key].as_bool().unwrap_or_else(|| defaults()[key].as_bool().unwrap_or(false))
@@ -124,7 +134,8 @@ impl Feature for FilesSystem {
         list.push(Command::new("uninstall", "Uninstall Application", "trash").keywords(["remove app", "delete program"]));
         if is_on(&settings, "systemActionsEnabled") {
             list.extend(system::ALL.iter().map(|i| {
-                Command::new(format!("sys.{}", i.id), i.title, i.symbol).keywords(i.keywords.iter().copied())
+                let command = Command::new(format!("sys.{}", i.id), i.title, i.symbol).keywords(i.keywords.iter().copied());
+                Command { kind: "System Action".into(), ..command }
             }));
         }
         if is_on(&settings, "customCommandsEnabled") {
@@ -135,7 +146,12 @@ impl Feature for FilesSystem {
             if is_on(&settings, "customCommandsShowInLauncher") {
                 list.extend(self.0.library.all().into_iter().filter(|c| c.is_enabled && c.shows_in_root_search).map(|c| {
                     Command {
-                        subtitle: "Custom Command".into(),
+                        kind: "Custom Command".into(),
+                        actions: vec![
+                            Action::new("open", "Run Command", "Enter"),
+                            Action::new("edit", "Edit Custom Command", "Ctrl+E"),
+                            Action::new("hide", "Hide from Search", ""),
+                        ],
                         ..Command::new(format!("cmd.{}", c.id), c.name, c.symbol)
                     }
                 }));
@@ -144,36 +160,30 @@ impl Feature for FilesSystem {
         list
     }
 
+    fn home_rows(&self) -> Vec<Row> {
+        let inner = &self.0;
+        // The app lists its own favorites right before these, under the same heading.
+        inner.favorite_files().iter().map(|f| Row { section: "Favorites".into(), ..inner.file_row(f, "") }).collect()
+    }
+
     fn search(&self, text: &str) -> Vec<Row> {
-        if !is_on(&self.0.host.settings(), "fileSearchShowInLauncher") || !query::answers_launcher(text) {
+        let inner = &self.0;
+        if text.trim().is_empty() {
             return vec![];
         }
-        let found = self.0.files.search(text, Filter::All);
-        found
-            .into_iter()
-            .take(query::LAUNCHER_LIMIT)
-            .map(|f| {
-                let (folder, name) = split_path(&f.path);
-                Row {
-                    badges: vec![],
-                    title: name.into(),
-                    subtitle: abbreviate(folder, self.0.files.home()),
-                    accessory: if f.is_dir { "Folder" } else { "File" }.into(),
-                    section: "Files".into(),
-                    has_icon: true,
-                    symbol: if f.is_dir { "folder" } else { "file" }.into(),
-                    highlights: query::highlights(text, name),
-                    actions: file_actions(f.is_dir),
-                    id: format!("file:{}", f.path),
-                }
-            })
-            .collect()
+        // Favorites answer even while other files stay out of the launcher.
+        let mut found: Vec<_> = inner.favorite_files().into_iter().filter(|f| matches(text, split_path(&f.path).1)).collect();
+        if is_on(&inner.host.settings(), "fileSearchShowInLauncher") && query::answers_launcher(text) {
+            let more = inner.files.search(text, Filter::All);
+            let new = more.into_iter().filter(|m| !found.iter().any(|f| files::policy::same(&f.path, &m.path)));
+            let new: Vec<_> = new.collect();
+            found.extend(new);
+        }
+        found.iter().take(query::LAUNCHER_LIMIT).map(|f| inner.file_row(f, text)).collect()
     }
 
     fn rows(&self, view: &str, text: &str) -> Result<Vec<Row>> {
         match view {
-            "volume" => Ok(self.0.volume_rows(text)),
-            "commands" => Ok(self.0.command_rows(text)),
             "uninstall" => Ok(self.0.uninstall_rows(text)),
             _ => Err("That view doesn't exist.".into()),
         }
@@ -187,11 +197,6 @@ impl Feature for FilesSystem {
         }
         if let Some(id) = id.strip_prefix("sys.") {
             return inner.system(system::find(id).ok_or("That command doesn't exist.")?.action);
-        }
-        if let Some(level) = id.strip_prefix("volume:") {
-            inner.ops.set_volume(system::percent(level).ok_or("Choose a volume from 0 to 100.")?)?;
-            inner.toast_volume()?;
-            return Ok(Outcome::Close);
         }
         if let Some(id) = id.strip_prefix("cmd.") {
             return inner.command_action(id, action);
@@ -214,7 +219,10 @@ impl Feature for FilesSystem {
                 Ok(Outcome::View("command-editor".into()))
             }
             "search-commands" => Ok(Outcome::View("commands".into())),
-            "command-output" => Ok(Outcome::View("output".into())),
+            "command-output" => {
+                inner.show_output()?;
+                Ok(Outcome::Close)
+            }
             "import-scripts" => {
                 let inner = inner.clone();
                 std::thread::spawn(move || inner.import());
@@ -232,7 +240,54 @@ impl Feature for FilesSystem {
                 let filter = serde_json::from_value(args["filter"].clone()).unwrap_or_default();
                 Ok(inner.file_list(&text("query")?, filter))
             }
-            "preview" => Ok(preview::preview(&*inner.ops, inner.known_file(&text("path")?)?, inner.files.home())),
+            "preview" => inner.preview(&text("path")?, false),
+            "pdfPage" => {
+                let number = |key: &str| args[key].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("Which page?");
+                let png = inner.ops.pdf_page(inner.known_file(&text("path")?)?, number("page")?, number("width")?);
+                Ok(png.map_or(Value::Null, |p| json!(preview::data_url(&p))))
+            }
+            "quickLook" => {
+                let path = text("path")?;
+                inner.quick_look(&path, args["toggle"] == json!(true))
+            }
+            "closeQuickLook" => {
+                inner.close_quick_look();
+                Ok(Value::Null)
+            }
+            "quickLookFile" => {
+                let path = lock(&inner.looking).clone().ok_or("Nothing to look at.")?;
+                let mut shown = inner.preview(&path, true)?;
+                shown["path"] = json!(path);
+                Ok(shown)
+            }
+            "dragFile" => {
+                let path = inner.known_file(&text("path")?)?.to_owned();
+                let (ops, host) = (inner.ops.clone(), inner.host.clone());
+                inner.host.on_main_thread(Box::new(move || match ops.drag(&path) {
+                    Ok(true) => host.hide_panel(),
+                    Ok(false) => {}
+                    Err(e) => host.toast(&e),
+                }));
+                Ok(Value::Null)
+            }
+            "volume" => {
+                let v = inner.ops.volume()?;
+                Ok(json!({ "percent": percent(v.level), "muted": v.muted }))
+            }
+            "setVolume" => {
+                let level = args["percent"].as_f64().filter(|p| (0.0..=100.0).contains(p)).ok_or("Choose a volume from 0 to 100.")?;
+                to_json(inner.attempt("Set Volume", || {
+                    inner.ops.set_volume((level / 100.0) as f32)?;
+                    inner.show_volume()
+                }))
+            }
+            "volumeBox" => Ok(lock(&inner.volume_box).1.clone()),
+            "commands" => {
+                let all = inner.library.all();
+                let found: Vec<_> = all.iter().filter(|c| matches(&text("query").unwrap_or_default(), &c.name)).collect();
+                Ok(json!({ "any": !all.is_empty(), "rows": found.iter().map(|c| inner.command_row(c, &args["query"])).collect::<Vec<_>>() }))
+            }
+            "commandAction" => to_json(inner.command_action(&text("id")?, &text("action")?)?),
             "fileIcon" => {
                 let png = inner.ops.icon(inner.known_file(&text("path")?)?, 48);
                 Ok(png.map_or(Value::Null, |p| json!(preview::data_url(&p))))
@@ -268,7 +323,11 @@ impl Feature for FilesSystem {
             }
             "rerunCommand" => {
                 let run = lock(&inner.run).clone().ok_or("Nothing has run yet.")?;
-                to_json(inner.run_command(&run.snapshot().command_id, run.values.clone())?)
+                // Asked from the output window, so a question has to open the panel.
+                if let Outcome::View(view) = inner.run_command(&run.snapshot().command_id, run.values.clone())? {
+                    inner.host.show_view(&view);
+                }
+                Ok(Value::Null)
             }
             "leftovers" => {
                 let left = lock(&inner.leftovers).clone();
@@ -344,10 +403,16 @@ impl Feature for FilesSystem {
     }
 
     fn collections(&self) -> Vec<Collection> {
-        vec![Collection { id: COLLECTION.into(), title: "Custom Commands".into(), sensitive: false }]
+        vec![
+            Collection { id: COLLECTION.into(), title: "Custom Commands".into(), sensitive: false },
+            Collection { id: FAVORITES.into(), title: "Favorite Files".into(), sensitive: false },
+        ]
     }
 
     fn export(&self, collection: &str) -> Result<BTreeMap<String, Value>> {
+        if collection == FAVORITES {
+            return Ok(self.0.favorites.export()?.into_iter().map(|(path, is_dir)| (path, json!({ "isDir": is_dir }))).collect());
+        }
         if collection != COLLECTION {
             return Err("This has nothing to export.".into());
         }
@@ -355,6 +420,11 @@ impl Feature for FilesSystem {
     }
 
     fn import(&self, collection: &str, key: &str, value: Option<&Value>) -> Result {
+        if collection == FAVORITES {
+            self.0.favorites.import(key, value.map(|v| v["isDir"] == json!(true)))?;
+            self.0.host.emit("home", Value::Null);
+            return Ok(());
+        }
         if collection != COLLECTION {
             return Err("This has nothing to import.".into());
         }
@@ -394,16 +464,28 @@ fn matches(text: &str, name: &str) -> bool {
     query::fold(text).split_whitespace().all(|t| name.contains(t))
 }
 
-fn file_actions(is_dir: bool) -> Vec<Action> {
-    vec![
+/// 0 to 100.
+fn percent(level: f32) -> u32 {
+    (level.clamp(0.0, 1.0) * 100.0).round() as u32
+}
+
+fn file_actions(is_dir: bool, favorite: bool) -> Vec<Action> {
+    let mut actions = vec![
         Action::new("open", if is_dir { "Open Folder" } else { "Open File" }, ""),
         Action::new("reveal", "Show in File Explorer", "Ctrl+Enter"),
-        Action::new("copy-path", "Copy Path", "Ctrl+Shift+C"),
+        Action::new("quick-look", "Quick Look", "Ctrl+Y"),
+        Action::new("share", "Share…", ""),
+        Action::new("favorite", if favorite { "Remove from Favorites" } else { "Add to Favorites" }, "Ctrl+."),
         Action::new("copy-file", "Copy File", "Ctrl+Alt+C"),
-        Action::new("copy-name", "Copy Name", "Ctrl+Alt+Shift+C"),
         Action::new("paste", "Paste File to Active App", "Ctrl+Shift+V"),
-        Action::new("trash", "Move to Recycle Bin", "Ctrl+D"),
-    ]
+        Action::new("copy-name", "Copy Name", "Ctrl+Alt+Shift+C"),
+        Action::new("copy-path", "Copy Path", "Ctrl+Shift+C"),
+        Action::new("trash", "Move to Recycle Bin", "Ctrl+X"),
+    ];
+    if is_dir {
+        actions.remove(2);
+    }
+    actions
 }
 
 impl Inner {
@@ -436,10 +518,77 @@ impl Inner {
                 let (folder, name) = split_path(&f.path);
                 let parent = split_path(folder).1;
                 json!({ "path": f.path, "name": name, "isDir": f.is_dir, "parent": parent,
-                        "highlights": query::highlights(text, name), "actions": file_actions(f.is_dir) })
+                        "highlights": query::highlights(text, name), "actions": file_actions(f.is_dir, self.favorites.contains(&f.path)) })
             })
             .collect();
         json!({ "rows": rows, "status": self.files.status() })
+    }
+
+    fn favorite_files(&self) -> Vec<files::index::Found> {
+        if self.files.is_on() { self.favorites.all() } else { vec![] }
+    }
+
+    fn file_row(&self, f: &files::index::Found, text: &str) -> Row {
+        let (folder, name) = split_path(&f.path);
+        let mut actions = file_actions(f.is_dir, self.favorites.contains(&f.path));
+        // The Quick Look window belongs to the Search Files page, which closes it again.
+        actions.retain(|a| a.id != "quick-look");
+        Row {
+            title: name.into(),
+            subtitle: abbreviate(folder, self.files.home()),
+            accessory: if f.is_dir { "Folder" } else { "File" }.into(),
+            section: "Files".into(),
+            has_icon: true,
+            symbol: if f.is_dir { "folder" } else { "file" }.into(),
+            badges: vec![],
+            highlights: query::highlights(text, name),
+            actions,
+            id: format!("file:{}", f.path),
+        }
+    }
+
+    fn preview(&self, path: &str, large: bool) -> Result<Value> {
+        let path = self.known_file(path)?;
+        Ok(preview::preview(&*self.ops, path, self.files.home(), large, |p| self.host.file_url(p).ok()))
+    }
+
+    /// Opens the large preview, or shows another file in it. `toggle` closes it if it is open. Says whether it is open now.
+    fn quick_look(&self, path: &str, toggle: bool) -> Result<Value> {
+        let path = self.known_file(path)?;
+        let was = lock(&self.looking).is_some();
+        if was && toggle {
+            self.close_quick_look();
+            return Ok(json!(false));
+        }
+        *lock(&self.looking) = Some(path.into());
+        if was {
+            self.host.emit("quick-look", Value::Null);
+            return Ok(json!(true));
+        }
+        // Without the keyboard, so the arrows still move through the list behind it.
+        let opened = self.host.open_window(Window {
+            name: "quick-look".into(),
+            page: "quick-look.html".into(),
+            title: "Quick Look".into(),
+            width: 900.0,
+            height: 640.0,
+            position: self.ops.place(0.5, 900.0, 640.0),
+            always_on_top: true,
+            focus: false,
+            ..Window::default()
+        });
+        if opened.is_err() {
+            *lock(&self.looking) = None;
+        }
+        opened.map(|()| json!(true))
+    }
+
+    fn close_quick_look(&self) {
+        if lock(&self.looking).take().is_some() {
+            self.host.close_window("quick-look");
+            self.host.emit("quick-look-closed", Value::Null);
+        }
+        self.ops.close_preview();
     }
 
     /// Paths come back from a web page: only a real one on this PC will do.
@@ -457,20 +606,37 @@ impl Inner {
     fn file_action(&self, path: &str, action: &str) -> Result<Outcome> {
         let path = self.known_file(path)?;
         let (folder, name) = split_path(path);
+        let ask_failed = |what: &str, e: String| self.failed(&format!("Couldn’t {what} {name}"), e, None);
         match action {
-            "open" => self.ops.open(path)?,
+            "open" => {
+                if let Err(e) = self.ops.open(path) {
+                    return Ok(ask_failed("Open", e));
+                }
+            }
             "reveal" => self.ops.reveal(path)?,
             "copy-path" => {
                 self.host.copy_text(path)?;
-                return Ok(Outcome::Status("Path copied".into()));
+                return Ok(Outcome::Status("Copied path".into()));
             }
             "copy-name" => {
                 self.host.copy_text(name)?;
-                return Ok(Outcome::Status("Name copied".into()));
+                return Ok(Outcome::Status("Copied name".into()));
             }
             "copy-file" => {
                 self.ops.copy_file(path)?;
-                return Ok(Outcome::Status("File copied".into()));
+                return Ok(Outcome::Status("Copied file".into()));
+            }
+            "favorite" => {
+                let on = self.favorites.toggle(path, std::path::Path::new(path).is_dir())?;
+                self.host.emit("home", Value::Null);
+                self.host.toast(if on { "Added to Favorites" } else { "Removed from Favorites" });
+                return Ok(Outcome::Refresh);
+            }
+            "share" => {
+                self.host.hide_panel();
+                if let Err(e) = self.ops.share(path) {
+                    return Ok(ask_failed("Share", e));
+                }
             }
             "paste" => {
                 let target = self.host.target_window();
@@ -483,7 +649,10 @@ impl Inner {
                 if !self.files.is_indexed(path) || !self.files.is_indexed(folder) {
                     return Err("Only files inside your search scopes can be moved from here.".into());
                 }
-                self.ops.recycle(&[path.to_owned()])?;
+                self.close_quick_look();
+                if let Err(e) = self.ops.recycle(&[path.to_owned()]) {
+                    return Ok(ask_failed("Recycle", e));
+                }
                 self.files.refresh(folder);
                 self.host.toast("Moved to the Recycle Bin");
                 return Ok(Outcome::Refresh);
@@ -491,6 +660,24 @@ impl Inner {
             _ => return Err("That action doesn't exist.".into()),
         }
         Ok(Outcome::Close)
+    }
+
+    // Messages
+
+    /// A message that stays until it is read, unlike a toast. `settings` is a page of Windows Settings that helps.
+    fn failed(&self, title: &str, message: String, settings: Option<&'static str>) -> Outcome {
+        self.ask(Question {
+            title: title.into(),
+            message,
+            detail: String::new(),
+            confirm: if settings.is_some() { "Open Windows Settings" } else { "OK" }.into(),
+            danger: false,
+            job: settings.map_or(Job::Dismiss, Job::OpenSettings),
+        })
+    }
+
+    fn attempt(&self, title: &str, work: impl FnOnce() -> Result) -> Outcome {
+        work().map_or_else(|e| self.failed(&format!("“{title}” Failed"), e, None), |()| Outcome::Close)
     }
 
     // System commands
@@ -510,16 +697,20 @@ impl Inner {
                 job: Job::System(action),
             }));
         }
+        let title = system::ALL.iter().find(|i| i.action == action).map_or("", |i| i.title);
         if let Some(level) = system::preset(action) {
-            self.ops.set_volume(level)?;
-            self.toast_volume()?;
-            return Ok(Outcome::Close);
+            return Ok(self.attempt(title, || {
+                self.ops.set_volume(level)?;
+                self.show_volume()
+            }));
         }
         match action {
             SetVolume => return Ok(Outcome::View("volume".into())),
             VolumeUp | VolumeDown => {
-                self.ops.set_volume(system::stepped(self.ops.volume()?.level, action == VolumeUp))?;
-                self.toast_volume()?;
+                return Ok(self.attempt(title, || {
+                    self.ops.set_volume(system::stepped(self.ops.volume()?.level, action == VolumeUp))?;
+                    self.show_volume()
+                }))
             }
             EmptyTrash => {
                 let items = self.ops.recycle_bin_items()?;
@@ -568,10 +759,22 @@ impl Inner {
         let target = self.host.target_window();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(if cfg!(test) { 0 } else { 250 }));
-            match inner.ops.system(action, target) {
+            let done = match action {
+                system::Action::ToggleMute => inner.ops.toggle_mute(false).and_then(|_| inner.show_volume()).map(|()| None),
+                system::Action::ToggleMicrophoneMute => {
+                    inner.ops.toggle_mute(true).map(|muted| inner.show_box(json!({ "microphone": true, "muted": muted }))).map(|()| None)
+                }
+                _ => inner.ops.system(action, target),
+            };
+            match done {
                 Ok(Some(message)) => inner.host.toast(&message),
                 Ok(None) => {}
-                Err(e) => inner.host.toast(&e),
+                Err(e) => {
+                    let title = system::ALL.iter().find(|i| i.action == action).map_or("", |i| i.title);
+                    let refused = action == system::Action::ToggleBluetooth && e.starts_with("Windows didn't let");
+                    inner.failed(&format!("“{title}” Failed"), e, refused.then_some("ms-settings:privacy-radios"));
+                    inner.host.show_view("confirm");
+                }
             }
             if microphone {
                 inner.microphone_busy.store(false, SeqCst);
@@ -579,32 +782,52 @@ impl Inner {
         });
     }
 
-    fn toast_volume(&self) -> Result {
+    fn show_volume(self: &Arc<Self>) -> Result {
         let v = self.ops.volume()?;
-        let percent = (v.level * 100.0).round();
-        self.host.toast(&if v.muted { format!("Volume {percent}% (muted)") } else { format!("Volume {percent}%") });
+        self.show_box(json!({ "percent": percent(v.level), "muted": v.muted }));
         Ok(())
     }
 
-    fn volume_rows(&self, text: &str) -> Vec<Row> {
-        let row = |level: u32, title: String, section: &str| Row {
-            id: format!("volume:{level}"),
-            title,
-            section: section.into(),
-            symbol: "volume".into(),
-            actions: vec![Action::new("open", "Set Volume", "")],
-            ..Row::default()
+    /// The box with the level bar. Its window is kept and hidden, so only the first one has to load.
+    fn show_box(self: &Arc<Self>, state: Value) {
+        const TITLE: &str = "Niwcast volume";
+        let mine = {
+            let mut now = lock(&self.volume_box);
+            *now = (now.0 + 1, state.clone());
+            now.0
         };
-        if !text.trim().is_empty() {
-            return system::percent(text)
-                .map(|l| (l * 100.0).round() as u32)
-                .map(|l| vec![row(l, format!("Set Volume to {l}%"), "")])
-                .unwrap_or_default();
-        }
-        // The current level first, so a view opened by mistake changes nothing.
-        let now = self.ops.volume().ok().map(|v| (v.level * 100.0).round() as u32);
-        let current = now.map(|l| row(l, format!("{l}%"), "Current volume. Type a number to set another."));
-        current.into_iter().chain((0..=10).map(|n| row(n * 10, format!("{}%", n * 10), "Set volume to"))).collect()
+        self.host.emit("volume-box", state);
+        let inner = self.clone();
+        std::thread::spawn(move || {
+            {
+                static OPENING: Mutex<()> = Mutex::new(());
+                let _one = lock(&OPENING);
+                let at = inner.ops.place(0.88, 200.0, 100.0);
+                if !at.is_some_and(|at| inner.ops.show_window(TITLE, Some(at))) {
+                    let opened = inner.host.open_window(Window {
+                        name: "volume".into(),
+                        page: "volume.html".into(),
+                        title: TITLE.into(),
+                        width: 200.0,
+                        height: 100.0,
+                        position: at,
+                        resizable: false,
+                        always_on_top: true,
+                        focus: false,
+                        transparent: true,
+                        ..Window::default()
+                    });
+                    if let Err(e) = opened {
+                        inner.host.log(&format!("the volume box didn't open: {e}"));
+                    }
+                    std::thread::sleep(Duration::from_millis(if cfg!(test) { 0 } else { 700 }));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1_600));
+            if lock(&inner.volume_box).0 == mine {
+                inner.ops.show_window(TITLE, None);
+            }
+        });
     }
 
     // Custom commands
@@ -617,44 +840,36 @@ impl Inner {
         }
     }
 
-    fn command_rows(&self, text: &str) -> Vec<Row> {
-        let create = Action::new("create", "Create Custom Command", "Ctrl+N");
-        let edit = Action::new("edit", "Edit Custom Command", "Ctrl+E");
-        let delete = Action::new("delete", "Delete Custom Command", "Ctrl+D");
-        let mut rows: Vec<_> = self
-            .library
-            .all()
-            .into_iter()
-            .filter(|c| matches(text, &c.name))
-            .map(|c| Row {
-                id: format!("cmd.{}", c.id),
-                highlights: query::highlights(text, &c.name),
-                title: c.name,
-                subtitle: c.command.lines().next().unwrap_or("").chars().take(120).collect(),
-                accessory: if c.is_enabled { "" } else { "Disabled" }.into(),
-                symbol: c.symbol,
-                actions: if c.is_enabled {
-                    vec![Action::new("run", "Run Command", ""), edit.clone(), create.clone(), Action::new("toggle", "Disable Command", ""), delete.clone()]
-                } else {
-                    vec![Action::new("toggle", "Enable Command", ""), edit.clone(), create.clone(), delete.clone()]
-                },
-                ..Row::default()
-            })
-            .collect();
-        if rows.is_empty() {
-            rows.push(Row {
-                id: "create-command".into(),
-                title: "Create Custom Command".into(),
-                symbol: "plus".into(),
-                actions: vec![Action::new("open", "Create Custom Command", "")],
-                ..Row::default()
-            });
+    fn command_row(&self, c: &CustomCommand, text: &Value) -> Value {
+        let mut info = vec![
+            ("Run In", if c.working_directory.is_empty() { "Home folder".into() } else { c.working_directory.clone() }),
+            ("Output", if c.shows_output { "Show output" } else { "Silent" }.into()),
+        ];
+        if !c.arguments.is_empty() {
+            let name = |(i, a): (usize, &commands::Argument)| format!("$args[{i}] · {}{}", a.name, if a.is_optional { " (optional)" } else { "" });
+            info.push(("Arguments", c.arguments.iter().enumerate().map(name).collect::<Vec<_>>().join(", ")));
         }
-        rows
+        if c.requires_confirmation {
+            info.push(("Confirmation", "Required before running".into()));
+        }
+        let edit = Action::new("edit", "Edit Custom Command", "Ctrl+E");
+        let create = Action::new("create", "Create Custom Command", "Ctrl+N");
+        let delete = Action::new("delete", "Delete Custom Command", "Ctrl+X");
+        let actions = if c.is_enabled {
+            vec![Action::new("run", "Run Command", ""), edit, create, Action::new("toggle", "Disable Command", ""), delete]
+        } else {
+            vec![Action::new("toggle", "Enable Command", ""), edit, create, delete]
+        };
+        json!({ "id": c.id, "name": c.name, "command": c.command, "symbol": c.symbol, "isEnabled": c.is_enabled, "info": info,
+                "highlights": query::highlights(text.as_str().unwrap_or(""), &c.name), "actions": actions })
     }
 
     fn command_action(self: &Arc<Self>, id: &str, action: &str) -> Result<Outcome> {
         self.commands_on()?;
+        if action == "create" {
+            *lock(&self.chosen) = None;
+            return Ok(Outcome::View("command-editor".into()));
+        }
         let command = self.library.get(id).ok_or("That command was deleted.")?;
         match action {
             "open" | "run" => self.run_command(id, vec![]),
@@ -662,9 +877,10 @@ impl Inner {
                 *lock(&self.chosen) = Some(id.into());
                 Ok(Outcome::View("command-editor".into()))
             }
-            "create" => {
-                *lock(&self.chosen) = None;
-                Ok(Outcome::View("command-editor".into()))
+            "hide" => {
+                self.library.save(CustomCommand { shows_in_root_search: false, ..command })?;
+                self.host.commands_changed();
+                Ok(Outcome::Refresh)
             }
             "toggle" => {
                 self.library.save(CustomCommand { is_enabled: !command.is_enabled, ..command })?;
@@ -710,7 +926,7 @@ impl Inner {
     }
 
     fn start_command(self: &Arc<Self>, command: &CustomCommand, values: Vec<String>) -> Result<Outcome> {
-        let host = self.host.clone();
+        let (host, inner) = (self.host.clone(), Arc::downgrade(self));
         let quiet = !command.shows_output;
         let confirm = command.shows_confirmation;
         let started = run::start(command, values, self.files.home(), move |event| match event {
@@ -721,7 +937,12 @@ impl Inner {
                 if quiet {
                     let last = run::last_line(&done.log).map(|l| l.chars().take(160).collect::<String>());
                     match done.state {
-                        State::Failed => host.toast(&format!("{} failed: {}", done.name, last.unwrap_or_else(|| exit_text(done.exit_code)))),
+                        State::Failed => {
+                            if let Some(inner) = inner.upgrade() {
+                                inner.failed(&format!("“{}” Failed", done.name), last.unwrap_or_else(|| exit_text(done.exit_code)), None);
+                                host.show_view("confirm");
+                            }
+                        }
                         State::Succeeded if confirm => host.toast(&last.unwrap_or_else(|| format!("Ran {}", done.name))),
                         _ => {}
                     }
@@ -730,7 +951,25 @@ impl Inner {
             }
         })?;
         *lock(&self.run) = Some(started);
-        Ok(if quiet { Outcome::Close } else { Outcome::View("output".into()) })
+        if !quiet {
+            self.show_output()?;
+        }
+        Ok(Outcome::Close)
+    }
+
+    /// A window of its own, which stays open while the panel comes and goes.
+    fn show_output(&self) -> Result {
+        // One that is already open turns to the newest run.
+        self.host.emit("command-started", Value::Null);
+        self.host.open_window(Window {
+            name: "output".into(),
+            page: "output.html".into(),
+            title: "Command Output".into(),
+            width: 720.0,
+            height: 460.0,
+            decorations: true,
+            ..Window::default()
+        })
     }
 
     fn import(&self) {
@@ -739,7 +978,9 @@ impl Inner {
         let known: Vec<String> = self.library.all().iter().map(|c| c.name.to_lowercase()).collect();
         let new: Vec<_> = found.iter().filter(|c| !known.contains(&c.name.trim().to_lowercase())).cloned().collect();
         if new.is_empty() {
-            self.host.toast(if found.is_empty() { "No script commands in that folder" } else { "Those scripts are already here" });
+            let why = if found.is_empty() { "No Raycast script commands were found in this folder." } else { "Every script in this folder is already in your library." };
+            self.failed("Nothing to Import", why.into(), None);
+            self.host.show_view("confirm");
             return;
         }
         let count = if new.len() == 1 { "1 command".into() } else { format!("{} commands", new.len()) };
@@ -771,7 +1012,6 @@ impl Inner {
         apps.iter()
             .filter(|a| matches(text, &a.name))
             .map(|a| Row {
-                badges: vec![],
                 id: format!("app:{}", a.id),
                 title: a.name.clone(),
                 subtitle: a.publisher.clone(),
@@ -779,6 +1019,7 @@ impl Inner {
                 section: "Applications".into(),
                 has_icon: a.icon.is_some(),
                 symbol: "app".into(),
+                badges: vec![],
                 highlights: query::highlights(text, &a.name),
                 actions: {
                     let mut actions = vec![Action::new("open", "Uninstall Application", "")];
@@ -832,7 +1073,13 @@ impl Inner {
         std::thread::spawn(move || {
             if matches!(app.removal, Removal::Store(_)) {
                 let done = inner.ops.uninstall(&app);
-                return inner.host.toast(&done.map_or_else(|e| e, |()| format!("{} was uninstalled", app.name)));
+                return match done {
+                    Ok(()) => inner.host.toast(&format!("{} was uninstalled", app.name)),
+                    Err(e) => {
+                        inner.failed(&format!("Couldn’t Uninstall {}", app.name), e, None);
+                        inner.host.show_view("confirm");
+                    }
+                };
             }
             // Uninstallers start others and exit early, so the registry entry tells when it is over.
             let (pause, limit) = if cfg!(test) { (10, 5) } else { (2_000, 1_800) };
@@ -893,7 +1140,14 @@ impl Inner {
                 self.host.toast(&if added == 1 { "Imported 1 command".into() } else { format!("Imported {added} commands") });
                 return Ok(Outcome::View("commands".into()));
             }
-            Job::Uninstall(app) => self.uninstall(app)?,
+            Job::Dismiss => {}
+            Job::OpenSettings(page) => self.ops.open(page)?,
+            Job::Uninstall(app) => {
+                let title = format!("Couldn’t Uninstall {}", app.name);
+                if let Err(e) = self.uninstall(app) {
+                    return Ok(self.failed(&title, e, None));
+                }
+            }
             Job::RemoveLeftovers(paths) => {
                 self.ops.recycle(&paths)?;
                 *lock(&self.leftovers) = None;

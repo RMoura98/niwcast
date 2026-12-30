@@ -1,10 +1,6 @@
-// The views of files-system. Lists the app can draw itself (volume, custom commands, applications) have no entry here.
-const el = (tag, cls, text) => {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text != null) node.textContent = text;
-  return node;
-};
+// The views of files-system. The app draws the list of applications itself.
+import { el, release, stage } from './preview.js';
+
 const button = (cls, text, run) => {
   const node = el('button', cls, text);
   node.type = 'button';
@@ -28,38 +24,85 @@ const attempt = async (ctx, work) => {
   try { return await work(); } catch (e) { ctx.status(String(e), true); }
 };
 
+/** The name with the matched letters in bold. */
+const marked = (node, text, highlights) => {
+  let from = 0;
+  for (const [a, b] of highlights) { node.append(text.slice(from, a), el('b', '', text.slice(a, b))); from = b; }
+  node.append(text.slice(from));
+  return node;
+};
+const information = (facts) => {
+  const table = el('dl');
+  for (const [label, value] of facts) {
+    if (!value) continue;
+    const line = el('div'), out = el('dd', '', value);
+    out.title = value;
+    line.append(el('dt', '', label), out);
+    table.append(line);
+  }
+  return [el('h2', '', 'Information'), table];
+};
+const empty = (symbol, title, detail) => {
+  const box = el('div', 'nothing');
+  if (symbol) box.append(symbol);
+  box.append(el('strong', '', title));
+  if (detail) box.append(el('p', '', detail));
+  return box;
+};
+/** The same keys in every list here. */
+const move = (e, at, n) => {
+  if (e.ctrlKey || e.altKey || e.shiftKey || !n) return null;
+  switch (e.key) {
+    case 'ArrowDown': return at === n - 1 ? 0 : at + 1;
+    case 'ArrowUp': return at === 0 ? n - 1 : at - 1;
+    case 'PageDown': return Math.min(n - 1, at + 7);
+    case 'PageUp': return Math.max(0, at - 7);
+    default: return null;
+  }
+};
+/** Enter on a button that Tab reached presses that one, such as Cancel, and not the view's first action. */
+const presses = (e) => {
+  if (e.key !== 'Enter' || e.repeat || document.activeElement?.tagName !== 'BUTTON') return false;
+  document.activeElement.click();
+  return true;
+};
+/** Ctrl+X deletes the row, but still cuts text that is selected in the search field. */
+const cuts = (e) => {
+  const box = document.activeElement;
+  if (!e.ctrlKey || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'x' || box?.tagName !== 'INPUT' || box.selectionStart === box.selectionEnd) return false;
+  document.execCommand('cut');
+  return true;
+};
+
 /* Search Files */
 
-const FILTERS = [['all', 'All Types'], ['folders', 'Folders'], ['documents', 'Documents'], ['images', 'Images'],
-  ['audio', 'Audio'], ['videos', 'Videos'], ['archives', 'Archives']];
-const EMPTY = { all: 'No files found', folders: 'No folders found', documents: 'No documents found', images: 'No images found',
-  audio: 'No audio found', videos: 'No videos found', archives: 'No archives found' };
+// Titles and order from Tinycast (AGPL-3.0): Tinycast/Features/FileSearch/Model/FileSearchFilter.swift
+const FILTERS = [['all', 'All Types', 'types', 'No files found'], ['folders', 'Folders', 'folder', 'No folders found'],
+  ['documents', 'Documents', 'document', 'No documents found'], ['images', 'Images', 'image', 'No images found'],
+  ['audio', 'Audio', 'wave', 'No audio found'], ['videos', 'Videos', 'film', 'No videos found'],
+  ['archives', 'Archives', 'archive', 'No archives found']];
 
 const files = () => {
-  let root, ctx, list, pane, chips, rows = [], at = 0, text = '', filter = 'all', ticket = 0, look = 0, icons = new Map(), was = null, shown = null;
+  let root, ctx, list, pane, state = {}, rows = [], at = 0, text = '', filter = 'all', ticket = 0, look = 0, icons = new Map(), shown = null, large = false;
 
   const search = async (keep) => {
     const mine = ++ticket;
     const answer = await attempt(ctx, () => ctx.call('files', { query: text, filter }));
-    if (!answer || mine !== ticket) return;
+    if (!answer || mine !== ticket || !root) return;
     const path = keep && rows[at]?.path;
     rows = answer.rows;
     at = Math.max(0, rows.findIndex((r) => r.path === path));
-    draw(answer.status);
+    state = answer.status;
+    draw();
   };
-  const status = (s) => {
-    if (!s.on) return ctx.status('File Search is turned off in Settings.', true);
-    if (s.building) return ctx.status(`Indexing… ${s.count.toLocaleString()} items`);
-    if (s.failed) return ctx.status('None of the folders in Search Scopes can be read.', true);
-    ctx.status(`${s.count.toLocaleString()} items`);
-  };
-  const name = (row) => {
-    const node = el('span', 'title');
-    let from = 0;
-    if (row.isDir && row.parent) node.append(el('i', '', `${row.parent} › `));
-    for (const [a, b] of row.highlights) { node.append(row.name.slice(from, a), el('b', '', row.name.slice(a, b))); from = b; }
-    node.append(row.name.slice(from));
-    return node;
+  const status = () => ctx.status(!state.on ? '' : state.building ? `Indexing… ${state.count.toLocaleString()} items` : `${state.count.toLocaleString()} items`);
+  /** Why there is no row, or null while a first answer is on its way. */
+  const reason = () => {
+    const blank = !text.trim();
+    if (!state.on) return ['search', 'File Search is turned off', 'Turn on “Enable File Search” in Settings.'];
+    if (state.building) return ['archive', 'Indexing your files…', `${state.count.toLocaleString()} items so far. Results appear when it finishes.`];
+    if (state.failed) return ['warning', 'Couldn’t build the file index', 'None of the folders in Search Scopes can be read. Check them in Settings, then run Rebuild File Index.'];
+    return [null, blank && filter === 'all' ? 'Type to search files and folders' : FILTERS.find((f) => f[0] === filter)[3]];
   };
   /** One icon per kind of file, except where each file has its own. */
   const icon = (row, box) => {
@@ -71,28 +114,43 @@ const files = () => {
       if (!url || !box.isConnected) return;
       const img = el('img');
       img.alt = '';
+      img.draggable = false;
       img.src = url;
       box.replaceChildren(img);
     });
   };
-  const seen = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+  const seen = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); icon(e.target.row, e.target.firstChild); }
   });
-  const draw = (s) => {
+  const draw = () => {
+    status();
+    root.classList.toggle('none', !rows.length);
+    if (!rows.length) {
+      const [symbol, title, detail] = reason();
+      list.replaceChildren(empty(symbol && ctx.icon(symbol), title, detail));
+      return select(0);
+    }
     list.replaceChildren(el('h2', '', text.trim() ? 'Results' : 'Recent'));
     rows.forEach((row, i) => {
-      const node = el('div', 'row');
+      const node = el('div', 'row'), title = el('span', 'title');
       node.setAttribute('role', 'option');
-      node.append(el('span', 'icon'), name(row));
+      // Half the hits are some `src`, so a folder is named by where it sits.
+      if (row.isDir && row.parent) title.append(el('i', '', `${row.parent}/`));
+      node.append(el('span', 'icon'), marked(title, row.name, row.highlights));
       node.title = row.path;
       node.row = row;
       node.onclick = () => select(i);
       node.ondblclick = () => act('open');
+      node.draggable = true;
+      node.ondragstart = (e) => {
+        // Windows takes over from here, so the file itself can land in another program.
+        e.preventDefault();
+        select(i);
+        attempt(ctx, () => ctx.call('dragFile', { path: row.path }));
+      };
       list.append(node);
-      if (seen) seen.observe(node); else icon(row, node.firstChild);
+      seen.observe(node);
     });
-    if (!rows.length) list.append(el('p', 'empty', text.trim() || !s.on || s.building ? (s.building || !s.on ? '' : EMPTY[filter]) : 'Type to search files and folders'));
-    status(s);
     select(at);
   };
   const select = (i) => {
@@ -100,87 +158,208 @@ const files = () => {
     nodes[at]?.removeAttribute('aria-selected');
     at = i;
     const row = rows[at];
-    if (!row) { ctx.actions([]); pane.replaceChildren(); shown = null; return; }
+    if (!row) {
+      look++;
+      release(pane);
+      pane.replaceChildren();
+      shown = null;
+      return ctx.actions([]);
+    }
     nodes[at].setAttribute('aria-selected', 'true');
     if (at === 0) list.scrollTop = 0; else nodes[at].scrollIntoView({ block: 'nearest' });
     ctx.actions(row.actions.map((a) => ({ ...a, run: () => act(a.id) })));
-    if (shown !== row.path) preview(row);
+    if (shown === row.path) return;
+    preview(row);
+    if (large) attempt(ctx, () => ctx.call('quickLook', { path: row.path }));
   };
   const act = (action) => attempt(ctx, async () => {
     const row = rows[at];
     if (!row) return;
+    if (action === 'quick-look') {
+      large = await ctx.call('quickLook', { path: row.path, toggle: true });
+      if (large) release(pane); // One of them playing is enough.
+      return;
+    }
     const done = await ctx.call('fileAction', { path: row.path, action });
     if (done.kind === 'refresh') search(true); else follow(ctx, done);
   });
   const preview = async (row) => {
     const mine = ++look;
     shown = row.path;
+    release(pane);
     const p = await ctx.call('preview', { path: row.path }).catch(() => null);
     if (mine !== look || !root) return;
-    const stage = el('div', 'stage');
-    if (p?.image) {
-      const img = el('img');
-      img.alt = '';
-      img.src = p.image;
-      stage.append(img);
-    } else if (p?.text) stage.append(el('pre', '', p.text));
-    else stage.append(ctx.icon(row.isDir ? 'folder' : 'file'));
-    const info = el('dl');
     const date = (ms) => ms && new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    for (const [label, value] of [['Name', p?.name], ['Where', p?.where], ['Type', p?.type], ['Size', p?.size],
-      ['Created', date(p?.created)], ['Modified', date(p?.modified)], ['Stored', p?.online && 'Online only']]) {
-      if (value) { const v = el('dd', '', value); v.title = value; info.append(el('dt', '', label), v); }
-    }
-    pane.replaceChildren(stage, info);
+    pane.replaceChildren(stage(p, row.path, ctx), ...information([['Name', p?.name], ['Where', p?.where], ['Type', p?.type], ['Size', p?.size],
+      ['Created', date(p?.created)], ['Modified', date(p?.modified)], ['Stored', p?.online && 'Online only']]));
   };
-  const choose = (next) => {
-    filter = next;
-    [...chips.children].forEach((c, i) => c.setAttribute('aria-pressed', String(FILTERS[i][0] === filter)));
-    at = 0;
-    search();
+  const closeLarge = () => {
+    if (!large) return false;
+    ctx.call('closeQuickLook').catch(() => {});
+    return true;
   };
   return {
     placeholder: 'Search files and folders...',
     mount(r, c) {
-      [root, ctx, rows, at, text, filter, shown] = [r, c, [], 0, '', 'all', null];
+      [root, ctx, rows, at, text, filter, shown, large, state] = [r, c, [], 0, '', 'all', null, false, {}];
       icons = new Map();
-      chips = el('nav');
-      chips.title = 'Tab and Shift+Tab change the type';
-      for (const [id, label] of FILTERS) chips.append(button('chip', label, () => choose(id)));
-      chips.firstChild.setAttribute('aria-pressed', 'true');
       list = el('div', 'found');
       list.setAttribute('role', 'listbox');
       pane = el('aside');
-      const both = el('div', 'files');
-      both.append(list, pane);
-      root.append(chips, both);
-      was = null;
+      // A click on play must not take typing away from the search field.
+      pane.addEventListener('mouseup', () => { if (!String(getSelection())) ctx.searchVisible(true); });
+      root.classList.add('split');
+      root.append(list, pane);
+      ctx.filter?.(FILTERS, filter, (id) => { filter = id; at = 0; });
+      ctx.on('quick-look-closed', () => {
+        large = false;
+        if (root && rows[at]) preview(rows[at]); // It may have been playing.
+      });
       ctx.on('files', (s) => {
-        status(s);
+        const before = state;
+        state = s;
+        if (!rows.length && s.building) return draw();
+        status();
         // The first index has just arrived, or files changed while the person was only looking.
-        const now = `${s.building} ${s.count}`;
-        if (was !== null && now !== was && (!s.building || !rows.length) && at === 0) search(true);
-        was = now;
+        if ((s.count !== before.count || s.building !== before.building) && !s.building && at === 0) search(true);
       });
     },
     query(t) { text = t; at = 0; search(); },
     key(e) {
-      const n = rows.length, plain = !e.ctrlKey && !e.altKey;
-      const go = (i) => { if (n) select(Math.max(0, Math.min(n - 1, i))); return true; };
-      if (!plain) return false;
-      if (e.key === 'Tab') {
-        const i = FILTERS.findIndex((f) => f[0] === filter);
-        choose(FILTERS[(i + (e.shiftKey ? FILTERS.length - 1 : 1)) % FILTERS.length][0]);
-        return true;
-      }
-      if (e.shiftKey) return false;
-      if (e.key === 'ArrowDown') return go(at === n - 1 ? 0 : at + 1);
-      if (e.key === 'ArrowUp') return go(at === 0 ? n - 1 : at - 1);
-      if (e.key === 'PageDown') return go(at + 7);
-      if (e.key === 'PageUp') return go(at - 7);
-      return false;
+      if (cuts(e)) return true;
+      if (e.key === 'Tab') return true;
+      const to = move(e, at, rows.length);
+      if (to === null) return false;
+      select(to);
+      return true;
     },
-    unmount() { ticket++; look++; root = null; seen?.disconnect(); },
+    back: closeLarge,
+    unmount() {
+      ticket++;
+      look++;
+      release(pane);
+      closeLarge();
+      root = null;
+      seen.disconnect();
+    },
+  };
+};
+
+/* Set Volume */
+
+const volume = () => {
+  let ctx, bar, read, picture;
+  const draw = () => {
+    const n = Number(bar.value);
+    read.textContent = `${n}%`;
+    bar.style.setProperty('--level', `${n}%`);
+    picture.replaceChildren(ctx.icon(n === 0 ? 'mute' : 'volume'));
+  };
+  return {
+    placeholder: '',
+    async mount(root, c) {
+      ctx = c;
+      ctx.searchVisible(false);
+      const now = await attempt(ctx, () => ctx.call('volume'));
+      if (!root.isConnected || !now) return;
+      const box = el('div', 'ask');
+      const line = el('div', 'slider');
+      bar = el('input');
+      bar.type = 'range';
+      [bar.min, bar.max, bar.step, bar.value] = [0, 100, 1, now.percent];
+      bar.setAttribute('aria-label', 'Output volume');
+      bar.oninput = draw;
+      read = el('span');
+      picture = el('div');
+      line.append(picture, bar, read);
+      const set = () => attempt(ctx, async () => follow(ctx, await ctx.call('setVolume', { percent: Number(bar.value) })));
+      const buttons = el('div', 'buttons');
+      buttons.append(button('', 'Cancel', () => ctx.back()), button('main', 'Set Volume', set));
+      box.append(el('h1', '', 'Set Volume'), el('p', '', 'Choose the output volume.'), line, buttons);
+      root.append(box);
+      draw();
+      ctx.actions([{ id: 'set', label: 'Set Volume', keys: [], run: set }]);
+      bar.focus();
+    },
+    query() {},
+    key(e) {
+      if (!bar || e.ctrlKey || e.altKey) return false;
+      const by = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 10, PageDown: -10, Home: -100, End: 100 }[e.key];
+      if (by) {
+        const n = Number(bar.value) + by;
+        bar.value = Math.abs(by) === 5 ? Math.round(n / 5) * 5 : n;
+        draw();
+      }
+      return !!by || (e.key === 'Enter' && e.repeat) || presses(e);
+    },
+    unmount() { bar = null; },
+  };
+};
+
+/* Search Custom Commands */
+
+const commands = () => {
+  let root, ctx, list, pane, rows = [], any = false, at = 0, text = '', ticket = 0;
+  const create = { id: 'create', label: 'Create Custom Command', keys: ['Ctrl', 'N'], run: () => act('create') };
+  const act = (action) => attempt(ctx, async () => {
+    const done = await ctx.call('commandAction', { id: rows[at]?.id ?? '', action });
+    if (done.kind === 'refresh') search(true); else follow(ctx, done);
+  });
+  const search = async (keep) => {
+    const mine = ++ticket;
+    const found = await attempt(ctx, () => ctx.call('commands', { query: text }));
+    if (!found || mine !== ticket || !root) return;
+    const id = keep && rows[at]?.id;
+    ({ rows, any } = found);
+    at = Math.max(0, rows.findIndex((r) => r.id === id));
+    root.classList.toggle('none', !rows.length);
+    list.replaceChildren(...rows.map((row, i) => {
+      const node = el('div', 'row'), icon = el('span', 'icon');
+      node.setAttribute('role', 'option');
+      icon.append(ctx.icon(SYMBOLS.includes(row.symbol) ? row.symbol : 'code'));
+      node.append(icon, marked(el('span', 'title'), row.name, row.highlights), el('span', 'accessory', row.isEnabled ? '' : 'Disabled'));
+      node.onclick = () => select(i);
+      node.ondblclick = () => act(row.actions[0].id);
+      return node;
+    }));
+    if (!rows.length) list.append(empty(null, any ? 'No matching commands' : 'No custom commands yet'));
+    select(at);
+  };
+  const select = (i) => {
+    const nodes = list.querySelectorAll('.row');
+    nodes[at]?.removeAttribute('aria-selected');
+    at = i;
+    const row = rows[at];
+    if (!row) {
+      pane.replaceChildren();
+      return ctx.actions([create]);
+    }
+    nodes[at].setAttribute('aria-selected', 'true');
+    nodes[at].scrollIntoView({ block: 'nearest' });
+    ctx.actions(row.actions.map((a) => ({ ...a, run: () => act(a.id) })));
+    const box = el('div', 'stage');
+    box.append(el('pre', '', row.command));
+    pane.replaceChildren(box, ...information(row.info));
+  };
+  return {
+    placeholder: 'Search custom commands...',
+    mount(r, c) {
+      [root, ctx, rows, at, text] = [r, c, [], 0, ''];
+      list = el('div', 'found');
+      list.setAttribute('role', 'listbox');
+      pane = el('aside', 'script');
+      root.classList.add('split');
+      root.append(list, pane);
+    },
+    query(t) { text = t; at = 0; search(); },
+    key(e) {
+      if (cuts(e)) return true;
+      const to = move(e, at, rows.length);
+      if (to === null) return false;
+      select(to);
+      return true;
+    },
+    unmount() { ticket++; root = null; },
   };
 };
 
@@ -212,17 +391,18 @@ const confirm = () => {
       if (q.message) box.append(el('p', '', q.message));
       if (q.detail) box.append(el('pre', '', q.detail));
       const buttons = el('div', 'buttons');
-      buttons.append(button('', 'Cancel', () => answer(false)), button(q.danger ? 'danger' : 'main', q.confirm, () => answer(true)));
+      if (q.cancel) buttons.append(button('', 'Cancel', () => answer(false)));
+      buttons.append(button(q.danger ? 'danger' : 'main', q.confirm, () => answer(true)));
       box.append(buttons);
       root.append(box);
       ctx.actions([
         { id: 'yes', label: q.confirm, keys: [], run: () => answer(true) },
-        { id: 'no', label: 'Cancel', keys: [], run: () => answer(false) },
+        ...(q.cancel ? [{ id: 'no', label: 'Cancel', keys: [], run: () => answer(false) }] : []),
       ]);
     },
     query() {},
     // A held Enter picked the command and must not answer the question too. Rust checks this as well.
-    key: (e) => e.key === 'Enter' && e.repeat,
+    key: (e) => (e.key === 'Enter' && e.repeat) || presses(e),
     back() { if (question) { answer(false); return true; } return false; },
     unmount() { question = null; },
   };
@@ -411,80 +591,6 @@ const ask = () => {
   };
 };
 
-/* Output of a custom command */
-
-const WORDS = { running: 'Running', succeeded: 'Finished', failed: 'Failed', stopped: 'Stopped' };
-const output = () => {
-  let root, ctx, log, head, now, revision, timer, loading;
-  const load = async () => {
-    if (loading) return;
-    loading = true;
-    now = await attempt(ctx, () => ctx.call('output'));
-    loading = false;
-    if (!root) return;
-    if (!now) { root.replaceChildren(el('p', 'empty', 'No custom command has run yet')); return ctx.actions([]); }
-    revision = now.revision;
-    log.textContent = now.log;
-    log.scrollTop = log.scrollHeight;
-    draw();
-  };
-  const seconds = () => {
-    const s = (now.state === 'running' ? now.millis + performance.now() - now.at : now.millis) / 1000;
-    return s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`;
-  };
-  const draw = () => {
-    now.at = performance.now();
-    const code = now.state === 'failed' && now.exitCode != null ? ` with exit code ${now.exitCode}` : '';
-    const dot = el('span', `dot ${now.state}`);
-    const state = el('span', 'state');
-    head.replaceChildren(dot, el('strong', '', now.name), el('code', '', now.command), state);
-    const tick = () => { state.textContent = `${WORDS[now.state]}${code} · ${seconds()}`; };
-    clearInterval(timer);
-    if (now.state === 'running') timer = setInterval(tick, 100);
-    tick();
-    const copy = { id: 'copy', label: 'Copy Output', keys: ['Ctrl', 'Shift', 'C'], run: () => attempt(ctx, async () => {
-      await navigator.clipboard.writeText(log.textContent);
-      ctx.status('Output copied');
-    }) };
-    const stop = { id: 'stop', label: 'Stop', keys: [], run: () => attempt(ctx, () => ctx.call('stopCommand', { run: now.run })) };
-    const again = { id: 'again', label: 'Run Again', keys: ['Ctrl', 'R'], run: () => attempt(ctx, async () => {
-      const done = await ctx.call('rerunCommand');
-      if (done.value === 'output') load(); else follow(ctx, done);
-    }) };
-    ctx.actions(now.state === 'running' ? [stop, copy] : [copy, again]);
-  };
-  return {
-    placeholder: '',
-    mount(r, c) {
-      [root, ctx, now, loading] = [r, c, null, false];
-      ctx.searchVisible(false);
-      head = el('div', 'head');
-      log = el('pre', 'log');
-      log.tabIndex = 0;
-      root.append(head, log);
-      ctx.on('output', (o) => {
-        if (!now || loading || o.run !== now.run || o.revision <= revision) return;
-        // A missed step, or a log whose start was dropped: read it whole.
-        if (o.trimmed || o.revision !== revision + 1) return void load();
-        const following = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
-        log.append(o.text);
-        revision = o.revision;
-        if (following) log.scrollTop = log.scrollHeight;
-      });
-      ctx.on('command-done', (o) => { if (o.run === now?.run || !now) load(); });
-      load();
-    },
-    query() {},
-    key(e) {
-      const step = { ArrowDown: 40, ArrowUp: -40, PageDown: 260, PageUp: -260, Home: -1e9, End: 1e9 }[e.key];
-      if (step) log.scrollTop += step;
-      // Enter that started the command must not stop it.
-      return !!step || (e.key === 'Enter' && e.repeat);
-    },
-    unmount() { root = null; clearInterval(timer); },
-  };
-};
-
 /* What an uninstalled program left behind */
 
 const leftovers = () => {
@@ -562,6 +668,7 @@ export default {
   confirm: confirm(),
   'command-editor': editor(),
   'command-arguments': ask(),
-  output: output(),
+  volume: volume(),
+  commands: commands(),
   leftovers: leftovers(),
 };

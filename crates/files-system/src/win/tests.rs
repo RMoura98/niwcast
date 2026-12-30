@@ -79,3 +79,55 @@ fn volume_round_trip() {
         assert!((audio::volume().unwrap().level - v.level).abs() < 0.02);
     }
 }
+
+#[test]
+fn places_a_box_on_the_display() {
+    let (x, y) = share::screen(0.0, 200.0, 100.0).unwrap();
+    let (x2, y2) = share::screen(1.0, 200.0, 100.0).unwrap();
+    assert!(x == x2 && y2 > y);
+    assert!(!share::show_window("niwcast-no-such-window", None));
+}
+
+/// Two pages of 200 by 100 points, the first with a line of text.
+fn small_pdf() -> Vec<u8> {
+    let text = "BT /F1 24 Tf 20 40 Td (Niwcast) Tj ET";
+    let page = |more: &str| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] {more} >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".into(),
+        page("/Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >>"),
+        page(""),
+        format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let mut out = String::from("%PDF-1.4\n");
+    let mut places = String::new();
+    for (i, object) in objects.iter().enumerate() {
+        places += &format!("{:010} 00000 n \n", out.len());
+        out += &format!("{} 0 obj\n{object}\nendobj\n", i + 1);
+    }
+    let start = out.len();
+    out += &format!("xref\n0 7\n0000000000 65535 f \n{places}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n");
+    out.into_bytes()
+}
+
+#[test]
+fn draws_pdf_pages() {
+    let file = temp_dir("pdf").join("ü two pages.pdf");
+    std::fs::write(&file, small_pdf()).unwrap();
+    let path = file.to_str().unwrap();
+    // Wine has no PDF reader.
+    if std::env::var_os("WINEPREFIX").is_some() {
+        assert!(share::pdf_pages(path, 10).is_none());
+        return;
+    }
+    let pages = share::pdf_pages(path, 10).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!((pages[0].0 / pages[0].1 - 2.0).abs() < 0.05);
+    let png = share::pdf_page(path, 0, 400).unwrap();
+    assert_eq!((&png[1..4], &png[16..20]), (&b"PNG"[..], &400u32.to_be_bytes()[..]));
+    assert!(share::pdf_page(path, 9, 400).is_none());
+    // Nothing keeps it open afterwards.
+    share::close_pdf();
+    std::fs::remove_file(&file).unwrap();
+}
