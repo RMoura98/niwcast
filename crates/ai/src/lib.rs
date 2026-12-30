@@ -35,8 +35,10 @@ use tray::UsageTray;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use types::{lock, Blob};
 
@@ -44,8 +46,8 @@ pub struct Ai {
     engine: Arc<Engine>,
     runner: Arc<Runner>,
     setup: Setup,
-    /// The chat whose Delete was pressed once.
-    deleting: Mutex<Option<(String, Instant)>>,
+    /// Whether the AI Chat window has the keyboard.
+    front: AtomicBool,
     /// What AI Settings opens on: a tab, or a tab and what to edit, such as `actions/new`.
     goto: Goto,
     tray: Arc<UsageTray>,
@@ -68,7 +70,7 @@ impl Ai {
         let engine = Engine::new(host, config, mcp);
         let goto = Goto::default();
         let tray = UsageTray::new(engine.clone(), goto.clone());
-        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, deleting: Mutex::new(None), goto, tray }
+        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, front: AtomicBool::new(false), goto, tray }
     }
 
     fn window(&self) -> Result {
@@ -135,37 +137,6 @@ impl Feature for Ai {
         }]
     }
 
-    fn rows(&self, view: &str, query: &str) -> Result<Vec<Row>> {
-        if view != "history" {
-            return Ok(vec![]);
-        }
-        let items = self.engine.list(query)?;
-        Ok(items
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|i| {
-                let pinned = i["pinned"] == true;
-                Row {
-                    id: format!("chat.{}", i["id"].as_str().unwrap_or("")),
-                    title: i["title"].as_str().unwrap_or("").into(),
-                    subtitle: i["preview"].as_str().unwrap_or("").into(),
-                    accessory: if i["streaming"] == true { "Answering…".into() } else { ago(types::now_ms() - i["updated"].as_i64().unwrap_or(0)) },
-                    section: if pinned { "Pinned".into() } else { "Chats".into() },
-                    symbol: if pinned { "pin".into() } else { "chat".into() },
-                    actions: vec![
-                        Action::new("open", "Open in Quick AI", ""),
-                        Action::new("window", "Open in AI Chat", "Ctrl+J"),
-                        Action::new("copy", "Copy Chat", "Ctrl+Shift+C"),
-                        Action::new("pin", if pinned { "Unpin" } else { "Pin" }, "Ctrl+Shift+P"),
-                        Action::new("delete", "Delete", "Ctrl+Shift+X"),
-                    ],
-                    ..Default::default()
-                }
-            })
-            .collect())
-    }
-
     fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome> {
         let settings = |at: String| {
             *lock(&self.goto) = Some(at);
@@ -181,39 +152,6 @@ impl Feature for Ai {
             self.runner.start(a)?;
             return Ok(Outcome::Close);
         }
-        if let Some(chat) = id.strip_prefix("chat.") {
-            let pressed = lock(&self.deleting).take();
-            match action {
-                "window" => {
-                    self.engine.to_window(chat, "");
-                    self.window()?;
-                    return Ok(Outcome::Close);
-                }
-                "copy" => {
-                    self.engine.copy(chat)?;
-                    return Ok(Outcome::Status("Chat copied".into()));
-                }
-                "pin" => {
-                    self.engine.change_saved(|h| {
-                        let pinned = h.item(chat).is_some_and(|i| i.pinned);
-                        h.set_pinned(chat, !pinned)
-                    })?;
-                    return Ok(Outcome::Refresh);
-                }
-                "delete" if pressed.is_some_and(|(p, at)| p == chat && at.elapsed() < Duration::from_secs(5)) => {
-                    self.engine.delete(chat)?;
-                    return Ok(Outcome::Refresh);
-                }
-                "delete" => {
-                    *lock(&self.deleting) = Some((chat.into(), Instant::now()));
-                    return Ok(Outcome::Status("Press again to delete this chat. It can't be undone.".into()));
-                }
-                _ => {
-                    self.engine.next("quick", chat, "");
-                    return Ok(Outcome::View("quick".into()));
-                }
-            }
-        }
         Ok(match id {
             "ask" => {
                 // A failure shows in the chat view, with the question still there to send.
@@ -223,6 +161,11 @@ impl Feature for Ai {
                 Outcome::View("quick".into())
             }
             "quick-ai" => Outcome::View("quick".into()),
+            // A second press of its hotkey puts it away.
+            "ai-chat" if self.front.swap(false, Ordering::SeqCst) => {
+                self.engine.host.close_window("chat");
+                Outcome::Close
+            }
             "ai-chat" => {
                 self.window()?;
                 Outcome::Close
@@ -238,16 +181,20 @@ impl Feature for Ai {
         match method {
             "open" => e.open(text(&args, "surface")?, args["id"].as_str(), args["new"] == true),
             "leave" => {
+                self.front.store(false, Ordering::SeqCst);
                 e.leave(text(&args, "surface")?);
                 Ok(Value::Null)
             }
+            "front" => {
+                self.front.store(args["on"] == true, Ordering::SeqCst);
+                Ok(Value::Null)
+            }
             "chat" => e.show(id()?),
-            "send" => {
-                let files: Vec<Blob> = match args.get("files") {
-                    Some(f) => serde_json::from_value(f.clone()).map_err(|_| "Those files could not be read.")?,
-                    None => vec![],
-                };
-                e.send(id()?, text(&args, "text")?, files)
+            "peek" => e.peek(id()?),
+            "send" => e.send(id()?, text(&args, "text")?, files(&args)?.unwrap_or_default()),
+            "keepUnsent" => {
+                e.keep_unsent(id()?, args["text"].as_str(), files(&args)?);
+                Ok(Value::Null)
             }
             "stop" => {
                 e.stop(id()?);
@@ -330,7 +277,7 @@ impl Feature for Ai {
             }
             // The switches the AI Settings view repeats from the settings page.
             "setPref" => {
-                let key = Some(text(&args, "key")?).filter(|k| ["enabled", "mcpEnabled", "quickEnabled"].contains(k));
+                let key = Some(text(&args, "key")?).filter(|k| ["enabled", "mcpEnabled", "quickEnabled", "webSearch"].contains(k));
                 let mut all = json!(e.prefs());
                 all[key.ok_or("The page can't change that setting.")?] = json!(args["value"] == true);
                 e.host.save_settings(all).map(|_| Value::Null)
@@ -432,18 +379,15 @@ impl Feature for Ai {
     }
 }
 
+/// The files a page sent along, or `None` where it said nothing about them.
+fn files(args: &Value) -> Result<Option<Vec<Blob>>> {
+    let list = args.get("files").map(|f| serde_json::from_value(f.clone()));
+    list.transpose().map_err(|_| "Those files could not be read.".into())
+}
+
 fn downloads() -> Result<PathBuf> {
     let folder = process::home().join("Downloads");
     folder.is_dir().then_some(folder).ok_or("Niwcast couldn't find your Downloads folder.".into())
-}
-
-fn ago(ms: i64) -> String {
-    match ms / 60_000 {
-        m if m < 1 => "now".into(),
-        m if m < 60 => format!("{m} min ago"),
-        m if m < 1440 => format!("{} h ago", m / 60),
-        m => format!("{} d ago", m / 1440),
-    }
 }
 
 #[cfg(test)]
