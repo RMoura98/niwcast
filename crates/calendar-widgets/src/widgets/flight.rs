@@ -318,14 +318,32 @@ pub fn view(r: &Route, asked: &str, now: Time, h24: bool) -> Value {
     let arriving = matches!(r.phase, Phase::InFlight | Phase::Landed);
     let location = if arriving { &r.to } else { &r.from }.facilities();
     let title = r.phase.title().to_string();
+    // `extra` is for a card with room for a third part.
+    let mut extra = None;
     let (status, detail) = match r.phase {
         Phase::Scheduled => (dep.as_ref().map_or(title, |t| format!("Departs {t}")), location.clone()),
-        Phase::Boarding => (title, location.clone().or(departure.clone())),
-        Phase::GateClosed => (r.from.gate.as_ref().map_or(title, |g| format!("Gate {g} closed")), departure.clone()),
-        Phase::Delayed => (title, departure.clone()),
-        Phase::InFlight => (title, arrival.clone()),
+        Phase::Boarding => {
+            extra = location.as_ref().and(departure.clone());
+            (title, location.clone().or(departure.clone()))
+        }
+        Phase::GateClosed => {
+            extra = departure.clone();
+            let status = r.from.gate.as_ref().map_or(title, |g| format!("Gate {g} closed"));
+            (status, r.from.terminal.as_ref().map(|t| format!("Terminal {t}")))
+        }
+        Phase::Delayed => {
+            extra = location.clone();
+            (title, departure.clone())
+        }
+        Phase::InFlight => {
+            extra = location.clone();
+            (title, arrival.clone())
+        }
         Phase::Landed => match (&arr, r.to.revised) {
-            (Some(t), Some(_)) => (format!("Landed {t}"), location.clone()),
+            (Some(t), Some(_)) => {
+                extra = location.clone();
+                (format!("Landed {t}"), None)
+            }
             _ => (title, location.clone()),
         },
         Phase::Cancelled => (title, Some("Check airline".into())),
@@ -334,6 +352,7 @@ pub fn view(r: &Route, asked: &str, now: Time, h24: bool) -> Value {
             None => (arrival.clone().unwrap_or(title), location.clone()),
         },
     };
+    let gate = r.from.gate.as_ref().filter(|_| matches!(r.phase, Phase::Boarding | Phase::Scheduled)).map(|g| format!("Gate {g}"));
     let progress = r.progress(now);
     let remaining = r.to.time().filter(|t| progress.is_some() && *t > now).map(|t| format!("{} left", length(t - now)));
     let end = |s: &Stop| {
@@ -343,7 +362,7 @@ pub fn view(r: &Route, asked: &str, now: Time, h24: bool) -> Value {
     };
     niwcast_feature::json!({
         "number": r.number.as_deref().unwrap_or(asked), "phase": r.phase, "phaseTitle": r.phase.title(),
-        "status": status, "detail": detail, "delay": r.delay().map(|d| format!("+{}", length(d))),
+        "status": status, "detail": detail, "extra": extra, "gate": gate, "delay": r.delay().map(|d| format!("+{}", length(d))),
         "departure": departure, "arrival": arrival, "location": location, "progress": progress, "remaining": remaining,
         "from": end(&r.from), "to": end(&r.to), "duration": r.duration().map(length),
         "distance": r.km.map(|k| format!("{k:.0} km")), "aircraft": r.aircraft,
@@ -499,6 +518,23 @@ mod tests {
         }
         let landed = Route { phase: Landed, ..sample(now()) };
         assert!(view(&landed, "X", now(), true)["status"].as_str().unwrap().starts_with("Landed "));
+    }
+
+    #[test]
+    fn each_phase_has_its_third_part() {
+        let mut r = sample(now());
+        let shown = |r: &Route| {
+            let v = view(r, "X", now(), true);
+            ["detail", "extra", "gate"].map(|k| v[k].as_str().unwrap_or("-").to_string())
+        };
+        r.phase = Phase::Scheduled;
+        assert_eq!(shown(&r), ["Gate 42 · Terminal 1", "-", "Gate 42"]);
+        r.phase = Phase::GateClosed;
+        let [detail, extra, gate] = shown(&r);
+        assert!(detail == "Terminal 1" && extra.starts_with("Dep ") && gate == "-");
+        r.phase = Phase::InFlight;
+        let [detail, extra, _] = shown(&r);
+        assert!(detail.starts_with("ETA ") && extra == "Terminal 8");
     }
 
     #[test]

@@ -271,3 +271,23 @@ fn tray_icon_comes_and_goes() {
         drop(super::tray::Tray::start(|_| {}).unwrap());
     }
 }
+
+/// Touches no window, so it isn't left out like the others.
+#[test]
+fn a_change_in_the_folder_is_heard_once() {
+    let folder = crate::files::test_folder();
+    let (sender, heard) = mpsc::channel();
+    let watch = super::folder_watch::FolderWatch::start(&folder, move || { let _ = sender.send(()); }).unwrap();
+    for n in 0..3 {
+        std::fs::write(folder.join("a.md"), n.to_string()).unwrap();
+    }
+    heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(heard.recv_timeout(Duration::from_millis(800)).is_err());
+    std::fs::write(folder.join("a.md"), "again").unwrap();
+    heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(watch.watches(&folder) && !watch.watches(&folder.join("other")));
+    drop(watch);
+    assert!(heard.recv_timeout(Duration::from_secs(5)).is_err());
+    assert!(super::folder_watch::FolderWatch::start(&folder.join("none"), || {}).is_err());
+    std::fs::remove_dir_all(&folder).unwrap();
+}

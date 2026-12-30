@@ -1,6 +1,6 @@
 //! What has the keyboard: which window, which kind of field, and what is selected in it.
 use super::Com;
-use crate::{text::Target, NOTES_TITLE};
+use crate::{text::Target, WRITING_WINDOWS};
 use unicode_normalization::UnicodeNormalization;
 use windows::core::{Interface, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
@@ -34,7 +34,7 @@ pub fn process_of(window: HWND) -> u32 {
 pub fn describe(window: HWND) -> Option<Target> {
     let process_id = process_of(window);
     // SAFETY: no arguments.
-    if process_id == 0 || process_id == unsafe { GetCurrentProcessId() } && title(window) != NOTES_TITLE {
+    if process_id == 0 || process_id == unsafe { GetCurrentProcessId() } && !WRITING_WINDOWS.contains(&title(window).as_str()) {
         return None;
     }
     Some(Target { window: window.0 as isize, process_id, program: program(process_id) })

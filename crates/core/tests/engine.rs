@@ -48,6 +48,9 @@ fn each_kind_of_result_is_found() {
     assert_eq!(ask(&engine, "g rust traits")[0], "Search Google(rust traits)");
     assert_eq!(ask(&engine, "youtube")[0], "Search YouTube()");
     assert_eq!(ask(&engine, ":rocket")[0], "🚀");
+    // Not the corner brackets, which only have the letters somewhere.
+    assert!(ask(&engine, "emoji rocket").len() < 6, "{:?}", ask(&engine, "emoji rocket"));
+    assert!(ask(&engine, "emoji rokt").contains(&"🚀".to_owned()), "{:?}", ask(&engine, "emoji rokt"));
     assert_eq!(ask(&engine, "emoji foguete")[0], "🚀");
     assert!(ask(&engine, "qqzzqq").is_empty());
     assert_eq!(ask(&engine, "#ff5733"), ["#FF5733"]);
