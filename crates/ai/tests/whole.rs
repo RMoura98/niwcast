@@ -216,8 +216,8 @@ fn text(entry: &Value) -> String {
 #[test]
 fn off_is_off() {
     let rig = Rig::new(FakeText::default());
-    rig.set(json!({ "enabled": false }));
-    assert_eq!(rig.ai.commands().len(), 1, "only the way to switch it on");
+    rig.set(json!({ "enabled": false, "quickEnabled": false }));
+    assert_eq!(rig.ai.commands().len(), 2, "only the way to switch it on, and to add a provider");
     assert!(rig.ai.search("hello").is_empty());
     assert!(rig.ai.call("open", json!({ "surface": "quick" })).unwrap_err().contains("off"));
     assert!(rig.ai.run("act.rewrite", "open", "").is_err());
@@ -492,8 +492,19 @@ fn quick_actions() {
     until("the second text", || (replaced.lock().unwrap().len() == 2).then_some(()));
     assert!(rig.call("quick", json!({})).is_null());
 
-    rig.call("saveAction", json!({ "name": "Shout", "instructions": "Louder", "preview": false }));
-    assert!(rig.ai.commands().iter().any(|c| c.title == "Shout"));
+    let shout = rig.call("saveAction", json!({ "name": "Shout", "symbol": "<b>", "instructions": "Louder", "preview": false }));
+    assert_eq!(shout["symbol"], "", "only an icon's name is kept");
+    let command = |title: &str| rig.ai.commands().into_iter().find(|c| c.title == title);
+    let made = command("Shout").unwrap();
+    assert_eq!((made.symbol.as_str(), made.actions[1].id.as_str()), ("wand", "edit"));
+    // Customize… and the settings window's buttons open AI Settings at the right place, once.
+    rig.ai.run(&made.id, "edit", "").unwrap();
+    assert_eq!(rig.call("setup", json!({ "first": true }))["goto"], json!(made.id.replace("act.", "actions/")));
+    assert!(rig.call("setup", json!({ "first": true }))["goto"].is_null());
+    rig.ai.run(&command("Create Quick Action").unwrap().id, "open", "").unwrap();
+    assert_eq!(rig.call("setup", json!({ "first": true }))["goto"], "actions/new");
+    rig.call("removeAction", json!({ "id": shout["id"] }));
+    assert!(command("Shout").is_none() && rig.calls().contains(&format!("emit: command-gone \"{}\"", made.id)));
 
     let lost = Rig::new(FakeText { selected: Some("x".into()), fails: true, ..Default::default() });
     lost.connect(&url);
@@ -503,4 +514,64 @@ fn quick_actions() {
     let none = Rig::new(FakeText::default());
     none.ai.run("act.rewrite", "open", "").unwrap();
     until("a hint", || none.calls().contains(&"toast: Select some text first.".into()).then_some(()));
+}
+
+#[test]
+fn quick_actions_without_chat() {
+    let replaced = Arc::new(Mutex::new(vec![]));
+    let rig = Rig::new(FakeText { selected: Some("bad".into()), fails: false, replaced: replaced.clone() });
+    let (url, _) = provider();
+    rig.connect(&url);
+    rig.set(json!({ "enabled": false }));
+    let titles: Vec<String> = rig.ai.commands().into_iter().map(|c| c.title).collect();
+    assert!(titles.contains(&"Rewrite".into()) && !titles.contains(&"Quick AI".into()));
+    rig.ai.run("act.fixGrammar", "open", "").unwrap();
+    until("the text", || (!replaced.lock().unwrap().is_empty()).then_some(()));
+    let calls = rig.calls();
+    let at = |c: &str| calls.iter().rposition(|x| x == c).unwrap_or_else(|| panic!("no {c}"));
+    assert!(at("open_window: progress") < at("close_window: progress"));
+    assert!(!rig.host.dir.join("chats.db").exists());
+}
+
+#[test]
+fn one_quick_action_at_a_time() {
+    // A model that starts and never ends.
+    let (url, asked) = serve(|_, s| {
+        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+        while event(s, json!({ "choices": [{ "delta": { "content": "x" } }] })) {
+            thread::sleep(Duration::from_millis(10));
+        }
+    });
+    let replaced = Arc::new(Mutex::new(vec![]));
+    let rig = Rig::new(FakeText { selected: Some("bad".into()), fails: false, replaced: replaced.clone() });
+    rig.connect(&url);
+    rig.ai.run("act.fixGrammar", "open", "").unwrap();
+    until("the first request", || (asked.lock().unwrap().len() == 1).then_some(()));
+    assert!(rig.ai.run("act.fixGrammar", "open", "").unwrap_err().contains("still working"));
+    assert_eq!(asked.lock().unwrap().len(), 1, "a second press costs nothing");
+    // Cancel, and it is free again. Nothing was put back.
+    rig.call("quickStop", json!({}));
+    rig.ai.run("act.rewrite", "open", "").unwrap();
+    until("the next request", || (asked.lock().unwrap().len() == 2).then_some(()));
+    rig.call("quickStop", json!({}));
+    assert!(replaced.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_connection_turned_off() {
+    let rig = Rig::new(FakeText::default());
+    let (url, _) = provider();
+    rig.connect(&url);
+    let id = rig.new_chat();
+    rig.ask(&id, "hello");
+    let mut c = rig.call("setup", json!({}))["connections"][0]["connection"].clone();
+    c["off"] = json!(true);
+    rig.call("saveConnection", json!({ "connection": c }));
+    let setup = rig.call("setup", json!({}));
+    assert_eq!((&setup["models"], &setup["connections"][0]["hasKey"]), (&json!([]), &json!(true)));
+    let refused = rig.ai.call("send", json!({ "id": id, "text": "again" }));
+    assert!(refused.is_err() || rig.answered(&id)["state"] == "failed");
+    c["off"] = json!(false);
+    rig.call("saveConnection", json!({ "connection": c }));
+    assert_eq!(text(&rig.ask(&id, "back")).trim(), "You said back");
 }

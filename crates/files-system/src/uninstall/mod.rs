@@ -5,9 +5,9 @@
 
 use crate::files::policy::{join, same};
 use crate::files::query::fold;
-use crate::ops::{Installed};
+use crate::ops::Installed;
 use serde::Serialize;
-use std::path::{Path};
+use std::path::Path;
 
 /// Three, so a three-letter program still matches. The other rules carry the safety.
 const MIN_NAME: usize = 3;
@@ -213,6 +213,7 @@ pub fn split_command(text: &str, exists: impl Fn(&str) -> bool) -> Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::Removal;
 
     fn app(name: &str, publisher: &str) -> Installed {
         Installed {

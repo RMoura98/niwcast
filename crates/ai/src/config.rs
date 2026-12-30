@@ -60,6 +60,8 @@ impl Scope {
 pub struct Preset {
     pub id: String,
     pub name: String,
+    /// A name from the app's icon list. Empty is the usual one.
+    pub symbol: String,
     pub instructions: String,
     pub model: Option<Selection>,
     pub scope: Scope,
@@ -70,6 +72,7 @@ pub struct Preset {
 pub struct CustomAction {
     pub id: String,
     pub name: String,
+    pub symbol: String,
     pub instructions: String,
     pub preview: bool,
     pub model: Option<Selection>,
@@ -77,7 +80,7 @@ pub struct CustomAction {
 
 impl Default for CustomAction {
     fn default() -> Self {
-        Self { id: String::new(), name: String::new(), instructions: String::new(), preview: true, model: None }
+        Self { id: String::new(), name: String::new(), symbol: String::new(), instructions: String::new(), preview: true, model: None }
     }
 }
 
@@ -97,6 +100,8 @@ pub struct Installed {
     pub enabled: bool,
     /// Where it is, when it can't be found by itself.
     pub path: String,
+    /// The models a picker lists. None is all of them, also ones the app offers later.
+    pub shown: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -120,10 +125,16 @@ impl Config {
     /// A route or model that was removed falls back to the default instead of failing the chat.
     pub fn reaches(&self, s: &Selection) -> bool {
         match s.connection() {
-            Some(id) => self.connection(id).is_some_and(|c| c.models.contains(&s.model)),
+            Some(id) => self.connection(id).is_some_and(|c| !c.off && c.models.contains(&s.model)),
             None => self.is_on(&s.route),
         }
     }
+}
+
+/// An icon's name, or nothing where the page sent something else.
+pub fn symbol(name: &str) -> String {
+    let fits = name.len() <= 24 && name.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+    if fits { name.into() } else { String::new() }
 }
 
 /// Checks a name and instructions the way both presets and quick actions need.

@@ -11,6 +11,7 @@ pub mod failure;
 pub mod history;
 pub mod http;
 pub mod mcp;
+pub mod place;
 pub mod prefs;
 pub mod process;
 pub mod quick;
@@ -43,6 +44,8 @@ pub struct Ai {
     setup: Setup,
     /// The chat whose Delete was pressed once.
     deleting: Mutex<Option<(String, Instant)>>,
+    /// What AI Settings opens on: a tab, or a tab and what to edit, such as `actions/new`.
+    goto: Mutex<Option<String>>,
 }
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
@@ -58,7 +61,7 @@ impl Ai {
         let config = Arc::new(Mutex::new(config));
         let mcp = Manager::new(host.clone(), config.clone(), oauth_port);
         let engine = Engine::new(host, config, mcp);
-        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, deleting: Mutex::new(None) }
+        Self { runner: Runner::new(engine.clone(), text), setup: Setup::new(engine.clone()), engine, deleting: Mutex::new(None), goto: Mutex::new(None) }
     }
 
     fn window(&self) -> Result {
@@ -85,19 +88,29 @@ impl Feature for Ai {
     }
 
     fn commands(&self) -> Vec<Command> {
-        let mut out = vec![Command::new("settings", "AI Settings", "settings").keywords(["provider", "api key", "mcp", "model", "claude", "chatgpt"])];
-        if !self.engine.prefs().enabled {
-            return out;
-        }
-        out.extend([
+        // The settings window's own buttons find these by their titles.
+        let mut out = vec![
+            Command::new("settings", "AI Settings", "settings").keywords(["provider", "api key", "mcp", "model", "claude", "chatgpt"]),
+            Command { subtitle: self.setup.summary(), ..Command::new("goto.providers", "Manage Providers", "key").keywords(["ai", "api key", "connection", "ollama"]) },
+        ];
+        let prefs = self.engine.prefs();
+        if prefs.enabled {
+            out.extend([
             Command::new("quick-ai", "Quick AI", "chat").keywords(["ask", "chat", "assistant"]),
             Command::new("ai-chat", "AI Chat", "chat").keywords(["window", "assistant", "conversation"]),
             Command::new("history", "Chat History", "clock").keywords(["ai", "conversations"]),
             Command::new("usage", "Plan Usage", "chart").keywords(["claude", "chatgpt", "codex", "limits"]),
-        ]);
-        out.extend(
-            self.runner.actions().into_iter().map(|a| Command::new(format!("act.{}", a.id), a.title, a.symbol).keywords(["quick action", "selected text"])),
-        );
+            Command::new("goto.presets.new", "Create Chat Preset", "chat").keywords(["ai", "persona", "instructions"]),
+            Command::new("goto.servers", "MCP Servers", "puzzle").keywords(["ai", "tools", "model context protocol"]),
+            ]);
+        }
+        if prefs.quick_enabled {
+            out.push(Command::new("goto.actions.new", "Create Quick Action", "wand").keywords(["custom", "prompt", "selected text"]));
+        }
+        out.extend(self.runner.actions().into_iter().map(|a| Command {
+            actions: vec![niwcast_feature::Action::new("open", &a.title, ""), niwcast_feature::Action::new("edit", "Customize…", "")],
+            ..Command::new(format!("act.{}", a.id), a.title, a.symbol).keywords(["quick action", "selected text"])
+        }));
         out
     }
 
@@ -147,7 +160,17 @@ impl Feature for Ai {
     }
 
     fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome> {
+        let settings = |at: String| {
+            *lock(&self.goto) = Some(at);
+            Ok(Outcome::View("settings".into()))
+        };
+        if let Some(at) = id.strip_prefix("goto.") {
+            return settings(at.replace('.', "/"));
+        }
         if let Some(a) = id.strip_prefix("act.") {
+            if action == "edit" {
+                return settings(format!("actions/{a}"));
+            }
             self.runner.start(a)?;
             return Ok(Outcome::Close);
         }
@@ -284,7 +307,11 @@ impl Feature for Ai {
             "setup" => {
                 e.check_apps();
                 e.mcp.warm_up();
-                Ok(self.setup.view())
+                let mut view = self.setup.view();
+                if args["first"] == true {
+                    view["goto"] = json!(lock(&self.goto).take());
+                }
+                Ok(view)
             }
             _ => self.setup.call(method, &args),
         }
@@ -314,7 +341,7 @@ impl Feature for Ai {
 
     fn settings_changed(&self, settings: &Value) {
         let new = Prefs::read(settings);
-        if !(new.enabled && new.quick_enabled) {
+        if !new.quick_enabled {
             self.runner.stop();
         }
         self.engine.apply(new);

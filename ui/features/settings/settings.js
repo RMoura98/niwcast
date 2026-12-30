@@ -148,7 +148,9 @@ function missing([title, help, kind, , wanted], more = {}) {
   let end;
   if (title === 'Indexed Items' && fileIndex?.on) help = raw(fileIndex.building ? `Indexing… ${fileIndex.count.toLocaleString()} items` : `${fileIndex.count.toLocaleString()} items`);
   const command = kind.startsWith('button') && !more.closed && commandNamed(more.page, [title, ...(wanted || [])]);
-  if (command) return row(title, help, button(kind.slice(7), () => act('runCommand', { command }), { label: title, key: `run/${command}` }), more);
+  // What is there already, such as the providers, instead of the text for none.
+  const about = command && state.areas.flatMap((a) => a.commands.map((c) => [`${a.id}:${c.id}`, c.subtitle])).find(([key]) => key === command)?.[1];
+  if (command) return row(title, about ? raw(about) : help, button(kind.slice(7), () => act('runCommand', { command }), { label: title, key: `run/${command}` }), more);
   if (kind.startsWith('list')) end = button('Add…', () => {}, { disabled: true, label: title });
   else if (kind === 'toggle') end = toggle(false, () => {}, { disabled: true, label: title });
   else if (kind.startsWith('button')) end = button(kind.slice(7) || 'Open…', () => {}, { disabled: true, label: title });

@@ -63,12 +63,14 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] struct LAST { public uint size, time; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LAST l);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  // The clock GetLastInputInfo uses. Environment.TickCount leaves out the time the PC slept in PowerShell 7.
+  [DllImport("kernel32.dll")] static extern uint GetTickCount();
   static uint own;
   static uint Last() { var l = new LAST { size = 8 }; GetLastInputInfo(ref l); return l.time; }
-  public static double IdleSeconds() { return unchecked((uint)Environment.TickCount - Last()) / 1000.0; }
-  public static void Begin() { own = (uint)Environment.TickCount; }
+  public static double IdleSeconds() { return unchecked(GetTickCount() - Last()) / 1000.0; }
+  public static void Begin() { own = GetTickCount(); }
   public static void Alone() { if (unchecked((int)(Last() - own)) > 0) throw new Exception("SOMEONE is using the PC"); }
-  static void Done() { System.Threading.Thread.Sleep(20); own = (uint)Environment.TickCount; }
+  static void Done() { System.Threading.Thread.Sleep(20); own = GetTickCount(); }
   // Only windows of the program under test may get keys and clicks.
   public static uint Tested;
   public static void Ours(IntPtr h) {
