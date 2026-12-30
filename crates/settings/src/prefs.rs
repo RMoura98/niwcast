@@ -24,7 +24,15 @@ pub struct Prefs {
     pub hyper_quick_press: String,
     #[serde(deserialize_with = "yes")]
     pub hyper_includes_shift: bool,
+    /// One of [`LANGUAGES`], or `system`.
+    #[serde(deserialize_with = "lenient")]
+    pub language: String,
+    #[serde(deserialize_with = "yes")]
+    pub checks_for_updates: bool,
 }
+
+/// Tinycast's nine: Features/Settings/AppLanguage.swift.
+pub const LANGUAGES: &[&str] = &["en", "de", "es", "fr", "ja", "ko", "pt", "ru", "zh-Hans"];
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -35,6 +43,8 @@ impl Default for Prefs {
             hyper_key: "none".into(),
             hyper_quick_press: "none".into(),
             hyper_includes_shift: true,
+            language: "en".into(),
+            checks_for_updates: true,
         }
     }
 }

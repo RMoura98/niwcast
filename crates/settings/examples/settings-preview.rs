@@ -1,6 +1,6 @@
 //! Shows the pages in an ordinary browser, with a made-up app behind them:
 //! `cargo run --example settings-preview -- <the app's ui folder>`, then open http://127.0.0.1:8123/feature/settings/settings.html
-//! Nothing is saved, and shortcuts are only pretended.
+//! Nothing is saved, and shortcuts are only pretended. `UPDATE=0.2.0` pretends that version was published.
 #[path = "../tests/demo/mod.rs"]
 mod demo;
 use niwcast_feature::{json, testing::TestHost, Feature, Value};
@@ -12,11 +12,7 @@ use std::{
 };
 
 /// Stands in for Tauri. The real icons.js and bridge.js run on top of it.
-const BRIDGE: &str = "window.__TAURI__ = { core: { invoke: async (_, { method, args }) => {
-  const r = await fetch('/call', { method: 'POST', body: JSON.stringify({ method, args }) });
-  const v = await r.json(); if (v.error) throw v.error; return v.ok; } },
-  event: { listen: async (_, fn) => { window.fire = (event, payload) => fn({ payload: { area: 'settings', event, payload } }); return () => {}; } },
-  window: { getCurrentWindow: () => ({ close: () => { window.closed_ = true; } }) } };\n";
+const BRIDGE: &str = include_str!("bridge.js");
 
 fn main() {
     let app_ui = PathBuf::from(std::env::args().nth(1).expect("the app's ui folder"));
@@ -24,14 +20,19 @@ fn main() {
     let dir = std::env::temp_dir().join(format!("niwcast-preview-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("data")).unwrap();
     std::fs::create_dir_all(dir.join("OneDrive")).unwrap();
+    let export = dir.join("shortcuts.rayconfig");
+    std::fs::write(&export, demo::raycast_export(&demo::raycast_payload(), "pass")).unwrap();
     let host = TestHost::new(dir.join("data"), json!({}));
     let system = demo::FakeSystem { cloud: Some(dir.join("OneDrive")), ..Default::default() };
     system.taken.lock().unwrap().insert("Alt+Space".into());
     // Any further arguments are what the file and folder pickers answer, in order.
-    let mut picks: Vec<PathBuf> = std::env::args().skip(2).map(Into::into).collect();
+    // `raycast` stands for a made-up Raycast export with the passphrase "pass".
+    let mut picks: Vec<PathBuf> = std::env::args().skip(2).map(|a| if a == "raycast" { export.clone() } else { a.into() }).collect();
     picks.reverse();
     *system.picks.lock().unwrap() = picks;
-    let settings = niwcast_settings::create_with(host, Arc::new(demo::Demo::new()), Arc::new(system)).unwrap();
+    let source = std::env::var("UPDATE").ok().map(|v| demo::release_server(&v, false));
+    *system.installed.lock().unwrap() = source.is_some();
+    let settings = niwcast_settings::create_with(host, Arc::new(demo::Demo::new()), Arc::new(system), source).unwrap();
     settings.started();
     let server = TcpListener::bind("127.0.0.1:8123").unwrap();
     for stream in server.incoming().flatten() {

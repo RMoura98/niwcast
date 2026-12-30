@@ -34,6 +34,7 @@ use system::{Plan, System};
 /// The command key of the panel itself. Its shortcut is the app's own `general.hotkey`.
 pub const PANEL: &str = "niwcast:panel";
 const SYNC_EVERY: Duration = Duration::from_secs(60);
+const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// If the settings window disappears while recording, shortcuts come back by themselves.
 const RECORDING_LIMIT: Duration = Duration::from_secs(30);
 
@@ -67,6 +68,26 @@ pub(crate) struct Inner {
     syncing: Mutex<()>,
     wake: Condvar,
     tick: Mutex<Tick>,
+    /// `None` while there is no public place for releases.
+    source: Option<updates::Source>,
+    update: Mutex<Update>,
+    update_turn: AtomicU64,
+}
+
+/// Tinycast's `UpdateCoordinator.Stage`.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "stage")]
+pub(crate) enum Update {
+    #[default]
+    Idle,
+    Checking,
+    /// The newest version is this one.
+    Newest,
+    Available { version: String, #[serde(skip)] release: updates::Release },
+    Downloading { version: String, received: u64, total: u64, #[serde(skip)] turn: u64, #[serde(skip)] release: updates::Release },
+    /// Downloaded and checked. Installing it restarts Niwcast.
+    Ready { version: String, #[serde(skip)] setup: PathBuf },
+    Failed { message: String },
 }
 
 /// What the open pages work on. Paths stay here, so a page never names a file.
@@ -104,11 +125,11 @@ pub fn create(host: HostRef, shell: ShellRef) -> Result<Settings> {
     let system = Arc::new(win::Native::new());
     #[cfg(not(windows))]
     let system = Arc::new(system::Native::new());
-    create_with(host, shell, system)
+    create_with(host, shell, system, updates::Source::official())
 }
 
 /// For tests and the preview, which bring their own [`System`].
-pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>) -> Result<Settings> {
+pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>, source: Option<updates::Source>) -> Result<Settings> {
     let prefs = Prefs::read(&host.settings());
     let local = prefs::load(&host.data_dir().join("local.json"));
     let inner = Arc::new(Inner {
@@ -126,6 +147,9 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>) -> R
         syncing: Mutex::default(),
         wake: Condvar::new(),
         tick: Mutex::default(),
+        source,
+        update: Mutex::default(),
+        update_turn: AtomicU64::new(0),
     });
     let weak = Arc::downgrade(&inner);
     inner.system.start(Box::new(move |command| {
@@ -135,10 +159,13 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>) -> R
     }))?;
     let weak = Arc::downgrade(&inner);
     std::thread::Builder::new().name("niwcast-sync".into()).spawn(move || sync_loop(weak)).map_err(|e| e.to_string())?;
+    // A setup file from an earlier update.
+    let _ = std::fs::remove_dir_all(inner.updates_folder());
     Ok(Settings(inner))
 }
 
 fn sync_loop(weak: Weak<Inner>) {
+    let mut checked: Option<std::time::Instant> = None;
     loop {
         let Some(inner) = weak.upgrade() else { return };
         let tick = lock(&inner.tick);
@@ -154,6 +181,10 @@ fn sync_loop(weak: Weak<Inner>) {
         drop(tick);
         if lock(&inner.local).sync.enabled {
             inner.sync_now();
+        }
+        if checked.is_none_or(|at| at.elapsed() > CHECK_EVERY) && inner.source.is_some() && lock(&inner.prefs).checks_for_updates {
+            checked = Some(std::time::Instant::now());
+            inner.check_updates(true);
         }
     }
 }
@@ -197,6 +228,19 @@ impl Settings {
     /// Shortcuts that don't work, as sentences for the panel.
     pub fn problems(&self) -> Vec<String> {
         lock(&self.0.failures).values().cloned().collect()
+    }
+
+    /// The language the person chose, such as `de`, or `system`. `ui/language.js` turns the app's English into it.
+    pub fn language(&self) -> String {
+        self.0.language()
+    }
+
+    /// A newer version that is waiting to be installed, for a hint in the panel.
+    pub fn update(&self) -> Option<String> {
+        match &*lock(&self.0.update) {
+            Update::Available { version, .. } | Update::Ready { version, .. } => Some(version.clone()),
+            _ => None,
+        }
     }
 
     /// The command is gone for good, such as a deleted quicklink, so its hotkey and alias go too.
@@ -482,6 +526,105 @@ impl Inner {
         }
     }
 
+    pub(crate) fn language(&self) -> String {
+        let language = lock(&self.prefs).language.clone();
+        if language == "system" || prefs::LANGUAGES.contains(&language.as_str()) { language } else { "en".into() }
+    }
+
+    fn updates_folder(&self) -> PathBuf {
+        self.host.data_dir().join("update")
+    }
+
+    fn set_update(&self, next: Update) {
+        *lock(&self.update) = next;
+        self.host.emit("changed", json!({}));
+    }
+
+    /// Looks for a newer version. `quietly` is the daily look, which says nothing unless there is one.
+    pub(crate) fn check_updates(&self, quietly: bool) {
+        let Some(source) = &self.source else { return };
+        let before = {
+            let mut update = lock(&self.update);
+            if matches!(*update, Update::Checking | Update::Downloading { .. } | Update::Ready { .. }) {
+                return;
+            }
+            std::mem::replace(&mut *update, Update::Checking)
+        };
+        self.host.emit("changed", json!({}));
+        let next = match updates::check(source, env!("CARGO_PKG_VERSION")) {
+            Ok(Some(release)) => {
+                let version = release.version.to_string();
+                if quietly && !matches!(&before, Update::Available { version: v, .. } if *v == version) {
+                    self.host.toast(&format!("Niwcast {version} is available"));
+                }
+                Update::Available { version, release }
+            }
+            Ok(None) => Update::Newest,
+            Err(_) if quietly => before,
+            Err(message) => Update::Failed { message },
+        };
+        self.set_update(next);
+    }
+
+    pub(crate) fn download_update(self: &Arc<Self>) -> Result {
+        let source = self.source.clone().ok_or(NO_UPDATES)?;
+        if !self.system.is_installed() {
+            return Err("This copy wasn't installed with the setup file, so it can't update itself.".into());
+        }
+        let turn = self.update_turn.fetch_add(1, Ordering::SeqCst);
+        let release = {
+            let mut update = lock(&self.update);
+            let Update::Available { version, release } = update.clone() else { return Err("Check for updates first.".into()) };
+            *update = Update::Downloading { version, received: 0, total: release.size, turn, release: release.clone() };
+            release
+        };
+        self.host.emit("changed", json!({}));
+        let inner = self.clone();
+        let work = move || {
+            let version = release.version.to_string();
+            let mut told = std::time::Instant::now();
+            let result = updates::download(&source, &release, &inner.updates_folder().join(turn.to_string()), |received, total| {
+                {
+                    let mut update = lock(&inner.update);
+                    // Cancelling puts it back to `Available`, and trying again has a turn of its own.
+                    let Update::Downloading { received: r, total: t, turn: now, .. } = &mut *update else { return false };
+                    if *now != turn {
+                        return false;
+                    }
+                    (*r, *t) = (received, total);
+                }
+                if told.elapsed() > Duration::from_millis(250) {
+                    told = std::time::Instant::now();
+                    inner.host.emit("changed", json!({}));
+                }
+                true
+            });
+            match result {
+                Ok(setup) => inner.set_update(Update::Ready { version, setup }),
+                Err(e) if e == updates::CANCELLED => {}
+                Err(message) => inner.set_update(Update::Failed { message }),
+            }
+        };
+        std::thread::Builder::new().name("niwcast-update".into()).spawn(work).map(drop).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn cancel_update(&self) {
+        let next = match &*lock(&self.update) {
+            Update::Downloading { version, release, .. } => Update::Available { version: version.clone(), release: release.clone() },
+            _ => return,
+        };
+        self.set_update(next);
+    }
+
+    /// The setup file closes Niwcast itself; asking it to quit first lets every feature save.
+    pub(crate) fn install_update(&self) -> Result {
+        let Update::Ready { setup, .. } = lock(&self.update).clone() else { return Err("Download the update first.".into()) };
+        self.system.run_setup(&setup)?;
+        self.host.log("update: setup started");
+        let _ = self.shell.run("niwcast:quit", "");
+        Ok(())
+    }
+
     fn ask_for_sync(&self) {
         lock(&self.tick).asked = true;
         self.wake.notify_all();
@@ -522,6 +665,7 @@ impl Inner {
 }
 
 pub(crate) const AREA: &str = "settings";
+pub(crate) const NO_UPDATES: &str = "Updates aren't set up yet, because Niwcast has no published versions.";
 
 fn commands() -> Vec<Command> {
     let words = |c: Command, w: &[&str]| c.keywords(w.iter().copied());
@@ -549,7 +693,11 @@ impl Feature for Settings {
     fn run(&self, id: &str, _action: &str, _query: &str) -> Result<Outcome> {
         match id {
             "open" => self.0.show_settings("general"),
-            "about" | "updates" => self.0.show_settings("about"),
+            "about" => self.0.show_settings("about"),
+            "updates" => {
+                self.0.show_settings("about");
+                self.0.check_updates(false);
+            }
             "export" | "import" | "raycast" => self.0.show_settings("backup"),
             "welcome" => {
                 self.0.host.hide_panel();

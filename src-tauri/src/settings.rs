@@ -38,6 +38,8 @@ pub struct Settings {
     pub clip_text_search: bool,
     /// What Enter does on the clipboard page: `paste`, `copy` or `plain`.
     pub clip_action: String,
+    /// Programs whose copies aren't kept, with `;` between them.
+    pub clip_excluded: String,
     pub emoji_search: bool,
     pub emoji_skin_tone: SkinTone,
     pub emoji_columns: usize,
@@ -56,6 +58,7 @@ impl Default for Settings {
             tray_icon: true, pop_to_root: 0, escape_key: "navigateBackOrClose".into(),
             number_format: "system".into(), show_suggestions: true, search_sensitivity: Sensitivity::default(),
             clip_days: 90, clip_text_search: false, clip_action: "paste".into(),
+            clip_excluded: niwcast_windows::DEFAULT_IGNORED_APPS.join(";"),
             emoji_search: true, emoji_skin_tone: SkinTone::default(), emoji_columns: 8,
             features: BTreeMap::new(), other: Map::new() }
     }

@@ -1,11 +1,45 @@
-//! Finding a newer version. Nothing is ever downloaded or run.
-//! Ported from Tinycast (AGPL-3.0): Features/Updates/Model/{AppVersion,ReleaseFeed}.swift
+//! Finding, checking and installing a newer version.
+//! Ported from Tinycast (AGPL-3.0): Features/Updates/Model/{AppVersion,ReleaseFeed}.swift and
+//! Service/{UpdateDownloader,UpdateSignature,UpdateInstaller}.swift. In place of an app in a zip, this runs Niwcast's setup file.
+//!
+//! Off until there is a public place for releases: set [`FEED`] and [`KEY`] together. `examples/sign_update.rs` makes the
+//! key and the signatures.
+use base64::{engine::general_purpose::STANDARD, Engine};
+use ed25519_dalek::{Signature, VerifyingKey};
 use niwcast_feature::Result;
 use serde::Deserialize;
-use std::{fmt, time::Duration};
+use sha2::{Digest, Sha256};
+use std::{fmt, fs, io::{Read, Write}, path::{Path, PathBuf}, time::Duration};
 
-/// The releases list, once there are releases. The repository is private and has none, so this is off.
+/// GitHub's list of releases, such as `https://api.github.com/repos/<owner>/<repo>/releases`. The repository is private
+/// and has none, so this is off.
 pub const FEED: Option<&str> = None;
+/// The public half of the update key, in base64.
+pub const KEY: Option<&str> = None;
+/// Setup files are only fetched from here.
+const DOWNLOADS: &str = "https://github.com/";
+const SETUP: &str = "_x64-setup.exe";
+const MAX_SETUP: u64 = 500 * 1024 * 1024;
+
+/// Where updates come from and whose signature they need.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub feed: String,
+    pub downloads: String,
+    pub key: VerifyingKey,
+}
+
+impl Source {
+    /// `None` while updates aren't set up.
+    pub fn official() -> Option<Self> {
+        Some(Self { feed: FEED?.into(), downloads: DOWNLOADS.into(), key: public_key(KEY?)? })
+    }
+}
+
+pub fn public_key(text: &str) -> Option<VerifyingKey> {
+    let raw: [u8; 32] = STANDARD.decode(text.trim()).ok()?.try_into().ok()?;
+    VerifyingKey::from_bytes(&raw).ok()
+}
 
 /// `1.2.3` or `1.2.3-beta.4`. A beta comes before the release it leads to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,32 +85,107 @@ struct Entry {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
 }
 
-/// The newest full release that is newer than this build.
-pub fn newer(feed: &str, running: &str) -> Result<Option<Version>> {
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Release {
+    pub version: Version,
+    pub setup: String,
+    pub signature: String,
+    pub size: u64,
+}
+
+/// The newest full release that is newer than this build and has a signed setup file.
+pub fn newer(feed: &str, running: &str, downloads: &str) -> Result<Option<Release>> {
     let entries: Vec<Entry> = serde_json::from_str(feed).map_err(|_| "The release list couldn't be read.".to_string())?;
     let running = Version::parse(running).ok_or("This build has no version.")?;
-    Ok(entries
-        .iter()
-        .filter(|e| !e.draft && !e.prerelease)
-        .filter_map(|e| Version::parse(&e.tag_name))
-        .filter(|v| !v.is_beta() && *v > running)
-        .max())
+    let release = |e: &Entry| {
+        let version = Version::parse(&e.tag_name).filter(|v| !v.is_beta() && *v > running)?;
+        let setup = e.assets.iter().find(|a| a.name.ends_with(SETUP))?;
+        let signature = e.assets.iter().find(|a| a.name == format!("{}.sig", setup.name))?;
+        let ours = |a: &Asset| a.browser_download_url.starts_with(downloads);
+        (ours(setup) && ours(signature)).then(|| Release {
+            version, setup: setup.browser_download_url.clone(), signature: signature.browser_download_url.clone(), size: setup.size,
+        })
+    };
+    Ok(entries.iter().filter(|e| !e.draft && !e.prerelease).filter_map(release).max_by_key(|r| r.version))
 }
 
-pub fn check(running: &str) -> Result<Option<Version>> {
-    let url = FEED.ok_or("Updates aren't set up yet, because Niwcast has no published releases.")?;
-    let agent: ureq::Agent =
-        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-    let body = agent
-        .get(url)
-        .header("User-Agent", "niwcast")
-        .call()
-        .and_then(|mut r| r.body_mut().read_to_string())
-        .map_err(|_| "The update server couldn't be reached.".to_string())?;
-    newer(&body, running)
+fn agent(limit: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(20))).timeout_global(Some(limit)).build().into()
 }
+
+fn fetch(url: &str) -> Result<String> {
+    let answer = agent(Duration::from_secs(30)).get(url).header("User-Agent", "niwcast").call();
+    answer.and_then(|mut r| r.body_mut().read_to_string()).map_err(|_| "The update server couldn't be reached.".into())
+}
+
+pub fn check(source: &Source, running: &str) -> Result<Option<Release>> {
+    newer(&fetch(&source.feed)?, running, &source.downloads)
+}
+
+/// What the update key signs. The version is part of it, so an old setup file can't pass for a newer one.
+pub fn signed_text(version: &Version, file: &[u8; 32]) -> String {
+    let hex: String = file.iter().map(|b| format!("{b:02x}")).collect();
+    format!("niwcast-update\n{version}\n{hex}\n")
+}
+
+/// Downloads the setup file and checks its signature. `progress` answers whether to go on.
+pub fn download(source: &Source, release: &Release, folder: &Path, mut progress: impl FnMut(u64, u64) -> bool) -> Result<PathBuf> {
+    // Whatever an earlier try left.
+    let _ = fs::remove_dir_all(folder);
+    fs::create_dir_all(folder).map_err(|e| format!("The download did not finish. {e}"))?;
+    let path = folder.join(format!("Niwcast_{}{SETUP}", release.version));
+    let result = fetch(&release.signature).and_then(|signature| {
+        let hash = receive(release, &path, &mut progress)?;
+        let bytes = STANDARD.decode(signature.trim()).ok().and_then(|b| Signature::from_slice(&b).ok());
+        let text = signed_text(&release.version, &hash);
+        let good = bytes.is_some_and(|s| source.key.verify_strict(text.as_bytes(), &s).is_ok());
+        good.then_some(()).ok_or_else(|| "The downloaded update isn't signed by Niwcast. Nothing was installed.".to_string())
+    });
+    match result {
+        Ok(()) => Ok(path),
+        Err(e) => {
+            let _ = fs::remove_dir_all(folder);
+            Err(e)
+        }
+    }
+}
+
+fn receive(release: &Release, path: &Path, progress: &mut impl FnMut(u64, u64) -> bool) -> Result<[u8; 32]> {
+    let failed = |e: &dyn fmt::Display| format!("The download did not finish. {e}");
+    let mut answer = agent(Duration::from_secs(30 * 60)).get(&release.setup).header("User-Agent", "niwcast").call().map_err(|e| failed(&e))?;
+    let total = answer.body().content_length().unwrap_or(release.size);
+    let mut from = answer.body_mut().with_config().limit(MAX_SETUP).reader();
+    let mut to = fs::File::create(path).map_err(|e| failed(&e))?;
+    let (mut hash, mut done, mut buffer) = (Sha256::new(), 0u64, vec![0u8; 128 * 1024]);
+    loop {
+        if !progress(done, total) {
+            return Err(CANCELLED.into());
+        }
+        let n = from.read(&mut buffer).map_err(|e| failed(&e))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        to.write_all(&buffer[..n]).map_err(|e| failed(&e))?;
+        done += n as u64;
+    }
+    to.sync_all().map_err(|e| failed(&e))?;
+    Ok(hash.finalize().into())
+}
+
+pub const CANCELLED: &str = "Cancelled.";
 
 #[cfg(test)]
 mod tests {
@@ -93,12 +202,23 @@ mod tests {
     }
 
     #[test]
-    fn offers_only_newer_full_releases() {
-        let feed = r#"[{"tag_name":"v0.3.0","draft":true},{"tag_name":"v0.9.0-beta.1","prerelease":true},
-            {"tag_name":"v0.2.0"},{"tag_name":"nightly"},{"tag_name":"v0.1.5"}]"#;
-        assert_eq!(newer(feed, "0.1.0").unwrap(), Version::parse("0.2.0"));
-        assert_eq!(newer(feed, "0.2.0").unwrap(), None);
-        assert!(newer("{}", "0.1.0").is_err());
-        assert!(check("0.1.0").is_err());
+    fn offers_only_newer_signed_full_releases_from_the_right_place() {
+        let entry = |tag: &str, host: &str, signed: bool, more: &str| {
+            let name = format!("Niwcast_{tag}_x64-setup.exe");
+            let sig = if signed { format!(r#",{{"name":"{name}.sig","browser_download_url":"{host}{name}.sig"}}"#) } else { String::new() };
+            format!(r#"{{"tag_name":"v{tag}"{more},"assets":[{{"name":"{name}","browser_download_url":"{host}{name}","size":5}}{sig}]}}"#)
+        };
+        let good = "https://github.com/x/";
+        let feed = [
+            entry("0.3.0", good, true, r#","draft":true"#), entry("0.9.0-beta.1", good, true, ""), entry("0.8.0", good, true, r#","prerelease":true"#),
+            entry("0.7.0", good, false, ""), entry("0.6.0", "https://github.com.evil.example/", true, ""), entry("0.2.0", good, true, ""),
+            entry("0.1.5", good, true, ""), r#"{"tag_name":"nightly"}"#.into(),
+        ];
+        let feed = format!("[{}]", feed.join(","));
+        let found = |running| newer(&feed, running, DOWNLOADS).unwrap().map(|r| r.version.to_string());
+        assert_eq!(found("0.1.0").as_deref(), Some("0.2.0"));
+        assert_eq!(found("0.2.0"), None);
+        assert!(newer("{}", "0.1.0", DOWNLOADS).is_err());
+        assert!(Source::official().is_none(), "nothing is published yet");
     }
 }

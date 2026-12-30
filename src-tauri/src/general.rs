@@ -44,6 +44,7 @@ pub fn schema() -> Vec<Field> {
             ("365", "1 Year"), ("-1", "Forever"),
         ])),
         ("clipTextSearch", "Search text in images and PDFs", "", on()),
+        ("clipExcluded", "Excluded Applications", "", Control::Text),
         ("clipAction", "Default action", "", choice(&[
             ("paste", "Paste"), ("copy", "Copy to Clipboard"), ("plain", "Paste as Plain Text"),
         ])),

@@ -11,9 +11,10 @@ const NIWCAST_PAGES = [
     { id: 'general', title: 'General', icon: 'sliders', tint: 'gray', area: /^general$/, words: 'preferences', groups: [
       { title: 'Global Shortcuts', custom: 'panelShortcut', find: [['Show Launcher', 'hotkey shortcut summon palette']] },
       { title: 'General', rows: [
+        { custom: 'language', title: 'Language', words: 'translation locale german spanish french japanese korean portuguese russian chinese' },
         { custom: 'launchAtLogin', title: 'Launch at login', words: 'startup start boot windows' },
         ['Show in system tray', 'Shortcuts still work when the tray icon is hidden.', 'toggle', 'icon hide menu bar'],
-        ['Automatically check for updates', 'You can still check for updates manually.', 'toggle', 'software'],
+        { custom: 'autoUpdates', title: 'Automatically check for updates', words: 'software' },
         ['Pop to Root Search', 'After the launcher closes.', 'Immediately', 'reset timeout back'],
         ['Escape Key Behavior', 'When the search field is empty.', 'Navigate back or close window', 'esc back close'],
         ['Close when another window is clicked', '', 'toggle', 'blur focus hide'],
@@ -46,7 +47,7 @@ const NIWCAST_PAGES = [
   { section: 'Launcher', pages: [
     { id: 'applications', title: 'Applications', icon: 'apps', tint: 'cyan', key: /application|searchscope/i, words: 'apps index', groups: [
       { rows: [['Enable Applications', '', 'toggle', 'hide apps visibility']] },
-      { title: 'Search Scopes', rows: [['Folders', 'Start menu and Store apps are always included.', 'button:Add…', 'indexed locations add folder']] },
+      { title: 'Search Scopes', rows: [['Folders', 'Start menu and Store apps are always included.', 'list:folder', 'indexed locations add folder']] },
       { title: 'Applications', custom: 'apps', find: [['Aliases and shortcuts', 'alias hotkey per app hide']] },
     ] },
     { id: 'windows-settings', title: 'Windows Settings', icon: 'gear', tint: 'gray', area: /settings-pages|windows-settings/, key: /windowssettings|settings-|setting:|ms-/i, words: 'panes preferences control panel', groups: [
@@ -55,19 +56,19 @@ const NIWCAST_PAGES = [
     { id: 'system-actions', title: 'System Actions', icon: 'bolt', tint: 'orange', area: /system/, key: /system|sleep|lock|restart|shut|volume|trash|recycle|sign|hibernate|mute|eject|desktop|theme|dark/i, words: 'sleep lock restart shut down empty recycle bin', groups: [
       { rows: [['Enable System Actions', '', 'toggle', 'hide visibility']] }, { title: 'System Actions', custom: 'commands' },
     ] },
-    { id: 'commands', title: 'Commands', icon: 'terminal', tint: 'graphite', area: /^niwcast$|^settings$|custom-?commands|commands/, key: /command|script/i, words: 'custom script shell terminal', groups: [
+    { id: 'commands', title: 'Commands', icon: 'terminal', tint: 'graphite', area: /^niwcast$|^settings$|custom-?commands|commands|files/, key: /command|script/i, words: 'custom script shell terminal', groups: [
       { rows: [['Enable Commands', '', 'toggle', 'hide visibility']] },
       { title: 'Commands', custom: 'commands' },
       { title: 'Custom Commands', rows: [
         ['Enable custom commands', 'Run your own scripts from the launcher.', 'toggle', 'script shell'],
-        ['Add Custom Command', '', 'button:Add…', 'new script shell shortcut'],
-        ['Import Raycast Scripts', 'Import reads a folder of Raycast script commands.', 'button:Import…', 'folder directory migrate'],
+        ['Add Custom Command', '', 'button:Add…', 'new script shell shortcut', ['Create Custom Command', 'New Custom Command']],
+        ['Import Raycast Scripts', 'Import reads a folder of Raycast script commands.', 'button:Import…', 'folder directory migrate', []],
       ] },
     ] },
     { id: 'quicklinks', title: 'Quicklinks', icon: 'link', tint: 'blue', area: /quicklink/, key: /quicklink/i, words: 'url bookmark link', groups: [
       { title: 'Quicklinks', rows: [
         ['Enable quicklinks', 'Open saved links and searches from the launcher.', 'toggle', 'url bookmark'],
-        ['Add Quicklink', '', 'button:Add…', 'new url bookmark alias'],
+        ['Add Quicklink', '', 'button:Add…', 'new url bookmark alias', ['Create Quicklink', 'New Quicklink']],
       ] },
       { title: 'Commands', custom: 'commands' },
       { title: 'Behaviour', rows: [
@@ -76,12 +77,12 @@ const NIWCAST_PAGES = [
         ['Confirm before deleting', "From the launcher's Actions menu.", 'toggle', 'ask delete prompt'],
       ] },
       { title: 'Import & Export', rows: [
-        ['Import quicklinks', 'From a JSON file; duplicates are skipped.', 'button:Import…', 'json restore'],
-        ['Export quicklinks', 'To a JSON file.', 'button:Export…', 'json backup'],
+        ['Import quicklinks', 'From a JSON file; duplicates are skipped.', 'button:Import…', 'json restore', ['Import Quicklinks']],
+        ['Export quicklinks', 'To a JSON file.', 'button:Export…', 'json backup', ['Export Quicklinks']],
       ] },
     ] },
     { id: 'fallbacks', title: 'Fallbacks', icon: 'fallback', tint: 'gray', area: /fallback/, key: /fallback/i, words: 'no results empty search web order', groups: [
-      { title: 'Fallbacks', rows: [['Fallback order', 'Shown below every search as “Use … with”. Includes quicklinks that take text.', 'button:Change…', '']] },
+      { title: 'Fallbacks', rows: [['Fallback order', 'Shown below every search as “Use … with”. Includes quicklinks that take text.', 'button:Change…', '', ['Configure Fallbacks', 'Change Fallbacks']]] },
     ] },
     { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock/i, words: 'weather clocks agenda memory network cpu now playing flight', groups: [
       { title: 'Launcher', footer: 'With search empty, press ↑ for widgets or ↓ for results.', rows: [
@@ -102,8 +103,8 @@ const NIWCAST_PAGES = [
         ['Default action', '↵ does this, and Paste takes its shortcut.', 'Paste', 'enter return copy'],
       ] },
       { title: 'Excluded Applications', footer: "Copies from these apps aren't recorded.", rows: [
-        ['Excluded Applications', '', 'button:Add Application…', 'password manager ignore privacy'],
-        ['Clear history', 'Removes every entry except pinned ones.', 'button:Clear…', 'delete erase wipe'],
+        ['Excluded Applications', '', 'list:app', 'password manager ignore privacy'],
+        ['Clear history', 'Removes every entry except pinned ones.', 'button:Clear…', 'delete erase wipe', ['Clear Clipboard History', 'Delete All Entries']],
       ] },
     ] },
     { id: 'snippets', title: 'Snippets', icon: 'braces', tint: 'brown', area: /snippet/, key: /snippet|expan/i, words: 'expansion keyword text replacement template', groups: [
@@ -112,17 +113,17 @@ const NIWCAST_PAGES = [
         ['Default action', '↵ does this, and Paste takes its shortcut.', 'Paste', 'enter return copy'],
       ] },
       { title: 'Commands', custom: 'commands' },
-      { title: 'Library', rows: [['New Snippet', '', 'button:Add…', 'keyword'], ['Snippets Folder', '', 'button:Choose…', 'location path files']] },
+      { title: 'Library', rows: [['New Snippet', '', 'button:Add…', 'keyword', ['Create Snippet']], ['Snippets Folder', '', 'button:Choose…', 'location path files']] },
     ] },
     { id: 'file-search', title: 'File Search', icon: 'filesearch', tint: 'blue', area: /file/, key: /file|index|scope|ignore|hidden|folder/i, words: 'files folders find disk', groups: [
       { title: 'File Search', rows: [
         ['Enable File Search', 'Indexes your disk for instant results.', 'toggle', 'index root search'],
         ['Include file results in the launcher', '', 'toggle', 'show results'],
       ] },
-      { title: 'Index', rows: [['Indexed Items', '', 'button:Rebuild Index', 'refresh reindex']] },
+      { title: 'Index', rows: [['Indexed Items', '', 'button:Rebuild Index', 'refresh reindex', ['Rebuild Index', 'Rebuild File Index']]] },
       { title: 'Commands', custom: 'commands' },
-      { title: 'Search Scopes', rows: [['Search Scopes', '', 'button:Add…', 'folders home whole disk'], ['Include hidden files', 'Files and folders that Windows hides.', 'toggle', 'invisible']] },
-      { title: 'Ignore Patterns', rows: [['Ignore Patterns', 'Such as node_modules or *.tmp.', 'button:Add…', 'exclude glob skip']] },
+      { title: 'Search Scopes', rows: [['Search Scopes', 'Folders to search. ~ is your home folder.', 'list:folder', 'folders home whole disk'], ['Include hidden files', 'Files and folders that Windows hides.', 'toggle', 'invisible']] },
+      { title: 'Ignore Patterns', rows: [['Ignore Patterns', 'Such as node_modules or *.tmp. Put ! in front to include one again.', 'list:text', 'exclude glob skip']] },
     ] },
     { id: 'window-management', title: 'Window Management', icon: 'window', tint: 'mint', closed: true, words: 'tile halves thirds maximize snap layouts',
       banner: ['Not done for now', 'Windows already has this built in: Snap (Win + arrow keys), Snap Layouts (Win + Z) and Alt + Tab. Nothing on this page works yet.'], groups: [
@@ -189,7 +190,8 @@ const NIWCAST_PAGES = [
       { rows: [['Enable Dictation', 'Transcribe speech on your PC with a local model.', 'toggle', '']] },
       { title: 'Shortcut', rows: [['Shortcut behavior', '', 'Toggle', 'hold'], ['Play sounds', 'Play a sound when recording starts and stops.', 'toggle', 'chime beep audio']] },
       { title: 'Commands', custom: 'commands' },
-      { title: 'Model', rows: [['Engine', '', 'Choose…', 'parakeet whisper'], ['Model', '', 'button:Download', ''], ['Language', '', 'Auto', '']] },
+      { title: 'Model', rows: [['Engine', '', 'Choose…', 'parakeet whisper'], ['Model', '', 'None', ''], ['Language', '', 'Auto', '']] },
+      { title: 'Downloads', custom: 'dictationModels', find: [['Dictation models', 'download remove speech parakeet whisper']] },
       { title: 'Memory', rows: [['Release model from memory', 'Releasing it when idle frees memory. The next dictation takes a moment longer.', 'After 5 minutes', '']] },
       { title: 'Output', footer: 'Press Enter to finish dictating or Esc to cancel. Protected fields may refuse insertion.', rows: [
         ['Microphone', '', 'System default', ''], ['When finished', '', 'Paste', ''],
@@ -198,7 +200,7 @@ const NIWCAST_PAGES = [
       ] },
     ] },
     { id: 'ai', title: 'AI', icon: 'sparkle', tint: 'purple', area: /^ai$|ai-chat|^chat$|mcp/, words: 'chat quick ai llm model openai anthropic', groups: [
-      { rows: [['Enable AI', 'Nothing is loaded or sent while it is off.', 'toggle', 'chat llm'], ['Providers', 'No external providers ready', 'button:Manage…', 'api key connection base url ollama']] },
+      { rows: [['Enable AI', 'Nothing is loaded or sent while it is off.', 'toggle', 'chat llm'], ['Providers', 'No external providers ready', 'button:Manage…', 'api key connection base url ollama', ['Manage Providers', 'AI Providers']]] },
       { title: 'Default', footer: 'Only the selected provider is contacted.', rows: [['Default model', '', 'None', 'llm gpt claude'], ['Reasoning effort', '', 'Default', 'thinking']] },
       { title: 'Chat', rows: [
         ['Web search', 'Prompts go to a search engine.', 'toggle', 'browse internet'],
@@ -212,14 +214,14 @@ const NIWCAST_PAGES = [
         ['Keep conversations', 'Older ones are deleted, except pinned chats.', 'Forever', 'retention history privacy'],
       ] },
       { title: 'System Prompt', footer: "Sent before every message, after Niwcast's own. Both are billed each turn.", rows: [['Send a system prompt', "Off also skips Niwcast's own prompt.", 'toggle', 'instructions persona']] },
-      { title: 'Chat Presets', footer: "A preset's instructions replace the system prompt in the chats it starts.", rows: [['Add Chat Preset', '', 'button:Add…', 'persona instructions']] },
-      { title: 'MCP Servers', rows: [['Enable MCP servers', '', 'toggle', 'tools model context protocol'], ['Add MCP Server', '', 'button:Add…', 'stdio']] },
+      { title: 'Chat Presets', footer: "A preset's instructions replace the system prompt in the chats it starts.", rows: [['Add Chat Preset', '', 'button:Add…', 'persona instructions', ['Create Chat Preset', 'Chat Presets']]] },
+      { title: 'MCP Servers', rows: [['Enable MCP servers', '', 'toggle', 'tools model context protocol'], ['Add MCP Server', '', 'button:Add…', 'stdio', ['MCP Servers', 'Manage MCP Servers']]] },
       { title: 'Commands', custom: 'commands' },
     ] },
     { id: 'quick-actions', title: 'Quick Actions', icon: 'wand', tint: 'indigo', area: /^ai$|ai-chat|quick-actions/, key: /quick-?action|rewrite|translate|summari[sz]e|grammar/i, words: 'selected text rewrite translate summarize', groups: [
       { rows: [['Enable Quick Actions', 'Act on selected text. Nothing is read until you press a shortcut.', 'toggle', '']] },
       { title: 'Actions', custom: 'commands', footer: 'Replace writes into your document, and undo restores it. Preview shows a panel first.' },
-      { title: 'Actions', rows: [['Add Quick Action', '', 'button:Add…', 'new custom prompt']], join: true },
+      { title: 'Actions', rows: [['Add Quick Action', '', 'button:Add…', 'new custom prompt', ['Create Quick Action']]], join: true },
       { title: 'Model', rows: [['Quick Action model', 'Unless an action sets its own.', 'Same as chat', 'llm']] },
       { title: 'Translate', rows: [['Translate to', '', 'Same as this PC', 'language']] },
     ] },
