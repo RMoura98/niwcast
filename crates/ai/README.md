@@ -20,6 +20,9 @@ replaces selected text through that crate's `TextBridge`. `niwcast_ai::create(ho
 Live search adds one row, `ask` (Ask AI "..."). **Tab in the launcher** (Tinycast's way into Quick AI with the typed text) is the app's to add:
 `run("ask", "open", typed)`, or `run("quick-ai", "open", "")` when nothing is typed. "Use ... with" can use the same.
 
+Files pasted in the launcher: `handOver(files)` from `ui/features/ai/view.js`, then open Quick AI. It attaches them once its chat is there.
+Backspace in an empty field takes the last file away.
+
 Keys in Quick AI: Enter send or stop, Ctrl+J continue in AI Chat, Ctrl+N new, Ctrl+Y history, Ctrl+P model, Ctrl+E reasoning, Ctrl+. stop,
 Ctrl+R regenerate, Ctrl+Shift+C copy the last reply, Ctrl+T answer a tool question, Ctrl+Alt+, settings. The window has the same, plus Ctrl+F find,
 Ctrl+G next match, Ctrl+B list, Ctrl+Tab next chat, Ctrl+O attach, Ctrl+K everything, Esc close.
