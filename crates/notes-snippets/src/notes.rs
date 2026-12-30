@@ -2,6 +2,7 @@
 //! Ported from Tinycast (AGPL-3.0): Tinycast/Features/Notes/Service/NotesRepository.swift and
 //! Tinycast/Features/Notes/Model/{NoteTitle,NoteSearch}.swift
 use crate::{files, fold};
+use niwcast_core::text::tier_match;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::Read, path::PathBuf};
 
@@ -154,24 +155,32 @@ impl Notes {
         Ok(notes)
     }
 
-    /// Every word must be in the title or the text. Notes with more words in the title come first.
+    /// Every word must be in the title, where letters may be skipped, or as it is in the text. Notes with every
+    /// word in the title come first, then those with some, and within each the better matches.
     pub fn search(&self, query: &str) -> Result<Vec<Note>, String> {
         let query = fold(query);
         let words: Vec<&str> = query.split_whitespace().collect();
-        let mut found: Vec<(usize, Note)> = vec![];
+        let mut found: Vec<(i64, Note)> = vec![];
         for note in self.list()? {
             let title = fold(&note.title);
-            let missing: Vec<&&str> = words.iter().filter(|w| !title.contains(**w)).collect();
+            let (mut missing, mut score) = (vec![], 0);
+            for word in &words {
+                match tier_match(word, &title) {
+                    Some(hit) => score += hit.score(),
+                    None => missing.push(*word),
+                }
+            }
             if !missing.is_empty() {
                 let Ok(text) = self.read(&note.id).map(|t| fold(&t)) else { continue };
-                if missing.iter().any(|w| !text.contains(**w)) {
+                if missing.iter().any(|w| !text.contains(w)) {
                     continue;
                 }
             }
-            found.push((missing.len(), note));
+            let band = if missing.is_empty() { 2 } else { i64::from(missing.len() < words.len()) };
+            found.push((band * 1_000_000 + score, note));
         }
-        // Stable, so newest first stays within each group.
-        found.sort_by_key(|(missing, _)| *missing);
+        // Stable, so equal ones stay newest first.
+        found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
         Ok(found.into_iter().map(|(_, note)| note).take(200).collect())
     }
 
@@ -274,6 +283,9 @@ mod tests {
         assert_eq!((first.as_str(), second.as_str()), ("Untitled.md", "Untitled 2.md"));
         assert_eq!(notes.search("pao shop").unwrap()[0].title, "Shopping");
         assert!(notes.search("bread").unwrap().is_empty());
+        // Letters may be skipped in a title, not in the text.
+        assert_eq!(notes.search("shpng").unwrap()[0].title, "Shopping");
+        assert!(notes.search("mlk").unwrap().is_empty());
 
         let named = notes.rename(&second, "Plán").unwrap();
         assert_eq!(notes.rename(&first, "plan").unwrap(), "plan 2.md");
