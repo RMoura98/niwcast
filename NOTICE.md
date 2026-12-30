@@ -22,3 +22,7 @@ The dictionary is made from Open English WordNet, under CC BY 4.0 and the WordNe
 ## CodeMirror
 
 The notes editor uses CodeMirror 6, under the MIT licence. See `ui/features/notes-snippets/vendor/LICENSE-codemirror.txt`.
+
+## Cities, maps and weather
+
+City names and time zones come from GeoNames, under CC BY 4.0, and land outlines from Natural Earth. Forecasts come from MET Norway, under CC BY 4.0. See `crates/calendar-widgets/data/NOTICE.txt`.

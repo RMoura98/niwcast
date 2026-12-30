@@ -1,0 +1,536 @@
+//! The running state: what was read from the calendars, and the one thread that keeps it fresh.
+//! Follows Tinycast (AGPL-3.0): Tinycast/Features/Calendar/UI/CalendarCoordinator.swift
+use crate::{
+    calendar::{self, ics::Calendar, model, model::Meeting, model::Time, Feed, Fetched, Source},
+    settings::Config,
+    sys::{self, MenuItem, Tray, TrayHandler},
+    widgets::{flight::Tracker, metrics::Counters, weather::Forecast},
+};
+use chrono::{TimeDelta, Utc};
+use chrono_tz::Tz;
+use niwcast_feature::{json, HostRef, Outcome, Result, Value, Window};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Condvar, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+const REFRESH_MINUTES: i64 = 10;
+/// Opening the panel reads the calendars again if the last time is longer ago than this.
+const STALE_MINUTES: i64 = 2;
+const SOURCES: &str = "calendars";
+
+/// A panic elsewhere must not take the feature down with it.
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A meeting waiting for a yes in the camera window.
+#[derive(Clone)]
+pub struct Ask {
+    pub meeting: Meeting,
+    pub camera: bool,
+}
+
+#[derive(Default)]
+struct Wake {
+    refresh: bool,
+    /// Something changed, so look again without waiting.
+    look: bool,
+    stop: bool,
+}
+
+/// Locks are held briefly and one at a time, and never while calling the host or the network.
+pub struct Inner {
+    pub host: HostRef,
+    pub agent: ureq::Agent,
+    pub tz: Tz,
+    config: Mutex<Config>,
+    pub feeds: Mutex<Vec<Feed>>,
+    pub events: Mutex<Vec<Meeting>>,
+    refreshed: Mutex<Option<Time>>,
+    armed: Mutex<Time>,
+    joined: Mutex<HashSet<String>>,
+    dismissed: Mutex<HashSet<String>>,
+    /// The meeting on the details page.
+    pub shown: Mutex<Option<String>>,
+    pub ask: Mutex<Option<Ask>>,
+    pub forecast: Mutex<Option<Forecast>>,
+    /// Held while fetching, so two pages asking at once make one request.
+    pub weather_turn: Mutex<Option<(Time, String)>>,
+    pub flights: Tracker,
+    pub counters: Mutex<Option<(Counters, Instant)>>,
+    tray: Mutex<Option<Tray>>,
+    me: std::sync::Weak<Self>,
+    wake: Mutex<Wake>,
+    bell: Condvar,
+}
+
+impl Inner {
+    pub fn new(host: HostRef) -> Arc<Self> {
+        let config = Config::read(&host.settings());
+        let tz = iana_time_zone::get_timezone().ok().and_then(|z| z.parse().ok()).unwrap_or(Tz::UTC);
+        let sources = read_sources(&host);
+        let feeds = sources.into_iter().map(|source| Feed { source, calendar: None, error: None, etag: None }).collect();
+        Arc::new_cyclic(|me| Self {
+            host,
+            agent: calendar::agent(),
+            tz,
+            config: Mutex::new(config),
+            feeds: Mutex::new(feeds),
+            events: Mutex::default(),
+            refreshed: Mutex::default(),
+            armed: Mutex::new(Utc::now()),
+            joined: Mutex::default(),
+            dismissed: Mutex::default(),
+            shown: Mutex::default(),
+            ask: Mutex::default(),
+            forecast: Mutex::default(),
+            weather_turn: Mutex::default(),
+            flights: Tracker::default(),
+            counters: Mutex::default(),
+            tray: Mutex::default(),
+            me: me.clone(),
+            wake: Mutex::new(Wake { refresh: true, ..Wake::default() }),
+            bell: Condvar::new(),
+        })
+    }
+
+    /// A copy, so that no caller holds the lock.
+    pub fn config(&self) -> Config {
+        lock(&self.config).clone()
+    }
+
+    pub fn has_calendars(&self) -> bool {
+        self.config().sample_data || !lock(&self.feeds).is_empty()
+    }
+
+    pub fn h24(&self) -> bool {
+        match self.config().clock.as_str() {
+            "24" => true,
+            "12" => false,
+            _ => sys::uses_24h(),
+        }
+    }
+
+    // The thread.
+
+    pub fn stop(&self) {
+        lock(&self.wake).stop = true;
+        self.bell.notify_all();
+        // Takes the icon away, and ends the circle of references through its handler.
+        drop(lock(&self.tray).take());
+    }
+
+    pub fn refresh_soon(&self) {
+        lock(&self.wake).refresh = true;
+        self.bell.notify_all();
+    }
+
+    fn look_again(&self) {
+        lock(&self.wake).look = true;
+        self.bell.notify_all();
+    }
+
+    pub fn work(self: Arc<Self>) {
+        let mut before = String::new();
+        loop {
+            {
+                let mut wake = lock(&self.wake);
+                if wake.stop {
+                    return;
+                }
+                let asked = std::mem::take(&mut wake.refresh);
+                wake.look = false;
+                drop(wake);
+                if asked || self.age().is_none_or(|a| a >= TimeDelta::minutes(REFRESH_MINUTES)) {
+                    self.refresh();
+                }
+            }
+            let now = Utc::now();
+            self.rebuild(now);
+            self.auto_join(now);
+            self.update_tray(now);
+            let after = self.fingerprint(now);
+            if after != before {
+                before = after;
+                self.host.emit("home", json!({}));
+                self.host.emit("agenda", json!({}));
+            }
+            let wait = (self.next_look(now) - Utc::now()).to_std().unwrap_or_default() + Duration::from_millis(30);
+            let wake = lock(&self.wake);
+            if !(wake.stop || wake.look || wake.refresh) {
+                drop(self.bell.wait_timeout(wake, wait));
+            }
+        }
+    }
+
+    fn age(&self) -> Option<TimeDelta> {
+        lock(&self.refreshed).map(|t| (Utc::now() - t).abs())
+    }
+
+    pub fn refresh_if_stale(&self) {
+        if self.has_calendars() && self.age().is_some_and(|a| a >= TimeDelta::minutes(STALE_MINUTES)) {
+            self.refresh_soon();
+        }
+    }
+
+    /// Reads every calendar once. Slow, so no lock is held meanwhile.
+    fn refresh(&self) {
+        *lock(&self.refreshed) = Some(Utc::now());
+        let config = self.config();
+        if !config.calendar_enabled || config.sample_data {
+            return;
+        }
+        let todo: Vec<(Source, Option<String>)> = lock(&self.feeds).iter().map(|f| (f.source.clone(), f.etag.clone())).collect();
+        for (source, etag) in todo {
+            let read = calendar::fetch(&self.agent, &source.url, etag.as_deref()).and_then(|f| match f {
+                Fetched::Unchanged => Ok(None),
+                Fetched::New { text, etag } => Ok(Some((Calendar::parse(&text, self.tz)?, etag))),
+            });
+            if let Some(feed) = lock(&self.feeds).iter_mut().find(|f| f.source.id == source.id) {
+                match read {
+                    // What was read before stays up while the calendar can't be reached.
+                    Err(e) => feed.error = Some(e),
+                    Ok(new) => {
+                        feed.error = None;
+                        if let Some((calendar, etag)) = new {
+                            feed.calendar = Some(calendar);
+                            feed.etag = etag;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn rebuild(&self, now: Time) {
+        let config = self.config();
+        let (from, to) = model::span(now, config.days(), self.tz);
+        let events: Vec<Meeting> = {
+            let mut feeds = lock(&self.feeds);
+            let has_sample = feeds.iter().any(|f| f.source.id == "sample");
+            if config.sample_data && !has_sample {
+                feeds.push(calendar::sample(now, self.tz));
+            } else if !config.sample_data && has_sample {
+                feeds.retain(|f| f.source.id != "sample");
+            }
+            let shown = |f: &&Feed| (f.source.id == "sample") == config.sample_data && !config.hidden_calendars.contains(&f.source.id);
+            if config.calendar_enabled {
+                feeds.iter().filter(shown).flat_map(|f| calendar::read_feed(f, from, to)).collect()
+            } else {
+                vec![]
+            }
+        };
+        let alive: HashSet<String> = events.iter().map(|e| e.id.clone()).collect();
+        lock(&self.dismissed).retain(|id| alive.contains(id));
+        *lock(&self.events) = events;
+    }
+
+    /// Changes when a page showing meetings has to be drawn again.
+    fn fingerprint(&self, now: Time) -> String {
+        let lead = self.config().lead();
+        let events = lock(&self.events);
+        let due = model::carded(&events, now, lead).map(|m| (m.id.clone(), model::countdown(m.start, now)));
+        let list: Vec<_> = model::agenda(&events, now).iter().map(|m| (&m.id, &m.title, m.end, &m.link)).collect();
+        format!("{due:?}{list:?}")
+    }
+
+    /// The next moment anything can change. With no meetings near, that is the next refresh.
+    fn next_look(&self, now: Time) -> Time {
+        let config = self.config();
+        let mut next = now + TimeDelta::minutes(REFRESH_MINUTES);
+        let events = lock(&self.events);
+        let tray = config.tray != "0";
+        let counting = model::carded(&events, now, config.lead()).is_some()
+            || tray && model::tray_event(&events, now, self.tz, config.tray_rule(), &lock(&self.dismissed)).is_some();
+        if counting {
+            next = now + TimeDelta::milliseconds(60_000 - now.timestamp_millis().rem_euclid(60_000));
+        }
+        let early = [config.lead(), config.tray_rule().lead.unwrap_or(0)];
+        for e in model::agenda(&events, now) {
+            let times = early.map(|m| e.start - TimeDelta::minutes(m)).into_iter().chain([e.start, e.end]);
+            next = times.filter(|t| *t > now).fold(next, Time::min);
+        }
+        next
+    }
+
+    fn auto_join(&self, now: Time) {
+        let config = self.config();
+        if !config.auto_join || lock(&self.ask).is_some() {
+            return;
+        }
+        let armed = *lock(&self.armed);
+        let due = {
+            let (events, joined) = (lock(&self.events), lock(&self.joined));
+            model::auto_join(&events, now, config.lead(), armed, config.auto_join_named_only, &joined).cloned()
+        };
+        let Some(meeting) = due else { return };
+        // Marked before asking, so saying no isn't followed by the same question a minute later.
+        lock(&self.joined).insert(meeting.id.clone());
+        if let Err(e) = self.join(&meeting, true) {
+            self.host.toast(&e);
+        }
+    }
+
+    // Acting on a meeting.
+
+    pub fn meeting(&self, id: &str) -> Result<Meeting> {
+        lock(&self.events).iter().find(|m| m.id == id).cloned().ok_or_else(|| "This meeting is no longer available.".into())
+    }
+
+    /// `uninvited` marks auto join, the only case that may have to ask first.
+    pub fn join(&self, meeting: &Meeting, uninvited: bool) -> Result<Outcome> {
+        let Some(link) = &meeting.link else { return self.open_in_calendar(meeting) };
+        let config = self.config();
+        // The preview is itself a question, so there is never a second one.
+        if config.camera_preview || uninvited && config.auto_join_confirms {
+            *lock(&self.ask) = Some(Ask { meeting: meeting.clone(), camera: config.camera_preview });
+            return self.open_camera_window(config.camera_preview);
+        }
+        self.launch(link)?;
+        Ok(Outcome::Close)
+    }
+
+    pub fn launch(&self, link: &calendar::link::MeetingLink) -> Result {
+        if link.app_url().is_some_and(|url| sys::open_in_app(&url)) {
+            return Ok(());
+        }
+        let (url, browser) = (link.web_url(), self.config().meeting_browser);
+        if !browser.is_empty() && sys::open_in_browser(&browser, &url) {
+            return Ok(());
+        }
+        self.host.open_url(&url)
+    }
+
+    pub fn open_camera_window(&self, camera: bool) -> Result<Outcome> {
+        self.host.open_window(Window {
+            name: "camera".into(),
+            page: "camera.html".into(),
+            title: "Camera".into(),
+            width: 640.0,
+            height: if camera { 420.0 } else { 150.0 },
+            resizable: false,
+            always_on_top: true,
+            ..Window::default()
+        })?;
+        Ok(Outcome::Close)
+    }
+
+    pub fn copy_link(&self, meeting: &Meeting) -> Result<Outcome> {
+        let link = meeting.link.as_ref().ok_or("This meeting has no link.")?;
+        self.host.copy_text(&link.text)?;
+        self.host.toast("Meeting link copied");
+        Ok(Outcome::Close)
+    }
+
+    pub fn day_page(&self, meeting: &Meeting) -> Option<String> {
+        let feeds = lock(&self.feeds);
+        let source = &feeds.iter().find(|f| f.source.id == meeting.calendar_id)?.source;
+        model::day_url(&source.url, source.account().as_deref(), meeting.start, self.tz)
+    }
+
+    /// A calendar without a web page of its own shows the details here instead.
+    pub fn open_in_calendar(&self, meeting: &Meeting) -> Result<Outcome> {
+        match self.day_page(meeting) {
+            Some(url) => {
+                self.host.open_url(&url)?;
+                Ok(Outcome::Close)
+            }
+            None => self.show_details(meeting),
+        }
+    }
+
+    pub fn show_details(&self, meeting: &Meeting) -> Result<Outcome> {
+        *lock(&self.shown) = Some(meeting.id.clone());
+        Ok(Outcome::View("details".into()))
+    }
+
+    pub fn next_joinable(&self, now: Time) -> Option<Meeting> {
+        let lead = self.config().lead();
+        model::joinable(&lock(&self.events), now, lead).cloned()
+    }
+
+    // Settings and calendars.
+
+    pub fn settings_changed(&self, settings: &Value) {
+        let new = Config::read(settings);
+        let old = std::mem::replace(&mut *lock(&self.config), new.clone());
+        if old == new {
+            return;
+        }
+        if new.auto_join && !old.auto_join {
+            *lock(&self.armed) = Utc::now();
+        }
+        if new.flight_number != old.flight_number {
+            self.flights.forget();
+        }
+        self.rebuild(Utc::now());
+        self.host.emit("layout", json!({}));
+        self.host.commands_changed();
+        if new.calendar_enabled && (!old.calendar_enabled || old.sample_data && !new.sample_data) {
+            self.refresh_soon();
+        }
+        self.look_again();
+    }
+
+    /// Changes settings from one of the feature's own views.
+    pub fn edit(&self, change: impl FnOnce(&mut Config)) -> Result {
+        let mut new = self.config();
+        change(&mut new);
+        let mut all = self.host.settings();
+        new.write(&mut all);
+        self.host.save_settings(all.clone())?;
+        // The app reports the change too. This one is for a host that doesn't, and is harmless twice.
+        self.settings_changed(&all);
+        Ok(())
+    }
+
+    fn save_sources(&self) -> Result {
+        let sources: Vec<Source> = lock(&self.feeds).iter().filter(|f| f.source.id != "sample").map(|f| f.source.clone()).collect();
+        let text = json!(sources).to_string();
+        self.host.set_secret(SOURCES, (!sources.is_empty()).then_some(text.as_str()))
+    }
+
+    pub fn add_calendar(&self, text: &str) -> Result {
+        let url = calendar::feed_url(text)?;
+        let known: Vec<Source> = lock(&self.feeds).iter().map(|f| f.source.clone()).collect();
+        if known.iter().any(|s| s.url == url) {
+            return Err("That calendar is already here.".into());
+        }
+        let Fetched::New { text, etag } = calendar::fetch(&self.agent, &url, None)? else {
+            return Err("The calendar's site sent nothing.".into());
+        };
+        let read = Calendar::parse(&text, self.tz)?;
+        let source = calendar::new_source(url, &read, &known);
+        let id = source.id.clone();
+        lock(&self.feeds).push(Feed { source, calendar: Some(read), error: None, etag });
+        if let Err(e) = self.save_sources() {
+            lock(&self.feeds).retain(|f| f.source.id != id);
+            return Err(e);
+        }
+        self.host.log("calendar added");
+        self.rebuild(Utc::now());
+        self.host.commands_changed();
+        self.look_again();
+        Ok(())
+    }
+
+    pub fn remove_calendar(&self, id: &str) -> Result {
+        lock(&self.feeds).retain(|f| f.source.id != id);
+        self.save_sources()?;
+        if self.config().hidden_calendars.iter().any(|h| h == id) {
+            self.edit(|c| c.hidden_calendars.retain(|h| h != id))?;
+        }
+        self.host.log("calendar removed");
+        self.rebuild(Utc::now());
+        self.host.commands_changed();
+        self.look_again();
+        Ok(())
+    }
+
+    // The icon next to the clock.
+
+    fn update_tray(&self, now: Time) {
+        let config = self.config();
+        let on = config.calendar_enabled && config.tray != "0" && self.has_calendars() && !lock(&self.wake).stop;
+        if !on {
+            drop(lock(&self.tray).take());
+            return;
+        }
+        let event = {
+            let (events, dismissed) = (lock(&self.events), lock(&self.dismissed));
+            model::tray_event(&events, now, self.tz, config.tray_rule(), &dismissed).cloned()
+        };
+        let tip = match &event {
+            Some(e) => Some(format!("{} • {}", model::short_title(&e.title), model::tray_countdown(e, now))),
+            None if config.tray_hides_when_empty => None,
+            None => Some("No upcoming events".into()),
+        };
+        // Windows shows no text next to an icon, so Meeting Title puts the minutes on the icon itself.
+        let left = event.filter(|e| config.tray == "2" && e.start > now).map(|e| (e.start - now).num_seconds());
+        let minutes = left.and_then(|s| u32::try_from((s + 59) / 60).ok()).filter(|m| *m < 100);
+        let mut tray = lock(&self.tray);
+        if tray.is_none() {
+            let Some(me) = self.me.upgrade() else { return };
+            match Tray::start(me) {
+                Ok(t) => *tray = Some(t),
+                Err(e) => {
+                    drop(tray);
+                    self.host.log(&e);
+                    return;
+                }
+            }
+        }
+        if let Some(tray) = tray.as_ref() {
+            tray.show(tip.as_deref(), minutes);
+        }
+    }
+
+    fn tray_meeting(&self, now: Time) -> Option<Meeting> {
+        let rule = self.config().tray_rule();
+        let (events, dismissed) = (lock(&self.events), lock(&self.dismissed));
+        model::tray_event(&events, now, self.tz, rule, &dismissed).cloned()
+    }
+}
+
+impl TrayHandler for Inner {
+    fn menu(&self) -> Vec<MenuItem> {
+        let (now, h24) = (Utc::now(), self.h24());
+        let pick = |id: String, label: String, checked| MenuItem::Pick { id, label, checked };
+        let mut items = vec![];
+        if let Some(m) = self.tray_meeting(now) {
+            if m.link.is_some() {
+                items.push(pick(format!("join:{}", m.id), format!("Join {}", model::short_title(&m.title)), false));
+            }
+            items.push(pick(format!("calendar:{}", m.id), "Open in Calendar".into(), false));
+            items.push(pick(format!("dismiss:{}", m.id), "Dismiss Event".into(), false));
+            items.push(MenuItem::Line);
+        }
+        let events = lock(&self.events);
+        let mut day = String::new();
+        for m in model::agenda(&events, now).into_iter().take(20) {
+            let title = model::day_title(m.start, now, self.tz);
+            if title != day {
+                items.push(MenuItem::Heading(title.clone()));
+                day = title;
+            }
+            let label = format!("{}  {}", model::time_range(m, self.tz, h24), m.title);
+            items.push(pick(format!("join:{}", m.id), label, m.in_progress(now)));
+        }
+        if !day.is_empty() {
+            items.push(MenuItem::Line);
+        }
+        items.push(pick("schedule:".into(), "My Schedule".into(), false));
+        items
+    }
+
+    fn pick(&self, id: &str) {
+        let (what, id) = id.split_once(':').unwrap_or((id, ""));
+        let done = match what {
+            "schedule" => Ok(Outcome::View("schedule".into())),
+            "dismiss" => {
+                lock(&self.dismissed).insert(id.into());
+                self.look_again();
+                return;
+            }
+            "join" => self.meeting(id).and_then(|m| self.join(&m, false)),
+            _ => self.meeting(id).and_then(|m| self.open_in_calendar(&m)),
+        };
+        match done {
+            Ok(Outcome::View(view)) => self.host.show_view(&view),
+            Ok(_) => {}
+            Err(e) => self.host.toast(&e),
+        }
+    }
+}
+
+fn read_sources(host: &HostRef) -> Vec<Source> {
+    use serde::Deserialize;
+    let Some(text) = host.secret(SOURCES) else { return vec![] };
+    let read = text.parse::<Value>().ok().and_then(|v| Vec::<Source>::deserialize(v).ok());
+    read.unwrap_or_else(|| {
+        host.log("the list of calendars could not be read");
+        vec![]
+    })
+}

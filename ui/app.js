@@ -300,8 +300,8 @@ function look() {
 }
 light.addEventListener('change', look);
 
-const actionsNow = () => custom
-  ? custom.actions
+const actionsNow = () => custom || stripFocus
+  ? (custom ?? stripFocus).actions
   : (rows[selected]?.actions ?? []).map((a) => ({ ...a, run: () => act(a.id) }));
 function footer() {
   const [first] = actionsNow();
@@ -397,8 +397,8 @@ function drawStrips() {
   if (!wanted) return dropStrips();
   if (strips.length) return;
   for (const [area, home] of homes) {
-    const root = el('div', `f-${area}`), ctx = context(area, () => {});
-    const strip = { home, ctx, root };
+    const root = el('div', `f-${area}`), ctx = context(area, (actions) => { strip.actions = actions; footer(); });
+    const strip = { home, ctx, root, actions: [] };
     strips.push(strip);
     if (guard(() => home.mount(root, ctx)) === false) { ctx.release(); strips.pop(); } else $('strips').append(root);
   }
@@ -462,7 +462,7 @@ function toggleMenu(kind) {
     ? { kind, all: filters().map(([id, label, symbol]) => ({ label, symbol, on: id === filter, run: () => setFilter(id) })) }
     : kind === 'app'
     ? { kind, heading: `Niwcast v${info.version}`, all: APP_MENU() }
-    : { kind, heading: custom ? 'Actions' : rows[selected].title, all: actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => { closeMenu(); a.run(); } })) };
+    : { kind, heading: custom || stripFocus ? 'Actions' : rows[selected].title, all: actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => { closeMenu(); a.run(); } })) };
   $('menu').className = { app: 'left', actions: 'right', filter: 'top' }[kind];
   $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind]).setAttribute('aria-expanded', 'true');
   $('menu').hidden = false;
@@ -537,7 +537,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (stripFocus) {
     if (guard(() => stripFocus.home.key?.(e, stripFocus.ctx))) return stop();
-    if (key === 'ArrowDown') { stop(); stripFocus = null; $('query').focus(); return select(selected); }
+    if (key === 'ArrowDown') { stop(); stripFocus = null; $('query').focus(); select(selected); return footer(); }
     if (key === 'ArrowUp') return stop();
     stripFocus = null;
     $('query').focus();
@@ -554,7 +554,8 @@ document.addEventListener('keydown', (e) => {
     stop();
     [stripFocus] = strips;
     document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
-    return guard(() => stripFocus.home.focus?.(stripFocus.ctx));
+    guard(() => stripFocus.home.focus?.(stripFocus.ctx));
+    return footer();
   }
   if (slim) {
     const slots = [...$('slots').children].filter((b) => !b.hidden), at = slots.indexOf(document.activeElement);
