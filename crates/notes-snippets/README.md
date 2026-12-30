@@ -7,9 +7,9 @@ Crate `niwcast-notes-snippets`, area `notes-snippets`. AGPL-3.0-only. Ported fil
 
 | Command | What it does | View |
 |---|---|---|
-| `notes.show` Show Notes | Opens the floating editor on the last note | window `notes`, page `notes.html` |
+| `notes.show` Show Notes | Opens the floating editor on the last note, or closes it | window `notes`, page `notes.html` |
 | `notes.create` Create Note | Opens it on a new note | the same window |
-| `notes.search` Search Notes | Lists notes by title and text | `notes` |
+| `notes.search` Search Notes | Opens it with the list of notes | the same window |
 | `snippets.search` Search Snippets | List and preview; paste, copy, edit, pin, delete | `snippets` |
 | `snippets.create` Create Snippet | The editor. A hotkey starts it with the selected text | `snippet-editor` |
 | `define` Define Word | English dictionary, offline | `define` |
@@ -20,7 +20,9 @@ Typing `define mango` or `def mango` in the launcher also offers the dictionary.
 Keys in the notes window: Ctrl+N new, Ctrl+P browse, Ctrl+O folder, Ctrl+F find, F2 rename, Esc or Ctrl+W close, Ctrl+B/I/E/K bold,
 italic, code, link, Ctrl+Shift+X strikethrough, Ctrl+Shift+B quote, Ctrl+Shift+C code block, Ctrl+Shift+7/8/9 lists,
 Ctrl+Shift+0 to 3 headings, Ctrl+Shift+T formatting bar. The window grows with its note from 180 to 860 high, until someone drags it
-to a height of their own; the button that then appears turns it back on. Double-click the bar: to the corner. Its place is remembered.
+to a height of their own; the button that then appears turns it back on. Double-click the bar: to the corner. Its place is remembered,
+and so is whether the formatting buttons are unfolded (they start folded). `niwcast://command/notes-snippets/notes.show?text=Plan.md` opens a
+note; the list copies such links.
 Deleting a note or a snippet asks first, in the page (`ui/ask.js`).
 
 ## What the app has to do
@@ -83,7 +85,6 @@ except the notes window. A program that draws its own password field without tel
 | Tinycast | Here |
 |---|---|
 | Watches the snippets folder | Read again when Search Snippets opens and at startup |
-| Copy Deeplink to a note | Left out: Niwcast has no links of its own |
 | Notes start off | On, since opening a note is always the person's own choice |
 | Imports Raycast's export file | Only `snippets.import` above; the settings thread reads the file |
 | macOS dictionary, other languages | English only, from Open English WordNet, since Windows has no dictionary to ask |
@@ -104,7 +105,7 @@ First the crate's own tests. They should take under a minute, and open small win
 |---|---|---|
 | 1 | Create Note. Type `# Shop`, Enter, `[] milk`, Enter, `eggs`. Click the first box | Large heading, two checkboxes, the first ticked. `Untitled.md` has the same text within a second |
 | 2 | Ctrl+P, `milk`, Enter; F2, `Food`, Enter; drag the window by its top; Esc | Finds it, renames the file, moves, closes |
-| 3 | Search Notes, Ctrl+Shift+Delete, Esc; again, Enter | Asks. Esc keeps the note, Enter puts it in the Recycle Bin |
+| 3 | Search Notes with the window closed, then open; Ctrl+Shift+Delete, Esc; again, Enter | The list opens both times. Asks. Esc keeps the note, Enter puts it in the Recycle Bin |
 | 4 | Search Snippets, Enter to turn on, Ctrl+N. Text `Hi {argument name="Who"}, {date}{cursor}!`, name `Hello`, keyword `!hi`, Ctrl+Enter | Listed with its keyword |
 | 5 | Copy the word `mine` in Notepad. Type `!hi` | Keyword goes, Niwcast asks for Who. Type `Ana`, Enter: `Hi Ana, <date>!` with the caret before `!` |
 | 6 | Ctrl+V in Notepad | `mine`: the clipboard is unchanged. Nothing from step 5 is in the clipboard history |
@@ -118,12 +119,15 @@ First the crate's own tests. They should take under a minute, and open small win
 | 14 | Turn on Show in System Tray; left-click the icon twice; right-click | Yellow icon by the clock; opens and closes the note; Create Note and Search Notes. Turn off: gone |
 | 15 | Search Snippets, type `hel`, Ctrl+E, change the text, Ctrl+Enter | "Snippet saved", and the search `hel` is still there |
 | 16 | Find `Hello` in the main search, Ctrl+E, Esc | The editor, then the main search as it was (needs points 5 and 6 above) |
-| 17 | Turn off Enable snippets, type `!hi` | Stays as typed |
+| 17 | Show Notes twice, the second time right after typing | Opens, closes, and the text was saved |
+| 18 | In the list, Copy Link; run the link with Win+R; Allow | That note opens |
+| 19 | Ctrl+O in a note; Search Snippets, Ctrl+F. Also with a space and `&` in the file name | Explorer opens with the file selected |
+| 20 | Turn off Enable snippets, type `!hi` | Stays as typed |
 
 ## 5. Tested, and only compiled
 
 Tested on Linux: notes, snippets, templates, keywords, files and dictionary (26 tests); Markdown and its editing (26 tests, with
-Tinycast's own cases); both pages in Chrome against the real Rust code, with the app's stylesheet and security policy (75 checks,
+Tinycast's own cases); both pages in Chrome against the real Rust code, with the app's stylesheet and security policy (86 checks,
 with a stand-in for resizing the window).
 
 **Only compiled, never run:** everything in `src/win/` (keyword listener, typing and pasting, clipboard loan, reading the

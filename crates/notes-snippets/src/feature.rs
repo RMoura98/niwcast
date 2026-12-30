@@ -17,14 +17,17 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, Weak},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard, Weak,
+    },
 };
 
 pub const ID: &str = "notes-snippets";
 /// `{clipboard offset=…}` can reach this far back.
 const CLIPS: usize = 50;
 
-/// The notes window's size and place.
+/// The notes window's size, place and unfolded buttons.
 const WINDOW_FILE: &str = "notes-window.json";
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
@@ -35,6 +38,7 @@ pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
         library_problem: Mutex::default(),
         listener: Mutex::default(),
         tray: Mutex::default(),
+        browse: AtomicBool::new(false),
         window: Mutex::new(NoteWindow::read(&host.data_dir().join(WINDOW_FILE))),
         pending: Mutex::default(),
         draft: Mutex::default(),
@@ -113,11 +117,13 @@ struct NoteWindow {
     place: Option<Place>,
     /// Grows with the note, until someone drags the window to a height of their own.
     fits: bool,
+    /// Whether the formatting buttons are unfolded.
+    formatting: bool,
 }
 
 impl Default for NoteWindow {
     fn default() -> Self {
-        Self { place: None, fits: true }
+        Self { place: None, fits: true, formatting: false }
     }
 }
 
@@ -165,6 +171,8 @@ struct Inner {
     listener: Mutex<Option<()>>,
     tray: Mutex<Option<Tray>>,
     window: Mutex<NoteWindow>,
+    /// The notes window should open its list of notes.
+    browse: AtomicBool,
     pending: Mutex<Option<Pending>>,
     /// What the snippet editor opens with.
     draft: Mutex<Value>,
@@ -190,6 +198,30 @@ fn open_folder(path: &Path) -> Result {
     std::fs::create_dir_all(path).map_err(|e| format!("Couldn't open the folder: {e}"))?;
     let program = if cfg!(windows) { "explorer.exe" } else { "true" };
     std::process::Command::new(program).arg(path).spawn().map(drop).map_err(|e| format!("Couldn't open the folder: {e}"))
+}
+
+/// Opens the folder with this file selected.
+fn show_file(path: &Path) -> Result {
+    if !path.is_file() {
+        return Err("That file isn't there any more.".into());
+    }
+    let mut explorer = std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "true" });
+    // Explorer reads its own quotes, and a file name can't hold one.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(&mut explorer, format!("/select,\"{}\"", path.display()));
+    explorer.spawn().map(drop).map_err(|e| format!("Couldn't open the folder: {e}"))
+}
+
+/// A link that opens this note. A note is known by its file name.
+fn note_link(id: &str) -> String {
+    let mut link = format!("niwcast://command/{ID}/notes.show?text=");
+    for b in id.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => link.push(b as char),
+            _ => link.push_str(&format!("%{b:02X}")),
+        }
+    }
+    link
 }
 
 impl Inner {
@@ -435,6 +467,23 @@ impl Inner {
         Ok(Outcome::Close)
     }
 
+    /// Show Notes closes the window if it is open. The page closes itself, once everything typed is saved.
+    fn toggle_notes(&self) -> Result<Outcome> {
+        if !note_window::is_open() {
+            return self.show_note(None);
+        }
+        self.host.emit("notes-close", json!({}));
+        Ok(Outcome::Close)
+    }
+
+    /// The list of notes hangs in the notes window. A window that is only just opening asks for it with `notes.browse`.
+    fn browse_notes(&self) -> Result<Outcome> {
+        self.browse.store(true, Ordering::SeqCst);
+        let shown = self.show_note(None)?;
+        self.host.emit("notes-browse", json!({}));
+        Ok(shown)
+    }
+
     fn show_tray(&self) {
         let settings = lock(&self.settings).clone();
         let mut tray = lock(&self.tray);
@@ -445,10 +494,9 @@ impl Inner {
             let started = Tray::start(move |picked| {
                 let Some(this) = this.upgrade() else { return };
                 let done = match picked {
-                    Picked::Toggle if note_window::is_open() => return this.host.close_window("notes"),
-                    Picked::Toggle => this.show_note(None),
+                    Picked::Toggle => this.toggle_notes(),
                     Picked::Create => this.notes().create("").and_then(|id| this.show_note(Some(&id))),
-                    Picked::Search => return this.host.show_view("notes"),
+                    Picked::Search => this.browse_notes(),
                 };
                 if let Err(e) = done {
                     this.host.toast(&e);
@@ -461,11 +509,12 @@ impl Inner {
         }
     }
 
-    fn remember_window(&self, fits: Option<bool>) {
+    fn remember_window(&self, fits: Option<bool>, formatting: Option<bool>) {
         let mut window = lock(&self.window);
         let new = NoteWindow {
             place: note_window::place().or(window.place.clone()),
             fits: fits.unwrap_or(window.fits),
+            formatting: formatting.unwrap_or(window.formatting),
         };
         if *window != new {
             *window = new;
@@ -567,7 +616,7 @@ impl Feature for NotesSnippets {
         }]
     }
 
-    fn run(&self, id: &str, action: &str, _query: &str) -> Result<Outcome> {
+    fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome> {
         let it = &self.0;
         if let Some(term) = id.strip_prefix("define:") {
             *lock(&it.term) = term.into();
@@ -590,9 +639,14 @@ impl Feature for NotesSnippets {
             };
         }
         match id {
-            "notes.show" => it.show_note(None),
+            // A link names a note by its file name. Anything else here is what found this command in the launcher.
+            "notes.show" => match files::inside(&it.notes().folder, query) {
+                Ok(file) if file.is_file() => it.show_note(Some(query)),
+                Ok(_) => Err("That note no longer exists.".into()),
+                Err(_) => it.toggle_notes(),
+            },
             "notes.create" => it.show_note(Some(&it.notes().create("")?)),
-            "notes.search" => Ok(Outcome::View("notes".into())),
+            "notes.search" => it.browse_notes(),
             "snippets.search" => Ok(Outcome::View("snippets".into())),
             "snippets.create" => {
                 // Starts from the selected text when a hotkey ran this, with the other program still in front.
@@ -615,7 +669,8 @@ impl Feature for NotesSnippets {
         match method {
             "notes.settings" => {
                 let s = lock(&it.settings).clone();
-                Ok(json!({ "rendersMarkdown": s.notes_renders_markdown, "showsFormattingBar": s.notes_shows_formatting_bar, "fits": lock(&it.window).fits }))
+                let window = lock(&it.window).clone();
+                Ok(json!({ "rendersMarkdown": s.notes_renders_markdown, "showsFormattingBar": s.notes_shows_formatting_bar, "fits": window.fits, "formatting": window.formatting }))
             }
             "notes.list" => {
                 let query: String = read(&args, "query")?;
@@ -640,9 +695,12 @@ impl Feature for NotesSnippets {
                 it.host.emit("note-deleted", json!({ "id": id }));
                 Ok(Value::Null)
             }
-            "notes.show" => json_of(it.show_note(Some(&id()?))?),
-            "notes.new" => json_of(it.show_note(Some(&it.notes().create("")?))?),
-            "notes.copy" => it.host.copy_text(&it.notes().read(&id()?)?).map(|_| Value::Null),
+            "notes.browse" => Ok(json!(it.browse.swap(false, Ordering::SeqCst))),
+            "notes.copy-link" => {
+                it.host.copy_text(&note_link(&id()?))?;
+                it.host.toast("Link copied");
+                Ok(Value::Null)
+            }
             // The page says how high it would like to be, and hears how high it is. Null where that isn't possible.
             "notes.fit" => {
                 let height: f64 = read(&args, "height")?;
@@ -650,10 +708,15 @@ impl Feature for NotesSnippets {
             }
             "notes.corner" => Ok(json!(note_window::to_corner().is_some())),
             "notes.remember" => {
-                it.remember_window(read(&args, "fits")?);
+                it.remember_window(read(&args, "fits")?, read(&args, "formatting")?);
                 Ok(Value::Null)
             }
-            "notes.folder" => open_folder(&it.notes().folder).map(|_| Value::Null),
+            // With the open note selected, if there is one.
+            "notes.folder" => {
+                let (folder, note) = (it.notes().folder, lock(&it.current).clone());
+                let file = files::inside(&folder, &note).ok().filter(|f| f.is_file());
+                file.map_or_else(|| open_folder(&folder), |f| show_file(&f)).map(|_| Value::Null)
+            }
             "notes.link" => it.host.open_url(&read::<String>(&args, "url")?).map(|_| Value::Null),
 
             "snippets.list" => {
@@ -704,6 +767,10 @@ impl Feature for NotesSnippets {
                 json_of(stored)
             }
             "snippets.delete" => it.change_library(|l| l.delete(&id()?)).map(|_| Value::Null),
+            "snippets.reveal" => {
+                let library = lock(&it.library);
+                show_file(&files::inside(&library.folder, &library.get(&id()?)?.id)?).map(|_| Value::Null)
+            }
             "snippets.folder" => {
                 let folder = lock(&it.library).folder.clone();
                 open_folder(&folder).map(|_| Value::Null)
@@ -901,6 +968,22 @@ mod tests {
         f.call("notes.delete", json!({ "id": "Food.md" })).unwrap();
         assert!(host.calls.lock().unwrap().iter().any(|c| c.starts_with("emit: note-deleted")));
         assert_eq!(f.call("notes.open", json!({ "id": "Food.md" })).unwrap(), Value::Null);
+
+        // Another start of the window asks once whether to show the list.
+        f.run("notes.search", "open", "").unwrap();
+        assert_eq!([f.call("notes.browse", json!({})).unwrap(), f.call("notes.browse", json!({})).unwrap()], [true, false]);
+        f.import("notes", "Olá & 1.md", Some(&json!({ "text": "" }))).unwrap();
+        f.import("notes", "Z.md", Some(&json!({ "text": "" }))).unwrap();
+        f.call("notes.copy-link", json!({ "id": "Olá & 1.md" })).unwrap();
+        let link = "copy_text: niwcast://command/notes-snippets/notes.show?text=Ol%C3%A1%20%26%201.md";
+        assert!(host.calls.lock().unwrap().iter().any(|c| c == link));
+        f.run("notes.show", "open", "Z.md").unwrap();
+        assert_eq!(f.call("notes.open", json!({ "id": null })).unwrap()["id"], "Z.md");
+        f.run("notes.show", "open", "Olá & 1.md").unwrap();
+        assert_eq!(f.call("notes.open", json!({ "id": null })).unwrap()["id"], "Olá & 1.md");
+        f.call("notes.remember", json!({ "formatting": true })).unwrap();
+        let shown = f.call("notes.settings", json!({})).unwrap();
+        assert_eq!((&shown["fits"], &shown["formatting"]), (&json!(true), &json!(true)));
 
         f.settings_changed(&json!({ "notesEnabled": false }));
         assert!(f.commands().iter().all(|c| !c.id.starts_with("notes.")));

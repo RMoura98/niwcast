@@ -1,7 +1,8 @@
-// Search Notes, Search Snippets, the snippet editor, snippet arguments and the dictionary.
+// Search Snippets, the snippet editor, snippet arguments and the dictionary.
 // Layout follows Tinycast (AGPL-3.0): Snippets/UI/SnippetsScreen.swift, SnippetEditorView.swift and SnippetArgumentFields.swift.
 
 import { ask } from './ask.js';
+import { glyph } from './glyphs.js';
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -27,7 +28,7 @@ function form(root, ctx, submit) {
     if (save || (e.key === 'Enter' && e.target.matches('input:not([type=checkbox])'))) { e.preventDefault(); if (!e.repeat) submit(); }
     if (e.key === 'Tab') {
       // Around the form, and not into the panel's buttons.
-      const fields = [...root.querySelectorAll('input, textarea, select, button')].filter((f) => f.tabIndex >= 0 && !f.disabled);
+      const fields = [...root.querySelectorAll('input, textarea, button, [tabindex]')].filter((f) => f.tabIndex >= 0 && !f.disabled);
       e.preventDefault();
       fields[(fields.indexOf(document.activeElement) + (e.shiftKey ? fields.length - 1 : 1)) % fields.length]?.focus();
     }
@@ -51,75 +52,6 @@ const mark = (rows, id) => {
     row.setAttribute('aria-selected', String(on));
     if (on) row.scrollIntoView({ block: 'nearest' });
   }
-};
-
-// Search Notes
-
-const notes = {
-  placeholder: 'Search notes...',
-  mount(root, ctx) {
-    Object.assign(this, { root, ctx, text: '', asked: 0, found: null, selected: null });
-    root.append(this.rows = el('div', { className: 'list full' }));
-    this.rows.setAttribute('role', 'listbox');
-    ctx.on('note-deleted', () => this.load());
-    ctx.on('notes-changed', () => this.load());
-  },
-  unmount() { this.root = null; },
-  query(text) { this.text = text; this.selected = null; return this.load(); },
-  async load() {
-    const mine = ++this.asked;
-    try {
-      const found = await this.ctx.call('notes.list', { query: this.text });
-      if (this.root && mine === this.asked) { this.found = found; this.draw(); }
-    } catch (e) { this.ctx.status(message(e), true); }
-  },
-  draw() {
-    const { ctx, found } = this;
-    if (!found.some((n) => n.id === this.selected)) this.selected = found[this.next ?? 0]?.id ?? found.at(-1)?.id ?? null;
-    this.next = null;
-    this.rows.replaceChildren(...found.map((n) => {
-      const row = el('div', { className: 'row' }, el('span', { className: 'icon tile yellow' }, ctx.icon('file')), el('span', { className: 'title', textContent: n.title }),
-        el('span', { className: 'accessory', textContent: new Date(n.modified).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }));
-      row.setAttribute('role', 'option');
-      row.dataset.id = n.id;
-      row.onclick = () => { this.selected = n.id; this.select(); };
-      row.ondblclick = () => this.run('notes.show', n);
-      return row;
-    }));
-    if (!found.length) this.rows.append(el('div', { className: 'empty', textContent: this.text.trim() ? 'No notes found' : 'No notes yet' }));
-    this.select();
-  },
-  select() {
-    const n = this.found.find((x) => x.id === this.selected);
-    mark(this.rows, this.selected);
-    const create = { id: 'create', label: 'Create Note', keys: 'Ctrl+N', run: () => this.run('notes.new') };
-    const folder = { id: 'folder', label: 'Open Notes Folder', keys: 'Ctrl+Shift+O', run: () => this.run('notes.folder') };
-    this.ctx.actions(!n ? [create, folder] : [
-      { id: 'open', label: 'Open Note', keys: '', run: () => this.run('notes.show', n) },
-      { id: 'copy', label: 'Copy Note', keys: 'Ctrl+Shift+C', run: () => this.run('notes.copy', n) },
-      create, folder,
-      { id: 'delete', label: 'Move to Recycle Bin', keys: 'Ctrl+Shift+Delete', run: () => this.remove(n) },
-    ]);
-  },
-  async run(method, n) {
-    try {
-      await this.ctx.call(method, n ? { id: n.id } : {});
-      if (method === 'notes.copy') this.ctx.status('Copied'); else this.ctx.close();
-    } catch (e) { this.ctx.status(message(e), true); }
-  },
-  async remove(n) {
-    if (!await ask(this.root, { title: `Move “${n.title}” to the Recycle Bin?`, message: 'You can get it back from there.', confirm: 'Move to Recycle Bin' })) return;
-    this.next = this.found.indexOf(n);
-    await this.ctx.call('notes.delete', { id: n.id }).then(() => this.load(), (e) => this.ctx.status(message(e), true));
-  },
-  key(e) {
-    const to = step(e, this.found?.findIndex((n) => n.id === this.selected), this.found?.length);
-    if (to === null) return false;
-    e.preventDefault();
-    this.selected = this.found[to].id;
-    this.select();
-    return true;
-  },
 };
 
 // Search Snippets
@@ -198,7 +130,9 @@ const list = {
       const heading = title === section ? [] : [el('h2', { textContent: title })];
       section = title;
       const row = el('div', { className: `row${s.enabled ? '' : ' off'}` },
-        el('span', { className: 'title', textContent: s.name }), s.keyword && el('span', { className: 'accessory', textContent: s.keyword }));
+        el('span', { className: 'icon' }, glyph('braces')), el('span', { className: 'title', textContent: s.name }),
+        s.keyword && el('span', { className: 'accessory', textContent: s.keyword }),
+        s.shortcut && el('span', { className: 'caps' }, ...s.shortcut.map((k) => el('kbd', { textContent: k }))));
       row.setAttribute('role', 'option');
       row.dataset.id = s.id;
       row.onclick = () => { this.selected = s.id; this.select(); };
@@ -216,7 +150,7 @@ const list = {
     const facts = [['Name', s.name], ['Keyword', s.keyword], ['Shortcut', s.shortcut?.join('+')], ['File', s.id],
       ['Characters', [...new Intl.Segmenter().segment(s.text)].length.toLocaleString()], ['Status', s.enabled ? null : 'Disabled']].filter(([, v]) => v);
     this.preview.replaceChildren(el('pre', { textContent: s.text }),
-      el('dl', {}, el('dt', { className: 'heading', textContent: 'Information' }), ...facts.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })])));
+      el('dl', {}, el('h2', { textContent: 'Information' }), ...facts.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));
     this.actions(s);
   },
   actions(s) {
@@ -230,7 +164,7 @@ const list = {
       { id: 'edit', label: 'Edit Snippet', keys: 'Ctrl+E', run: () => this.edit(s.id) },
       create,
       { id: 'pin', label: s.pinned ? 'Unpin Snippet' : 'Pin Snippet', keys: 'Ctrl+.', run: () => this.change('snippets.pin', s) },
-      folder,
+      { id: 'reveal', label: 'Show in Explorer', keys: 'Ctrl+F', run: () => this.ctx.call('snippets.reveal', { id: s.id }).then(() => ctx.close(), (e) => ctx.status(message(e), true)) },
       { id: 'delete', label: 'Move to Recycle Bin', keys: 'Ctrl+Shift+Delete', run: () => this.remove(s) },
     ]);
   },
@@ -264,19 +198,15 @@ const PLACEHOLDERS = [
 const editor = {
   placeholder: '',
   async mount(root, ctx) {
-    this.ctx = ctx;
-    this.saving = false;
+    Object.assign(this, { ctx, saving: false, draft: null, menu: null });
     const draft = this.draft = await ctx.call('snippets.draft') ?? {};
     const text = this.text = el('textarea', { value: draft.text ?? '', spellcheck: false });
     text.setAttribute('aria-label', 'Snippet template');
-    const insert = el('select', { title: 'Insert a placeholder' }, el('option', { textContent: 'Insert placeholder', value: '' }));
-    insert.setAttribute('aria-label', 'Insert placeholder');
-    for (const [label, tokens] of PLACEHOLDERS) insert.append(el('optgroup', { label }, ...tokens.map((t) => el('option', { textContent: t, value: t }))));
-    insert.onchange = () => {
-      text.focus();
-      text.setRangeText(insert.value, text.selectionStart, text.selectionEnd, 'end');
-      insert.value = '';
-    };
+    const insert = this.insert = el('button', { type: 'button', className: 'insert', textContent: 'Insert placeholder' });
+    insert.append(glyph('chevron'));
+    insert.setAttribute('aria-haspopup', 'menu');
+    insert.setAttribute('aria-expanded', 'false');
+    insert.onclick = () => (this.menu ? this.closeMenu() : this.openMenu());
     const field = (label, value, placeholder) => {
       const input = el('input', { value: value ?? '', placeholder, spellcheck: false, autocomplete: 'off' });
       return [input, el('label', {}, el('span', { textContent: label }), input)];
@@ -298,12 +228,42 @@ const editor = {
     this.start = JSON.stringify(this.values());
     this.name = name;
     root.replaceChildren(el('div', { className: 'form editor' },
-      el('div', { className: 'template' }, el('span', { textContent: 'Snippet' }), text, insert,
+      el('div', { className: 'template' }, el('span', { textContent: 'Snippet' }), text, el('div', { className: 'placeholders' }, insert),
         el('small', { textContent: 'Use placeholders for the clipboard, current date, arguments and more.' })),
       el('div', { className: 'fields' }, nameField, keywordField, enabledField, confirmField, this.problem)));
     form(root, ctx, () => this.save());
     ctx.actions([{ id: 'save', label: 'Save Snippet', keys: 'Ctrl+Enter', run: () => this.save() }]);
     text.focus();
+  },
+  openMenu() {
+    const { text, insert } = this, button = (t) => el('button', { type: 'button', tabIndex: -1, textContent: t, onclick: () => {
+      this.closeMenu();
+      text.focus();
+      // This way Ctrl+Z takes it out again.
+      if (!document.execCommand('insertText', false, t)) text.setRangeText(t, text.selectionStart, text.selectionEnd, 'end');
+    } });
+    this.menu = el('div', { className: 'popover' }, ...PLACEHOLDERS.flatMap(([label, tokens]) => [el('h2', { textContent: label }), ...tokens.map(button)]));
+    this.menu.setAttribute('role', 'menu');
+    const all = [...this.menu.querySelectorAll('button')];
+    all.forEach((b) => { b.setAttribute('role', 'menuitem'); b.onmouseenter = () => b.focus(); });
+    this.menu.onkeydown = (e) => {
+      const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); this.closeMenu(); insert.focus(); }
+      if (!by) return;
+      e.preventDefault();
+      all[(all.indexOf(document.activeElement) + by + all.length) % all.length].focus();
+    };
+    // Focus that goes elsewhere closes it.
+    this.menu.addEventListener('focusout', (e) => { if (e.relatedTarget !== insert && !this.menu?.contains(e.relatedTarget)) this.closeMenu(); });
+    insert.after(this.menu);
+    insert.setAttribute('aria-expanded', 'true');
+    all[0].focus();
+  },
+  closeMenu() {
+    const { menu } = this;
+    this.menu = null; // First, since taking it out moves the focus.
+    menu?.remove();
+    this.insert?.setAttribute('aria-expanded', 'false');
   },
   fail(text) { this.problem.textContent = text; this.problem.hidden = false; },
   async save() {
@@ -324,11 +284,12 @@ const editor = {
     returning = true;
     this.ctx.open('snippets');
   },
-  /** Esc with unsaved changes asks once. */
+  /** Esc closes the menu, or asks once about unsaved changes. */
   back(ctx) {
+    if (this.menu) { this.closeMenu(); this.insert.focus(); return true; }
     if (!this.values || this.asked || JSON.stringify(this.values()) === this.start) {
       this.asked = false;
-      if (this.draft?.from !== 'snippets') return false;
+      if (!this.draft) return false;
       this.leave();
       return true;
     }
@@ -339,10 +300,30 @@ const editor = {
   },
   query() {},
   key() { return false; },
-  unmount() { this.ctx?.searchVisible?.(true); this.values = null; },
+  unmount() { this.closeMenu(); this.ctx?.searchVisible?.(true); this.values = null; },
 };
 
 // Snippet arguments
+
+/** One of a few options, all in view. Up and Down pick, and so does a click. */
+function choices(options) {
+  const box = el('div', { className: 'choices', tabIndex: 0, value: options[0] }, ...options.map((o) => el('div', { textContent: o })));
+  box.setAttribute('role', 'listbox');
+  const pick = (i) => {
+    box.value = options[i];
+    [...box.children].forEach((row, n) => { row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(n === i)); });
+    box.children[i].scrollIntoView({ block: 'nearest' });
+  };
+  [...box.children].forEach((row, i) => { row.onclick = () => { pick(i); box.focus(); }; });
+  box.onkeydown = (e) => {
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    pick(Math.max(0, Math.min(options.length - 1, options.indexOf(box.value) + by)));
+  };
+  pick(0);
+  return box;
+}
 
 const args = {
   placeholder: '',
@@ -353,9 +334,7 @@ const args = {
     if (!asked) return ctx.back();
     const { name, arguments: wanted, copies } = asked;
     const inputs = wanted.map((a) => {
-      const input = a.options.length
-        ? el('select', {}, ...a.options.map((o) => el('option', { textContent: o, value: o })))
-        : el('input', { placeholder: a.name, autocomplete: 'off', spellcheck: false });
+      const input = a.options.length ? choices(a.options) : el('input', { placeholder: a.name, autocomplete: 'off', spellcheck: false });
       input.setAttribute('aria-label', a.name);
       return input;
     });
@@ -366,10 +345,10 @@ const args = {
       ctx.call('arguments.submit', { values }).then((o) => follow(ctx, o), (e) => { this.sent = false; ctx.status(message(e), true); });
     };
     root.replaceChildren(el('div', { className: 'form arguments' }, el('h2', { textContent: name }),
-      ...wanted.map((a, i) => el('label', {}, el('span', { textContent: a.name }), inputs[i]))));
+      ...wanted.map((a, i) => el(a.options.length ? 'div' : 'label', { className: 'field' }, el('span', { textContent: a.name }), inputs[i]))));
     form(root, ctx, submit);
     ctx.actions([{ id: 'go', label: copies ? 'Copy Snippet' : 'Paste Snippet', keys: '', run: submit }]);
-    root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('select')) { e.preventDefault(); submit(); } });
+    root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.choices')) { e.preventDefault(); submit(); } });
     inputs[0].focus();
   },
   query() {},
@@ -465,4 +444,4 @@ const define = {
   },
 };
 
-export default { notes, snippets: list, 'snippet-editor': editor, arguments: args, define };
+export default { snippets: list, 'snippet-editor': editor, arguments: args, define };

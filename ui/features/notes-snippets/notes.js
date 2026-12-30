@@ -2,13 +2,14 @@
 // NoteFormattingBar.swift and NoteSwitcherView.swift.
 import { ask } from './ask.js';
 import { createEditor } from './editor.js';
+import { glyph } from './glyphs.js';
 
 const ctx = window.niwcast.feature('notes-snippets');
 const $ = (id) => document.getElementById(id);
 const SAVE_AFTER = 300;
 
 let note = null;       // { id, title, text }: the note as last read or saved
-let settings = { rendersMarkdown: true, showsFormattingBar: true, fits: true };
+let settings = { rendersMarkdown: true, showsFormattingBar: true, fits: true, formatting: false };
 let timer = 0, work = Promise.resolve();
 
 const fail = (e) => { $('error').textContent = e ? String(e.message ?? e) : ''; $('error').hidden = !e; };
@@ -52,7 +53,7 @@ const folder = () => queue(async () => { await save(); await ctx.call('notes.fol
 const close = () => queue(save).then(remember).then(() => { if ($('error').hidden) ctx.close(); });
 
 function drawTitle() {
-  $('title').textContent = note?.title ?? '';
+  $('title').textContent = $('title').title = note?.title ?? '';
   $('title').hidden = !note;
 }
 
@@ -103,31 +104,31 @@ count.now = () => {
   for (const s of words.segment(text)) if (s.isWordLike) w++;
   for (const _ of letters.segment(text)) c++;
   const parts = note ? [`${w.toLocaleString()} ${w === 1 ? 'word' : 'words'}`, ` · ${c.toLocaleString()} ${c === 1 ? 'character' : 'characters'}`] : [];
-  // A narrow window has room for the first one only.
+  // Only what fits whole is shown.
   $('count').replaceChildren(...parts.map((textContent) => Object.assign(document.createElement('span'), { textContent })));
   $('count').title = parts.join('');
 };
 
-// Formatting bar. [name, what it looks like, key, action, is it on]
+// Formatting bar. [name, glyph, key, action, is it on]
 
 const BUTTONS = [
-  ['Bold', 'B', 'Ctrl+B', ['inline', 'bold'], (f) => f.inline.includes('bold')],
-  ['Italic', 'I', 'Ctrl+I', ['inline', 'italic'], (f) => f.inline.includes('italic')],
-  ['Strikethrough', 'S', 'Ctrl+Shift+X', ['inline', 'strikethrough'], (f) => f.inline.includes('strikethrough')],
+  ['Bold', 'bold', 'Ctrl+B', ['inline', 'bold'], (f) => f.inline.includes('bold')],
+  ['Italic', 'italic', 'Ctrl+I', ['inline', 'italic'], (f) => f.inline.includes('italic')],
+  ['Strikethrough', 'strike', 'Ctrl+Shift+X', ['inline', 'strikethrough'], (f) => f.inline.includes('strikethrough')],
   ['Inline Code', 'code', 'Ctrl+E', ['inline', 'code'], (f) => f.inline.includes('code')],
   ['Link', 'link', 'Ctrl+K', ['link'], (f) => f.link],
-  ['Code Block', '{ }', 'Ctrl+Shift+C', ['codeBlock'], (f) => f.codeBlock],
-  ['Quote', '❞', 'Ctrl+Shift+B', ['quote'], (f) => f.quote],
-  ['Numbered List', '1.', 'Ctrl+Shift+7', ['list', 'ordered'], (f) => f.list === 'ordered'],
-  ['Bullet List', '•', 'Ctrl+Shift+8', ['list', 'bullet'], (f) => f.list === 'bullet'],
-  ['Task List', '☑', 'Ctrl+Shift+9', ['list', 'task'], (f) => f.list === 'task'],
+  ['Code Block', 'braces', 'Ctrl+Shift+C', ['codeBlock'], (f) => f.codeBlock],
+  ['Quote', 'quote', 'Ctrl+Shift+B', ['quote'], (f) => f.quote],
+  ['Numbered List', 'numbers', 'Ctrl+Shift+7', ['list', 'ordered'], (f) => f.list === 'ordered'],
+  ['Bullet List', 'bullets', 'Ctrl+Shift+8', ['list', 'bullet'], (f) => f.list === 'bullet'],
+  ['Task List', 'tasks', 'Ctrl+Shift+9', ['list', 'task'], (f) => f.list === 'task'],
 ];
-const HEADINGS = [['Text', 0], ['Heading 1', 1], ['Heading 2', 2], ['Heading 3', 3]];
+const HEADINGS = [['Heading 1', 1], ['Heading 2', 2], ['Heading 3', 3], ['Text', 0]];
 
 const button = (name, look, title, run) => {
   const b = document.createElement('button');
   b.type = 'button';
-  if (window.niwcast.SHAPES[look]) b.append(ctx.icon(look)); else b.textContent = look;
+  b.append(...[look].flat());
   b.setAttribute('aria-label', name);
   b.title = title;
   b.dataset.name = name;
@@ -136,13 +137,14 @@ const button = (name, look, title, run) => {
   return b;
 };
 const format = (...action) => { editor.act(...action); editor.focus(); };
-const heading = button('Heading', 'H', 'Heading', () => toggleHeadings());
-const buttons = BUTTONS.map(([name, look, key, action]) => button(name, look, `${name} (${key})`, () => format(...action)));
-const pen = button('Formatting', 'edit', 'Formatting (Ctrl+Shift+T)', () => toggleBar());
+const heading = button('Heading', [glyph('size'), glyph('chevron')], 'Heading', () => toggleHeadings());
+const buttons = BUTTONS.map(([name, look, key, action]) => button(name, glyph(look), `${name} (${key})`, () => format(...action)));
+const pen = button('Formatting', glyph('brush'), 'Formatting (Ctrl+Shift+T)', () => toggleBar());
 heading.setAttribute('aria-haspopup', 'menu');
 $('format').append(heading, ...buttons, pen);
 $('headings').append(...HEADINGS.map(([name, level]) => {
-  const b = button(name, name, level ? `Ctrl+Shift+${level}` : 'Ctrl+Shift+0', () => { toggleHeadings(false); format('heading', level); });
+  const label = Object.assign(document.createElement('span'), { textContent: name });
+  const b = button(name, [glyph('check'), label, Object.assign(document.createElement('small'), { textContent: `Ctrl+Shift+${level}` })], '', () => { toggleHeadings(false); format('heading', level); });
   b.setAttribute('role', 'menuitemradio');
   return b;
 }));
@@ -154,9 +156,9 @@ function drawBar(now) {
   heading.setAttribute('aria-pressed', String(now.heading > 0));
 }
 function toggleBar() {
-  const open = $('format').classList.toggle('closed') === false;
-  pen.setAttribute('aria-expanded', String(open));
-  if (!open) toggleHeadings(false);
+  settings.formatting = !settings.formatting;
+  ctx.call('notes.remember', { fits: null, formatting: settings.formatting }).catch(fail);
+  drawSettings();
 }
 function toggleHeadings(open = $('headings').hidden) {
   $('headings').hidden = !open;
@@ -170,7 +172,11 @@ function drawSettings() {
   editor.renderMarkdown(settings.rendersMarkdown);
   $('fit').hidden = settings.fits;
   $('format').hidden = !note || !settings.showsFormattingBar || !settings.rendersMarkdown;
-  if ($('format').hidden) toggleHeadings(false);
+  $('format').classList.toggle('closed', !settings.formatting);
+  pen.setAttribute('aria-expanded', String(settings.formatting));
+  document.querySelector('.foot').classList.toggle('plain', $('format').hidden);
+  if ($('format').hidden || !settings.formatting) toggleHeadings(false);
+  fitSoon();
 }
 
 // Title
@@ -204,18 +210,22 @@ let found = [], picked = 0, asked = 0, renaming = null;
 function openSwitcher() {
   $('switcher').hidden = false;
   $('find').value = '';
+  $('clear').hidden = true;
   $('find').focus();
   fitSoon();
   queue(save).then(() => find(note?.id));
 }
 function closeSwitcher() { if (!$('switcher').hidden) { $('switcher').hidden = true; renaming = null; editor.focus(); fitSoon(); } }
-async function find(keep) {
+/** Shows what matches, on the note `keep` if it is there, or else on the row `at`. */
+async function find(keep, at = 0) {
   const mine = ++asked;
+  $('clear').hidden = !$('find').value;
   let list;
   try { list = await ctx.call('notes.list', { query: $('find').value }); } catch (e) { return fail(e); }
   if (mine !== asked) return;
   found = list;
-  picked = Math.max(0, found.findIndex((n) => n.id === keep));
+  picked = found.findIndex((n) => n.id === keep);
+  if (picked < 0) picked = Math.max(0, Math.min(at, found.length - 1));
   drawFound();
 }
 function drawFound() {
@@ -240,30 +250,33 @@ function drawFound() {
         if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); done(e.key === 'Enter'); }
       };
       input.onblur = () => done(true);
-      row.append(ctx.icon('file'), input);
+      row.append(glyph('note'), input);
       queueMicrotask(() => { input.focus(); input.select(); });
       return row;
     }
     const title = Object.assign(document.createElement('span'), { className: 'title', textContent: n.title });
     const tool = (name, icon, key, run) => {
-      const b = button(name, icon, `${name} (${key})`, (e) => { e.stopPropagation(); run(n); });
+      const b = button(name, glyph(icon), key ? `${name} (${key})` : name, (e) => { e.stopPropagation(); run(n); });
       b.tabIndex = -1;
       return b;
     };
     const tools = document.createElement('span');
     tools.className = 'tools';
-    tools.append(tool('Rename', 'edit', 'F2', startRowRename), tool('Move to Recycle Bin', 'trash', 'Ctrl+Shift+Delete', remove));
-    row.append(ctx.icon('file'), title, tools);
+    tools.append(tool('Rename', 'edit', 'F2', startRowRename), tool('Copy Link', 'link', '', copyLink), tool('Move to Recycle Bin', 'trash', 'Ctrl+Shift+Delete', remove));
+    row.append(glyph('note'), title, tools);
     row.onmousedown = (e) => e.preventDefault();
     row.onclick = () => { closeSwitcher(); open(n.id); };
     return row;
   }));
   if (!found.length) $('found').append(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'No notes found' }));
+  $('found').querySelector('.empty')?.prepend(glyph('note'));
   $('found').children[picked]?.scrollIntoView({ block: 'nearest' });
   $('find').setAttribute('aria-activedescendant', found.length ? `found-${picked}` : '');
 }
+const copyLink = (n) => ctx.call('notes.copy-link', { id: n.id }).then(() => { fail(null); }, fail);
 function startRowRename(n) { renaming = n.id; picked = found.indexOf(n); drawFound(); }
 async function remove(n) {
+  const at = found.indexOf(n);
   asking = true;
   fitSoon();
   const yes = await ask(document.body, { title: `Move “${n.title}” to the Recycle Bin?`, message: 'You can get it back from there.', confirm: 'Move to Recycle Bin' });
@@ -274,9 +287,15 @@ async function remove(n) {
     await save();
     await ctx.call('notes.delete', { id: n.id });
     if (note?.id === n.id) { note = null; show(await ctx.call('notes.open', { id: null })); }
-  }).then(() => { if (!$('switcher').hidden) { $('find').focus(); find(); } });
+  }).then(async () => {
+    if ($('switcher').hidden) return;
+    $('find').focus();
+    await find(null, at);
+    if (!found.length && !$('find').value) closeSwitcher();
+  });
 }
 $('find').oninput = () => find();
+$('clear').onclick = () => { $('find').value = ''; $('find').focus(); find(); };
 
 // Keys and buttons
 
@@ -315,13 +334,14 @@ document.addEventListener('keydown', (e) => {
 });
 $('rename').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); finishRename(); editor.focus(); } };
 $('rename').onblur = finishRename;
-$('title').onclick = startRename;
-for (const [id, icon, run] of [['fit', 'window', () => keepHeight(true)], ['create', 'plus', create], ['browse', 'search', () => ($('switcher').hidden ? openSwitcher() : closeSwitcher())], ['folder', 'folder', folder], ['close', 'close', close]]) {
-  $(id).append(ctx.icon(icon));
+for (const [id, icon, run] of [['fit', 'fit', () => keepHeight(true)], ['create', 'plus', create], ['browse', 'stack', () => ($('switcher').hidden ? openSwitcher() : closeSwitcher())], ['folder', 'folder', folder], ['close', 'close', close], ['clear', 'close', $('clear').onclick]]) {
+  $(id).append(glyph(icon));
   $(id).setAttribute('aria-label', $(id).title);
   $(id).onmousedown = (e) => e.preventDefault();
   $(id).onclick = run;
 }
+$('none-icon').append(glyph('note'));
+$('find').before(glyph('search'));
 $('create-first').onclick = create;
 document.addEventListener('mousedown', (e) => {
   if (!e.target.closest('#switcher, #browse, .shade')) closeSwitcher();
@@ -350,6 +370,10 @@ addEventListener('focus', reread);
 ctx.on('notes-changed', reread);
 
 ctx.on('note-selected', ({ id }) => { closeSwitcher(); if (id && id !== note?.id) open(id); else editor.focus(); });
+ctx.on('notes-close', close);
+/** Search Notes ran, here or before this window was open. */
+const browse = () => queue(async () => { if (await ctx.call('notes.browse') && note) openSwitcher(); });
+ctx.on('notes-browse', browse);
 ctx.on('note-deleted', ({ id }) => queue(async () => {
   if (note?.id !== id) return;
   note = null;
@@ -359,3 +383,4 @@ const readSettings = () => queue(async () => { settings = await ctx.call('notes.
 ctx.on('settings-changed', readSettings);
 readSettings();
 queue(async () => show(await ctx.call('notes.open', { id: null })));
+browse();
