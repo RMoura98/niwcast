@@ -292,8 +292,16 @@ impl Inner {
             (store.library.links().to_vec(), store.problem.clone())
         };
         let settings = lock(&self.settings).clone();
+        // Hotkeys belong to the settings window. Without it the list just doesn't show them.
+        let commands: Vec<String> = links.iter().map(|l| format!("quicklinks:{}", command_id(&l.id))).collect();
+        let hotkeys = self.host.ask("settings", "shortcuts", json!({ "commands": commands })).unwrap_or_default();
+        let described = links.iter().enumerate().map(|(at, l)| {
+            let mut value = self.describe(l);
+            value["hotkey"] = hotkeys[at].clone();
+            value
+        });
         json!({
-            "links": links.iter().map(|l| self.describe(l)).collect::<Vec<_>>(),
+            "links": described.collect::<Vec<_>>(),
             "waiting": waiting.map(|(id, values)| json!({ "id": id, "values": values })),
             "selected": selected,
             "confirmsDelete": settings.quicklink_confirms_before_delete,

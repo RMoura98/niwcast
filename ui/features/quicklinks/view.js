@@ -77,6 +77,7 @@ const search = {
       section = title;
       const row = el('div', { className: 'row' }, el('span', { className: 'icon' }, drawn(ctx, symbol(l))),
         el('span', { className: 'names' }, el('span', { textContent: l.name }), el('small', { textContent: l.link })),
+        l.hotkey && el('span', { className: 'keys' }, ...l.hotkey.map((k) => el('kbd', { textContent: k }))),
         l.alias && el('span', { className: 'accessory', textContent: l.alias }),
         !(l.showsInRootSearch && l.isEnabled) && el('span', { className: 'hidden-mark', textContent: 'Hidden', title: 'Not in the main search' }));
       row.setAttribute('role', 'option');
@@ -97,7 +98,7 @@ const search = {
       if (on) row.scrollIntoView({ block: 'nearest' });
     }
     if (l === this.found[0]) this.rows.scrollTop = 0;
-    const facts = [['Name', l.name], ['Link', l.link], ['Alias', l.alias], ['Open With', l.program ?? 'Default app'],
+    const facts = [['Name', l.name], ['Link', l.link], ['Alias', l.alias], ['Open With', l.program ?? 'Default app'], ['Shortcut', l.hotkey?.join(' + ')],
       ['Created', l.createdAt && new Date(l.createdAt * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })]];
     this.detail.replaceChildren(el('div', { className: 'stage' }, drawn(ctx, symbol(l))), el('h2', { textContent: 'Information' }),
       el('dl', {}, ...facts.filter(([, v]) => v).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));

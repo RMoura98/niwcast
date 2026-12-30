@@ -14,6 +14,8 @@ const VIEWS = {
   root: 'Search for apps and commands…',
   clipboard: 'Type to filter entries…',
   emoji: 'Search emoji and symbols…',
+  calculator: 'Search calculations…',
+  fallbacks: 'Search fallbacks…',
 };
 let COLUMNS = 8;
 // The menu at the top right of a page. Titles and order from Tinycast (AGPL-3.0):
@@ -88,8 +90,9 @@ function swatch(symbol, cls = 'swatch') {
 }
 // Each command has its own colour, as in Tinycast (AGPL-3.0): Tinycast/Features/Launcher/Model/CommandID.swift
 const TINTS = [
-  [/^(link|fallback|web):|^f:quicklinks\/|\/(search-files|rebuild-index)$/, 'blue'],
-  [/^cmd:(clipboard|paste-next)$/, 'indigo'], [/^cmd:emoji$/, 'orange'], [/^cmd:quit$/, 'red'],
+  [/^(fallback|choice):fallback:(quick-ai|define-word|run-shell-command)$/, 'gray'],
+  [/^(link|fallback|choice|web):|^f:quicklinks\/|\/(search-files|rebuild-index)$/, 'blue'],
+  [/^cmd:(clipboard|paste-next)$/, 'indigo'], [/^cmd:emoji$/, 'orange'], [/^cmd:quit$/, 'red'], [/^cmd:calculator$/, 'green'],
   [/\/notes\./, 'yellow'], [/\/(define$|snippet)/, 'brown'],
   [/\/(cmd\.|create-command|search-commands|command-output|import-scripts)/, 'graphite'],
   [/^f:navigation\//, 'graphite'],
@@ -137,6 +140,17 @@ function drawMore(upTo = drawn + CHUNK) {
       if (section) {
         const heading = el('h2', '', section);
         if (view === 'emoji') heading.append(el('small', '', String(rows.filter((r) => r.section === section).length)));
+        // The rates and the fallbacks have a button at the end of their heading, as in Tinycast.
+        const extra = row.actions.find((a) => (row.id.startsWith('calc') && a.id === 'refresh-rates') || (row.id.startsWith('fallback:') && a.id === 'configure'));
+        if (extra) {
+          const button = el('button'), at = drawn;
+          button.type = 'button';
+          button.title = extra.label;
+          button.setAttribute('aria-label', extra.label);
+          button.append(drawing(extra.id === 'configure' ? 'settings' : 'refresh'));
+          button.onclick = () => { select(at, false); act(extra.id); };
+          heading.append(button);
+        }
         list.append(heading);
       }
       home = list;
@@ -200,8 +214,9 @@ function draw() {
   home = list;
   drawMore();
   if (!rows.length) {
-    const none = !$('query').value && filterNow()?.[3] || { emoji: 'No emoji found', clipboard: 'No matching entries', root: 'No results' }[view] || 'No results';
-    list.append(nothing(none, view === 'clipboard' && !$('query').value ? 'clipboard' : 'search'));
+    const typed = !!$('query').value.trim();
+    const none = !$('query').value && filterNow()?.[3] || { emoji: 'No emoji found', clipboard: 'No matching entries', calculator: typed ? 'No matching calculations' : 'No calculations yet' }[view] || 'No results';
+    list.append(nothing(none, !typed && { clipboard: 'clipboard', calculator: 'calculator' }[view] || 'search'));
   }
   select(Math.min(selected, Math.max(rows.length - 1, 0)));
   edges();
@@ -333,13 +348,14 @@ function drawSlots() {
   }));
 }
 
+const cap = (key) => ({ Enter: '↵', ArrowUp: '↑', ArrowDown: '↓' }[key] ?? key);
 const actionsNow = () => custom || stripFocus
   ? (custom ?? stripFocus).actions
   : (rows[selected]?.actions ?? []).map((a) => ({ ...a, run: () => act(a.id) }));
 function footer() {
   const [first] = actionsNow();
   $('primary').hidden = $('actions-button').hidden = !first;
-  $('primary').replaceChildren(el('span', '', first?.label ?? ''), ...(first?.keys?.length ? first.keys : ['Enter']).map((k) => el('kbd', '', k === 'Enter' ? '↵' : k)));
+  $('primary').replaceChildren(el('span', '', first?.label ?? ''), ...(first?.keys?.length ? first.keys : ['Enter']).map((k) => el('kbd', '', cap(k))));
 }
 
 async function search(keep = false) {
@@ -471,9 +487,14 @@ async function act(action, id) {
   if (!id && niwcast.extras?.act(row, wanted)) return;
   try {
     const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value });
-    if (done.kind === 'view') { if (view === 'root') typed = $('query').value; await open(done.value); }
+    if (done.kind === 'view') { if (view === 'root') typed = $('query').value; await open(done.value, row.id === 'fallback:fallback:search-files' ? typed : ''); }
     else if (done.kind === 'fill') { $('query').value = done.value; await search(); }
-    else if (done.kind === 'refresh') await search(true);
+    else if (done.kind === 'refresh') {
+      if (view === 'calculator') status(); // "Press again" has been answered.
+      await search(true);
+      const at = wanted.startsWith('move-') ? rows.findIndex((r) => r.id === row.id) : -1;
+      if (at >= 0) select(at); // The selection goes along.
+    }
     else if (done.kind === 'status') status(done.value);
   } catch (e) { status(String(e), true); }
 }
@@ -533,7 +554,7 @@ function drawMenu() {
     const node = el('div', item.destructive ? 'row destructive' : 'row');
     node.setAttribute('role', 'option');
     const keys = el('span', 'keys');
-    (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', { Enter: '↵', ArrowUp: '↑', ArrowDown: '↓' }[k] ?? k)));
+    (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', cap(k))));
     if (item.on) keys.append(drawing('check'));
     node.append(drawing(SHAPES[item.symbol] ? item.symbol : 'open'), el('span', 'title', item.label), keys);
     node.onmousemove = (e) => { if (moved(e)) pick(i); };

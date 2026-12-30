@@ -48,7 +48,7 @@ await page.addInitScript(() => {
   window.done = [];
   window.__TAURI__ = {
     core: { invoke: async (cmd, a = {}) => {
-      if (cmd === 'info') return { appearance: window.theme ?? 'dark', problems: [], features: [{ id: 'quicklinks', view: true, style: true }], compact: false, glass: false };
+      if (cmd === 'info') return { appearance: window.theme ?? 'dark', problems: [], features: [{ id: 'quicklinks', view: true, style: true }], compact: false, glass: false, bar: [] };
       if (cmd === 'search') return [];
       if (cmd === 'hide') { window.done.push('hide'); return null; }
       if (cmd !== 'feature_call') return null;

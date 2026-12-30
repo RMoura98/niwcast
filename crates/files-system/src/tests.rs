@@ -362,3 +362,21 @@ fn import_asks_first() {
     wait("repeat", || shown() == 2);
     assert_eq!(a.feature.call("question", json!({})).unwrap()["title"], "Nothing to Import");
 }
+
+#[test]
+fn one_typed_line() {
+    let a = app(json!({}), &[]);
+    assert!(a.feature.run("shell", "open", "  ").is_err(), "nothing was typed");
+    // Runs for real where Windows PowerShell is.
+    if a.feature.run("shell", "open", " echo typed ").is_err() {
+        return;
+    }
+    let output = || a.feature.call("output", json!({})).unwrap();
+    let done = || wait("the line", || output()["state"] == json!("succeeded"));
+    done();
+    let first = output();
+    assert!(first["log"].as_str().unwrap().contains("typed") && first["name"] == "Run Shell Command", "{first}");
+    a.feature.call("rerunCommand", json!({})).unwrap();
+    done();
+    assert_ne!(output()["run"], first["run"], "Run Again starts the same line again");
+}

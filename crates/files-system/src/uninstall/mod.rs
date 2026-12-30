@@ -3,11 +3,11 @@
 //! (AGPL-3.0). On Windows the program's own uninstaller removes it, so only leftovers are moved here,
 //! and only to the Recycle Bin.
 
-use crate::files::policy::{contains, join, same};
+use crate::files::policy::{join, same};
 use crate::files::query::fold;
-use crate::ops::{Installed, Removal};
+use crate::ops::{Installed};
 use serde::Serialize;
-use std::path::{Path, MAIN_SEPARATOR as SEP};
+use std::path::{Path};
 
 /// Three, so a three-letter program still matches. The other rules carry the safety.
 const MIN_NAME: usize = 3;
@@ -210,40 +210,6 @@ pub fn split_command(text: &str, exists: impl Fn(&str) -> bool) -> Option<(Strin
     Some((program, args))
 }
 
-/// Which entry removes an app the launcher found, by its launcher id, name and program. Nothing when that isn't
-/// clear, so the person picks from the list rather than being asked about another program.
-pub fn find<'a>(all: &'a [Installed], id: &str, name: &str, program: Option<&str>) -> Option<&'a Installed> {
-    fn only<'a>(all: &'a [Installed], fits: impl Fn(&Installed) -> bool) -> Option<&'a Installed> {
-        let mut found = all.iter().filter(|a| fits(a));
-        found.next().filter(|_| found.next().is_none())
-    }
-    // A Store app is `Name_publisher!App` in the launcher, and its package is `Name_1.2.3.4_x64__publisher`.
-    if let Some((name, publisher)) = id.split_once('!').and_then(|(family, _)| family.rsplit_once('_')) {
-        return only(all, |a| match &a.removal {
-            Removal::Store(full) => {
-                full.split('_').next().is_some_and(|n| same(n, name)) && full.rsplit('_').next().is_some_and(|p| same(p, publisher))
-            }
-            Removal::Command(_) => false,
-        });
-    }
-    let command = |a: &Installed| matches!(a.removal, Removal::Command(_));
-    if let Some(program) = program.filter(|p| !p.is_empty()) {
-        // Something like `C:\Program Files` says nothing about which program is meant.
-        let holds = |a: &Installed| {
-            a.folder.as_deref().is_some_and(|f| f.trim_end_matches(SEP).split(SEP).count() > 2 && contains(f, program))
-        };
-        let deepest = all.iter().filter(|a| command(a) && holds(a)).filter_map(|a| a.folder.as_deref()).map(|f| f.trim_end_matches(SEP).len()).max();
-        let inside = |a: &Installed| {
-            command(a) && holds(a) && a.folder.as_deref().map(|f| f.trim_end_matches(SEP).len()) == deepest
-        };
-        let shown = |a: &Installed| command(a) && a.icon.as_deref().is_some_and(|i| same(i, program));
-        if let Some(found) = only(all, inside).or_else(|| only(all, shown)) {
-            return Some(found);
-        }
-    }
-    only(all, |a| command(a) && fold(&a.name) == fold(name)).or_else(|| only(all, |a| command(a) && short_name(&a.name) == short_name(name)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,35 +225,6 @@ mod tests {
             bytes: None,
             removal: Removal::Command("x".into()),
         }
-    }
-
-    #[test]
-    fn finds_what_removes_an_app() {
-        let path = |p: &str| p.replace('/', &SEP.to_string());
-        let folder = |name: &str, f: &str| Installed { folder: Some(path(f)), ..app(name, "") };
-        let package = |full: &str| Installed { removal: Removal::Store(full.into()), ..app("Notes", "") };
-        let all = [
-            folder("Suite", "C:/Program Files/Suite/"),
-            folder("Suite Draw", "C:/Program Files/Suite/Draw"),
-            folder("Careless", "C:/Program Files"),
-            Installed { icon: Some(path("C:/Tools/zed.exe")), ..app("Zed Editor", "") },
-            app("7-Zip 24.01 (x64)", ""),
-            app("Twice 1.0", ""),
-            app("Twice 2.0", ""),
-            package("A.Notes_1.2.0.0_x64__8wek"),
-            package("B.Notes_1.2.0.0_x64__8wek"),
-        ];
-        let find = |id: &str, name: &str, program: &str| find(&all, id, name, Some(&path(program))).map(|a| a.id.as_str());
-        assert_eq!(find("", "Anything", "C:/Program Files/Suite/bin/a.exe"), Some("Suite"));
-        assert_eq!(find("", "Anything", "c:/program files/suite/draw/d.exe"), Some("Suite Draw"));
-        assert_eq!(find("", "Other", "C:/Program Files/Other/o.exe"), None);
-        assert_eq!(find("", "Zed", "C:/Tools/zed.exe"), Some("Zed Editor"));
-        assert_eq!(find("", "7-Zip", ""), Some("7-Zip 24.01 (x64)"));
-        assert_eq!(find("", "Twice", ""), None);
-        assert_eq!(find("", "Notes", ""), None, "a Store app is found by its id only");
-        let store = super::find(&all, "B.Notes_8wek!App", "Notes", None).map(|a| &a.removal);
-        assert_eq!(store, Some(&Removal::Store("B.Notes_1.2.0.0_x64__8wek".into())));
-        assert!(super::find(&all, "C.Notes_8wek!App", "Notes", None).is_none());
     }
 
     #[test]

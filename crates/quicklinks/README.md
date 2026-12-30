@@ -58,7 +58,6 @@ such as those of the Raycast import, are added as new ones.
 
 ## Different from Tinycast
 
-- The list doesn't show a quicklink's hotkey, because a feature can't see hotkeys.
 - Icons are 23 of Niwcast's drawings, not Apple's symbols. An emoji from an import is kept, but the editor can't pick a new one.
 - When the chosen app is gone, a sentence points to Ctrl+Enter instead of a window with "Open with Default".
 - Open With lists desktop apps only. Store apps have no program file to give a link to.

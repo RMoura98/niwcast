@@ -103,10 +103,10 @@ impl Results {
             }
             if let Some(at) = pins.iter().position(|g| **g == emoji.glyph) {
                 if at > 0 {
-                    row.actions.push(act("move-up"));
+                    row.actions.push(act("pin-up"));
                 }
                 if at + 1 < pins.len() {
-                    row.actions.push(act("move-down"));
+                    row.actions.push(act("pin-down"));
                 }
             }
             if in_grid {

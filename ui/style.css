@@ -44,6 +44,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 h2 { font-size: 11px; font-weight: 500; line-height: 16px; color: var(--dim); padding: 12px 8px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 small { font: inherit; color: var(--faint); margin-left: 6px; font-variant-numeric: tabular-nums; }
 h2:first-child { padding-top: 4px; }
+h2 button { width: 16px; height: 16px; margin-left: 6px; vertical-align: top; color: var(--faint); }
+h2 button:hover { color: var(--text); }
+h2 button svg { width: 12px; height: 12px; margin: 2px; }
 .row { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px; border-radius: 10px; }
 .row:hover { background: var(--hover); transition: background .12s ease-out; }
 .row[aria-selected=true] { background: var(--select); }
@@ -55,7 +58,7 @@ h2:first-child { padding-top: 4px; }
 /* Colours and tiles from Tinycast (AGPL-3.0): Tinycast/DesignSystem/IconTileFace.generated.swift */
 .tile { --top: #a9a9af; --low: #77777d; }
 .blue { --top: #4aa3ff; --low: #0b6bf5; } .indigo { --top: #8583ff; --low: #5451e0; } .orange { --top: #ffad42; --low: #ff8600; }
-.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; }
+.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; } .green { --top: #4cd471; --low: #1fa84a; }
 .icon.tile svg { color: color-mix(in srgb, var(--top) 60%, var(--low)); stroke-width: 1.9; background: linear-gradient(#202020, #0e0e0e); box-shadow: 0 0 0 .5px rgb(255 255 255 / .18); }
 [data-theme=light] .graphite { --top: #55555b; --low: #1f1f22; }
 [data-theme=light] .icon.tile svg { color: #fbfbfe; background: linear-gradient(var(--top), var(--low)); box-shadow: none; }
