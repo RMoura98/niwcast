@@ -2135,6 +2135,7 @@ dependencies = [
  "chrono",
  "niwcast-core",
  "niwcast-feature",
+ "niwcast-files-system",
  "niwcast-windows",
  "serde",
  "serde_json",
@@ -2165,6 +2166,19 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "niwcast-files-system"
+version = "0.1.0"
+dependencies = [
+ "niwcast-feature",
+ "niwcast-windows",
+ "png",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "windows",
 ]
 
 [[package]]

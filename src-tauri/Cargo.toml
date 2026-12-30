@@ -20,6 +20,7 @@ sys-locale = "0.3"
 ureq = "3"
 niwcast-core = { path = "../crates/core" }
 niwcast-feature = { path = "../crates/feature" }
+niwcast-files-system = { path = "../crates/files-system" }
 niwcast-windows = { path = "../crates/windows" }
 
 [target.'cfg(windows)'.dependencies]
