@@ -27,6 +27,20 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 #glass svg { pointer-events: none; }
 #back { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--select); }
 #query { flex: 1; min-width: 0; font-size: 20px; font-weight: 400; height: 36px; user-select: text; }
+/* The fields a row asks for. They follow the typed text, or sit at the end beside a page's own search field.
+   Ported from Tinycast (AGPL-3.0): Tinycast/DesignSystem/InlineArgumentFields.swift */
+#inputs { flex: none; display: flex; align-items: center; gap: 4px; max-width: 75%; overflow: hidden; }
+header.asking #query { flex: 0 1 auto; field-sizing: content; min-width: 18px; max-width: 100%; }
+#inputs svg.sign { flex: none; width: 24px; height: 24px; padding: 4px; color: var(--dim); }
+#inputs :is(input, button) { flex: 0 1 auto; min-width: 48px; height: 26px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 400; background: rgb(var(--ink) / .06); border: 1px solid rgb(var(--ink) / .1); }
+#inputs input { user-select: text; }
+#inputs button { display: flex; align-items: center; gap: 4px; }
+#inputs button span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#inputs button.blank span { color: var(--faint); }
+#inputs button svg { flex: none; width: 10px; height: 10px; color: var(--faint); }
+#inputs :is(input, button):hover { background: var(--hover); }
+#inputs .missing { border-color: rgb(255 105 97 / .55); }
+#inputs :is(input, button):is(:focus, [aria-expanded=true]) { background: var(--select); border-color: var(--accent); }
 ::placeholder { color: var(--faint); opacity: 1; }
 
 #body { height: 100%; display: flex; flex-direction: column; }
@@ -152,6 +166,7 @@ kbd { font: 500 11px/16px Inter, "Segoe UI", sans-serif; min-width: 18px; height
 @keyframes menu-out { to { opacity: 0; transform: scale(.97); } }
 #menu.top { top: 50px; right: 12px; bottom: auto; width: 220px; transform-origin: top right; }
 #menu.top #menu-query { position: fixed; top: 0; opacity: 0; pointer-events: none; }
+#menu.choice { right: auto; }
 #menu .keys svg { width: 14px; height: 14px; }
 #menu.left { left: 8px; } #menu.right { right: 8px; }
 #menu-list { padding: 6px; max-height: 292px; overflow-y: auto; }

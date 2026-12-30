@@ -26,11 +26,12 @@ const LINK_ARGUMENTS: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674), pid: 100 };
 
 const MAX_DEPTH: usize = 6;
+const MAX_FOUND: usize = 5000;
 
-pub fn scan() -> Vec<App> {
+pub fn scan(folders: &[String]) -> Vec<App> {
     on_shell_thread(|| {
         let mut apps = apps_folder().unwrap_or_default();
-        add_shortcuts(&mut apps);
+        add_shortcuts(&mut apps, folders);
         apps
     })
     .unwrap_or_default()
@@ -76,7 +77,7 @@ fn apps_folder() -> windows::core::Result<Vec<App>> {
     Ok(apps)
 }
 
-fn add_shortcuts(apps: &mut Vec<App>) {
+fn add_shortcuts(apps: &mut Vec<App>, folders: &[String]) {
     let mut names: HashSet<String> = apps.iter().map(|a| fold(&a.name)).collect();
     let mut paths: HashSet<String> = apps.iter().filter_map(|a| a.path.as_deref()).map(fold).collect();
     let mut files = vec![];
@@ -86,11 +87,17 @@ fn add_shortcuts(apps: &mut Vec<App>) {
             collect_shortcuts(Path::new(&dir), 0, &mut files);
         }
     }
+    for dir in folders {
+        collect_shortcuts(Path::new(dir), 0, &mut files);
+        collect_programs(Path::new(dir), 0, &mut files);
+    }
     for file in files {
         let Some(shortcut) = file.to_str().map(str::to_owned) else { continue };
         let Some(name) = display_name(&shortcut) else { continue };
         let (target, arguments) = if has_ext(&file, "url") {
             (url_target(&file), String::new())
+        } else if has_ext(&file, "exe") {
+            (Some(shortcut.clone()), String::new())
         } else {
             link_target(&shortcut).unwrap_or_default()
         };
@@ -130,6 +137,22 @@ fn collect_shortcuts(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Programs in a folder the person added. Deeper down are mostly helpers nobody starts by hand.
+fn collect_programs(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if found.len() >= MAX_FOUND {
+            return;
+        }
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(t) if t.is_dir() && depth < 2 => collect_programs(&path, depth + 1, found),
+            Ok(t) if t.is_file() && has_ext(&path, "exe") => found.push(path),
+            _ => {}
+        }
+    }
+}
+
 /// The name Explorer shows, which may be translated and has no extension.
 fn display_name(path: &str) -> Option<String> {
     let path_w = wide(path);
@@ -140,7 +163,7 @@ fn display_name(path: &str) -> Option<String> {
     };
     let shown = shown.ok().and_then(take_string)?;
     // Explorer keeps extensions if the user asked it to show them.
-    let cut = [".lnk", ".url", ".appref-ms"]
+    let cut = [".lnk", ".url", ".appref-ms", ".exe"]
         .iter()
         .find_map(|e| shown.len().checked_sub(e.len()).filter(|&n| shown.is_char_boundary(n) && shown[n..].eq_ignore_ascii_case(e)));
     Some(cut.map_or(shown.as_str(), |n| &shown[..n]).to_owned())

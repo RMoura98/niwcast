@@ -606,6 +606,7 @@ impl Inner {
             highlights: query::highlights(text, name),
             actions,
             id: format!("file:{}", f.path),
+            ..Row::default()
         }
     }
 
@@ -1158,6 +1159,7 @@ impl Inner {
                     actions.push(Action::new("copy-name", "Copy Name", "Ctrl+Shift+C"));
                     actions
                 },
+                ..Row::default()
             })
             .collect()
     }

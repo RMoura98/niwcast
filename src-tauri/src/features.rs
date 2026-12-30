@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Window};
+use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Value, Values, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -175,8 +175,16 @@ impl Features {
     }
 
     pub fn run(&self, path: &str, action: &str, query: &str) -> Result<Outcome> {
+        self.run_with(path, action, query, &Values::new())
+    }
+
+    pub fn run_with(&self, path: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
         let (feature, id) = self.route(path)?;
-        Ok(match feature.run(id, action, query)? {
+        let done = if values.is_empty() { feature.run(id, action, query) } else { feature.run_with(id, action, query, values) };
+        Ok(match done? {
+            // The main search has quicklinks as rows of their own.
+            Outcome::Ask { id, values } if feature.id() == "quicklinks" => Outcome::Ask { id: format!("link:{id}"), values },
+            Outcome::Ask { id, values } => Outcome::Ask { id: format!("f:{}/{id}", feature.id()), values },
             Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
             other => other,
         })
@@ -220,6 +228,22 @@ impl Features {
     pub fn stop(&self) {
         self.each().for_each(|(_, f)| f.stop());
     }
+}
+
+/// On its own thread: a feature may call this while it holds a lock that `commands()` needs.
+pub fn commands_changed(app: &AppHandle, area: &str) {
+    let (app, area) = (app.clone(), area.to_string());
+    std::thread::spawn(move || {
+        let state = app.state::<App>();
+        state.features.read_commands();
+        if area == "quicklinks" {
+            state.results.take_quicklinks(&state.features);
+        }
+        state.features.refresh_settings_window(&app);
+        state.results.refresh_items(&state.features);
+        state.log.write(format!("feature {area} changed its commands"));
+        let _ = app.emit("look-changed", ());
+    });
 }
 
 /// `notes-snippets` as `Notes and Snippets`.
@@ -304,19 +328,7 @@ impl Host for AppHost {
     }
 
     fn commands_changed(&self) {
-        let (app, area) = (self.app.clone(), self.area);
-        // On its own thread: a feature may call this while it holds a lock that `commands()` needs.
-        std::thread::spawn(move || {
-            let state = app.state::<App>();
-            state.features.read_commands();
-            if area == "quicklinks" {
-                state.results.take_quicklinks(&state.features);
-            }
-            state.features.refresh_settings_window(&app);
-            state.results.refresh_items(&state.features);
-            state.log.write(format!("feature {area} changed its commands"));
-            let _ = app.emit("look-changed", ());
-        });
+        commands_changed(&self.app, self.area);
     }
 
     fn log(&self, message: &str) {

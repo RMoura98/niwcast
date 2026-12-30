@@ -277,6 +277,11 @@ impl Engine {
         order.into_iter().map(|i| quicklink_hit(links[i], "")).collect()
     }
 
+    /// One quicklink, also when search would not list it.
+    pub fn quicklink_row(&self, id: &str) -> Option<Hit> {
+        self.quicklinks.get(id).map(|link| quicklink_hit(link, ""))
+    }
+
     fn quicklink_signals(&self, link: &Quicklink, now: f64) -> Signals {
         Signals {
             alias: alias_text(link.alias.as_deref()),
