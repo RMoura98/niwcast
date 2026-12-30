@@ -96,7 +96,13 @@ Each `Collection` a feature lists becomes a line in Backup and Sync. `sensitive:
   (seconds) and `clipboard` `{text, createdAt, pinnedAt}` (milliseconds), with keys `raycast-<hash>`. Importing twice sends the
   same keys. `openWith` is only ever the path of an installed app. Favorites go to `niwcast/favorites`, key `launcher`.
 - A collection that can run programs (`custom-commands` and the like, see `library.rs`) never syncs, and asks once more
-  before it is imported.
+  before it is imported. `importBackup` then answers `{ confirm, commands: [name], shortcuts: [[title, keys]] }`.
+- `restore(collection, key, value)` is what a backup calls instead of `import`. Where a key can stand for two different things,
+  such as a note's file name, it keeps both.
+- What goes where is decided in `library.rs`, after Tinycast. A backup also has the feature switches that aren't a consent, Launch at
+  login, Language, the update check, the folder lists and Launcher Learning. It leaves out everything of AI and dictation, the
+  flight number and the browser for meetings. Sync leaves out all feature switches, the folder lists and the flight number,
+  and alone has AI chats, presets, quick actions and the fallback order. A synced order never turns Run Shell Command on.
 
 ## 1. Commands and windows
 

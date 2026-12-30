@@ -1,4 +1,4 @@
-use crate::{MenuItem, Picture, TrayHandler, SIZE};
+use crate::{MenuItem, Picture, Sign, TrayHandler, SIZE};
 use std::{
     ffi::c_void,
     sync::{mpsc, Arc, Mutex},
@@ -7,7 +7,7 @@ use windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
-        Graphics::Gdi::{CreateBitmap, DeleteObject},
+        Graphics::Gdi::{CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP},
         System::{
             LibraryLoader::GetModuleHandleW,
             Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
@@ -169,8 +169,31 @@ unsafe fn make_icon(pixels: &[u8]) -> Option<HICON> {
     made
 }
 
+/// Windows only draws a menu's pictures with their transparency when they are of this kind.
+unsafe fn sign_bitmap(sign: Sign, color: [u8; 3]) -> Option<HBITMAP> {
+    let size = GetSystemMetrics(SM_CXSMICON).clamp(16, 64);
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: size,
+            biHeight: -size,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut to = std::ptr::null_mut();
+    let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut to, None, 0).ok()?;
+    let pixels = sign.draw(size as usize, color);
+    // Windows made room for exactly `size` x `size` pixels of four bytes.
+    std::ptr::copy_nonoverlapping(pixels.as_ptr(), to.cast::<u8>(), pixels.len());
+    Some(bitmap)
+}
+
 /// Adds the items, and to `ids` what each number in the menu stands for. Submenus go with the menu they are in.
-unsafe fn fill(menu: HMENU, items: &[MenuItem], ids: &mut Vec<String>) {
+/// `signs` have to be deleted after the menu.
+unsafe fn fill(menu: HMENU, items: &[MenuItem], ids: &mut Vec<String>, signs: &mut Vec<HBITMAP>) {
     // A single & would underline the next letter.
     let text = |t: &str| HSTRING::from(t.replace('&', "&&"));
     for item in items {
@@ -181,9 +204,19 @@ unsafe fn fill(menu: HMENU, items: &[MenuItem], ids: &mut Vec<String>) {
                 ids.push(id.clone());
                 AppendMenuW(menu, MF_STRING | if *checked { MF_CHECKED } else { MF_UNCHECKED }, ids.len(), &text(label))
             }
+            MenuItem::Signed { id, label, sign, color } => {
+                ids.push(id.clone());
+                let added = AppendMenuW(menu, MF_STRING, ids.len(), &text(label));
+                if let Some(bitmap) = sign_bitmap(*sign, *color) {
+                    let look = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_BITMAP, hbmpItem: bitmap, ..Default::default() };
+                    let _ = SetMenuItemInfoW(menu, ids.len() as u32, false, &look);
+                    signs.push(bitmap);
+                }
+                added
+            }
             MenuItem::Submenu(label, inner) => {
                 let Ok(sub) = CreatePopupMenu() else { continue };
-                fill(sub, inner, ids);
+                fill(sub, inner, ids, signs);
                 AppendMenuW(menu, MF_STRING | MF_POPUP, sub.0 as usize, &text(label))
             }
         };
@@ -193,13 +226,16 @@ unsafe fn fill(menu: HMENU, items: &[MenuItem], ids: &mut Vec<String>) {
 unsafe fn menu(window: HWND, shared: &Shared) {
     let items = shared.handler.menu();
     let Ok(menu) = CreatePopupMenu() else { return };
-    let mut ids = vec![];
-    fill(menu, &items, &mut ids);
+    let (mut ids, mut signs) = (vec![], vec![]);
+    fill(menu, &items, &mut ids, &mut signs);
     let mut at = POINT::default();
     let _ = GetCursorPos(&mut at);
     let _ = SetForegroundWindow(window);
     let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, None, window, None);
     let _ = DestroyMenu(menu);
+    for sign in signs {
+        let _ = DeleteObject(sign.into());
+    }
     if let Some(id) = usize::try_from(picked.0).ok().and_then(|n| ids.get(n.checked_sub(1)?)) {
         // Off this thread, since it may open a program or wait for the panel.
         let (handler, id) = (shared.handler.clone(), id.clone());
@@ -228,15 +264,15 @@ mod tests {
 
     #[test]
     fn numbers_in_the_menu_run_through_submenus() {
-        let items = [MenuItem::pick("a", "A"), MenuItem::Submenu("More".into(), vec![MenuItem::Heading("H".into()), MenuItem::pick("b", "B")]), MenuItem::pick("c", "C & D")];
-        let mut ids = vec![];
+        let items = [MenuItem::pick("a", "A"), MenuItem::Submenu("More".into(), vec![MenuItem::Heading("H".into()), MenuItem::pick("b", "B")]), MenuItem::Signed { id: "c".into(), label: "C & D".into(), sign: Sign::Dot, color: [1, 2, 3] }];
+        let (mut ids, mut signs) = (vec![], vec![]);
         unsafe {
             let menu = CreatePopupMenu().unwrap();
-            fill(menu, &items, &mut ids);
+            fill(menu, &items, &mut ids, &mut signs);
             assert_eq!((GetMenuItemCount(Some(menu)), GetMenuItemID(menu, 2)), (3, 3));
             DestroyMenu(menu).unwrap();
         }
-        assert_eq!(ids, ["a", "b", "c"]);
+        assert_eq!((ids.join(""), signs.len()), ("abc".into(), 1));
     }
 
     #[test]

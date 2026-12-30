@@ -87,6 +87,12 @@ pub trait Feature: Send + Sync {
         Err("This has nothing to import.".into())
     }
 
+    /// Adds one item from a backup. Sync keeps the copy it replaces and this doesn't, so where a key can
+    /// stand for two different things, such as a file name, keep both.
+    fn restore(&self, collection: &str, key: &str, value: &Value) -> Result {
+        self.import(collection, key, Some(value))
+    }
+
     /// Niwcast is quitting. Take at most a second.
     fn stop(&self) {}
 }
@@ -165,6 +171,9 @@ pub struct Command {
     pub inputs: Vec<Input>,
     /// A suggestion shown in settings. It is never set without asking.
     pub suggested_hotkey: Option<String>,
+    /// Stays out of the main search, for a feature's own "Show in launcher". Its hotkey and links still work,
+    /// and Settings still lists it. A command left out of `commands()` loses those too.
+    pub unlisted: bool,
 }
 
 impl Command {
@@ -190,6 +199,9 @@ pub struct Row {
     /// The app then asks `icon(id)`. `symbol` shows until it arrives.
     pub has_icon: bool,
     pub symbol: String,
+    /// A colour for a small bar before the title, such as a calendar's `#0b8043`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub color: String,
     /// Small labels under the two sides of a calculator card, such as `Kilometers` and `Miles`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<String>,

@@ -254,7 +254,7 @@ impl Library {
         Ok(stored)
     }
 
-    /// A snippet file as it is on another PC or in a backup.
+    /// A snippet file as it is on another PC.
     pub fn put(&mut self, id: &str, snippet: Snippet) -> Result<(), String> {
         let path = files::inside(&self.folder, id)?;
         if crate::notes::is_reserved(id) {
@@ -271,6 +271,16 @@ impl Library {
         Ok(())
     }
 
+    /// A snippet from a backup. A different one with that file name stays, and this one gets another name.
+    pub fn restore(&mut self, id: &str, snippet: Snippet) -> Result<(), String> {
+        let taken = files::inside(&self.folder, id)?.exists();
+        if taken || self.has(&snippet) { self.import(vec![snippet]).map(drop) } else { self.put(id, snippet) }
+    }
+
+    fn has(&self, s: &Snippet) -> bool {
+        self.snippets.iter().any(|o| (&o.snippet.name, &o.snippet.text, &o.snippet.keyword) == (&s.name, &s.text, &s.keyword))
+    }
+
     /// Goes to the Recycle Bin.
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
         files::recycle(&files::inside(&self.folder, id)?)?;
@@ -284,10 +294,7 @@ impl Library {
         for mut s in snippets {
             s.name = s.name.trim().into();
             s.keyword = s.keyword.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty());
-            let same = |o: &Stored| {
-                (&o.snippet.name, &o.snippet.text, &o.snippet.keyword) == (&s.name, &s.text, &s.keyword)
-            };
-            if s.name.is_empty() || self.snippets.iter().any(same) {
+            if s.name.is_empty() || self.has(&s) {
                 continue;
             }
             self.save(s, None)?;
@@ -356,6 +363,14 @@ mod tests {
         std::fs::write(library.folder.join("broken.md"), "---\nnope").unwrap();
         let mut library = Library::load(folder.join("new")).unwrap();
         assert_eq!((library.snippets.len(), library.problems.len()), (2, 1));
+
+        library.restore("hello-world.md", snippet("Zed", "3")).unwrap();
+        assert_eq!(library.snippets.len(), 2);
+        library.restore("hello-world.md", snippet("Zed", "from the backup")).unwrap();
+        library.restore("other.md", snippet("Other", "o")).unwrap();
+        assert_eq!(library.get("hello-world.md").unwrap().snippet.text, "3");
+        assert_eq!(library.get("zed.md").unwrap().snippet.text, "from the backup");
+        assert!(library.get("other.md").is_ok());
 
         assert_eq!(library.import(vec![snippet("New", "n"), snippet("New", "n"), snippet("Zed", "3"), snippet("", "")]).unwrap(), 1);
         std::fs::remove_dir_all(folder).unwrap();

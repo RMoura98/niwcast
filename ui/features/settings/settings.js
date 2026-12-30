@@ -346,7 +346,7 @@ const FULL = {
     const count = (id) => { const c = s.counts?.[id]; return s.enabled && c ? `${c[0]} here, ${c[1]} in the folder` : ''; };
     const item = (x) => row(x.title, [x.sensitive && 'May hold private text. Off until you tick it.', count(x.id)].filter(Boolean).join(' '), toggle(s.chosen.includes(x.id), (on) => act('setSyncCategory', { id: x.id, on }), { label: `Sync ${x.title}`, key: `sync/${x.id}` }));
     const basic = (x) => x.id === 'settings' || x.id === 'shortcuts';
-    const may = state.sources.filter((x) => !x.executable);
+    const may = state.sources.filter((x) => x.sync);
     const runs = state.sources.filter((x) => x.executable);
     const page = pageOf('sync');
     return [
@@ -372,7 +372,7 @@ const FULL = {
   backup() {
     const ticks = (list, isOn, change, key) => list.map((x) => el('label', { class: 's-row' }, check(isOn(x.id), (on) => { change(x.id, on); draw(); }, { key: `${key}/${x.id}` }), el('span', { class: 's-text' }, el('span', {}, x.title), x.help ? el('small', {}, x.help) : null)));
     // Shortcuts travel with the settings, as one line.
-    const sources = state.sources.filter((x) => x.id !== 'shortcuts').map((x) => ({ ...x, title: x.id === 'settings' ? 'Settings and Shortcuts' : x.title, help: x.sensitive ? 'May hold private text, saved unencrypted. Off until you tick it.' : x.executable ? 'Can run programs.' : '' }));
+    const sources = state.sources.filter((x) => x.backup && x.id !== 'shortcuts').map((x) => ({ ...x, title: x.id === 'settings' ? 'Settings and Shortcuts' : x.title, help: x.sensitive ? 'May hold private text, saved unencrypted. Off until you tick it.' : x.executable ? 'Can run programs.' : '' }));
     const exporting = (id) => (sources.find((x) => x.id === id).sensitive ? draft.exportOn.has(id) : !draft.exportOff.has(id));
     const put = (set, id, on) => { if (on) set.add(id); else set.delete(id); };
     const b = draft.backup; const r = draft.raycast;

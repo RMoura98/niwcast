@@ -13,7 +13,7 @@ capability that ordinary desktop programs don't get. Google sign-in would need a
 | Command | What it does | View |
 |---|---|---|
 | Open Camera | The camera in its own small window: Mirror, Switch Camera, Take Photo (copies it) | window `camera.html` |
-| Manage Widgets | Add, remove, move and resize up to four cards, with a live preview | `widgets` (custom) |
+| Manage Widgets | A gallery with a sample of each card: add, remove, replace, move, resize up to four, and undo the last change | `widgets` (custom) |
 | Set Weather City | Finds one of 19,553 cities without the internet | `weather-city`, a list |
 | World Clocks | The cities on the clock card | `clocks` and `add-clock`, lists |
 | Track Flight, Flight Details | Choose a flight number; map, times, gates, progress | `flight-number`, a list; `flight` (custom) |
@@ -22,16 +22,20 @@ capability that ordinary desktop programs don't get. Google sign-in would need a
 | Add Calendar | Paste a link | `add-calendar`, a list |
 | Join Next Meeting, Copy Meeting Link, Open in Calendar, Manage Calendars | Only shown once there is a calendar | `calendars`, a list |
 
-Also: meetings in search, a join card on the empty search from five minutes before a meeting (`home_rows()`), the widget strip (`home` in `view.js`),
+Also: meetings in search and on the empty search (`home_rows()`). The first of those rows is the join card from five minutes before a meeting, and its id starts
+with `meeting-card:`. The app is to put that one before Favorites, already selected, and draw it large. Rows of meetings carry their calendar's `color`. Then the widget strip (`home` in `view.js`),
 and an optional second icon by the clock with the next meeting.
 
-The eight cards: Weather, Flight Tracker, Agenda, World Clocks, Now Playing, Network, Memory Usage, CPU Usage. The strip starts empty, as in Tinycast.
+The eleven cards: Weather, Flight Tracker, Agenda, World Clocks, Notes, AI Usage, AI Chat Sessions, Now Playing, Network, Memory Usage, CPU Usage. The strip starts empty, as in Tinycast.
 Keys on it: left and right choose, Enter does the main action, Ctrl+Shift+Up/Down turns pages, Ctrl+= and Ctrl+- resize, Ctrl+Shift+Left/Right moves.
+What the cards show is kept while the launcher is closed (`kept` in `cards.js`), so they come back as they were. The strip works without them, but is made for three
+additions to the page context in `ui/app.js`: `ctx.focus()` gives the strip the keyboard, `ctx.showActions()` opens Actions, and `ctx.actions(list, { title })` has a second
+argument for the menu's heading. The items in `list` carry a `symbol` and `divider`.
 
 ## 2. Settings and stored data
 
 All settings are in `settings_schema()`, with Tinycast's titles and choices. These differ:
-- "Join meetings from Niwcast" is "Join meetings from Tinycast" there. "Calendar in Menu Bar" keeps Tinycast's title and means the icon by the Windows clock.
+- "Join meetings from Niwcast" is "Join meetings from Tinycast" there. "Calendar in Menu Bar" is "Calendar in System Tray".
 - Extra: Create Events In, Show Widgets, Flight Number, Flight Data Key, Clock, Temperature, Use sample data.
 
 | Stored | Where |
@@ -54,7 +58,6 @@ MET Norway asks apps to send a contact address or website. We send only `Niwcast
 - **Extension cards.** Notes, AI Usage and AI Chat Sessions are built (`others.rs`, `others.js`); they ask the notes and AI areas through `host.ask`.
 - **Free flight data without a key.** Tinycast uses its own server, which isn't ours to use. The person needs their own AeroDataBox key.
 - **Apple Maps.** The map is Natural Earth's outlines with the route drawn over them.
-- **Undo in Manage Widgets.** Not built.
 
 ## 4. Proof list
 
@@ -62,8 +65,9 @@ Turn on **Use sample data** first: made-up meetings, weather and a flight, and r
 
 Quiet:
 1. `cargo test -p niwcast-calendar-widgets` on the PC. It also reads this PC's CPU, memory and network counters, clock format and browser list.
-2. Manage Widgets: add Weather, Agenda, World Clocks and CPU. The preview changes at once. Go back: the strip shows over the empty search, and typing hides it.
+2. Manage Widgets: add Weather, Agenda, World Clocks and CPU. The strip above changes at once. Enter on a fifth asks which one to replace, and Ctrl+Z takes that back. Go back: the strip shows over the empty search, and typing hides it.
 3. Up from the first result selects a card. Left and right move, Ctrl+Shift+Down turns the weather page, Down returns to the results. Space, letters and Esc still work as usual.
+   Close and open the launcher: the cards come back without loading, and graphs keep their last minute. A right-click opens a card's Actions.
 4. Swap in Network and Memory Usage. The graphs move once a second and agree roughly with Task Manager. Enter on one opens Task Manager.
 5. My Schedule lists sample meetings by day. Details opens, Esc goes back.
 6. Flight Details shows a map from Lisbon to New York with a plane on the route.
@@ -74,23 +78,26 @@ Quiet:
 9. Hide the panel: the CPU use of Niwcast falls to about zero (the strip stops on `unmount`).
 
 These disturb the person, so say so first:
-10. **Camera light.** Open Camera: WebView2 asks once for permission, then the picture shows. The light goes out on Esc.
+10. **Camera light.** Open Camera: WebView2 asks once for permission, then the picture shows. The window appears only then, or after three seconds.
+    The light goes out on Esc and on a click elsewhere, also before joining a meeting.
 11. **Clipboard.** Take Photo replaces the clipboard with the picture, and pastes into Paint. World Clocks' Copy Time does the same with text.
 12. **Browser tab.** Create Event opens a filled-in page (nothing is saved unless they save it). Join on a sample meeting opens example.com.
 13. **Sound.** With music already playing, Now Playing shows title and cover; Play/Pause, Next and Previous control it.
-14. **Icon by the clock.** Calendar in Menu Bar set to Meeting Title: an icon appears, its menu lists meetings, and it goes away on Disabled.
+    Open brings the player up, a track without a cover shows the player's icon, and with nothing playing Enter opens Media Player.
+14. **Icon by the clock.** Calendar in System Tray set to Meeting Title: an icon appears. Its menu has a coloured ring or dot before each meeting, a camera before Join,
+    and Calendar Settings. It goes away on Disabled.
     Alone: `cargo test -p niwcast-calendar-widgets -- --ignored` shows it for three seconds.
 15. **A window by itself.** Auto Join, Confirm and Camera Preview on, with a local test calendar whose event starts in a minute: a question opens and joins only on Join.
 
 ## 5. Tested, and only compiled
 
 Tested here, on Linux:
-- 48 logic tests and 6 tests of the whole feature against a local calendar server: repeating events, time zones, moved and cancelled meetings, join links, reminders, layout, forecasts, flights.
+- 49 logic tests and 10 tests of the whole feature against a local calendar server: repeating events, time zones, moved and cancelled meetings, join links, reminders, layout, forecasts, flights.
 - Every custom page in Chrome with the app's security policy, sample data and the real Rust calls behind it, driven by keyboard. The camera page with Chrome's pretend camera, including
   the photo on the clipboard, two cameras, no camera, and the join question. `cargo run --example calendar-widgets-preview <app-ui folder>` shows the pages again.
 
 **Only compiled for Windows (`x86_64-pc-windows-gnu`), never run:** Now Playing and its buttons, CPU/memory/network readings, the icon by the clock and its menu, the browser list,
-opening Zoom and Teams links in their apps, Windows' clock and temperature format, Open Task Manager.
+opening the player and its icon, the signs in the icon's menu, opening Zoom and Teams links in their apps, Windows' clock and temperature format, Open Task Manager.
 
 **Never tried against the real service:** MET Norway and AeroDataBox (their formats are tested with written examples), and any real Google, Outlook or iCloud calendar.
 **Never seen inside the app:** the strip and custom views were shown in a stand-in for the panel; WebView2's camera question is untested.

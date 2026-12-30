@@ -7,7 +7,7 @@ File search, system commands, custom commands and uninstalling for Niwcast. AGPL
 
 | Command id | Title | Does |
 |---|---|---|
-| `search-files` | Search Files | view `files`: list, type menu (Ctrl+P), preview, Quick Look (Ctrl+Y), favorites (Ctrl+.), share, drag a row out |
+| `search-files` | Search Files | view `files`: list, type menu (Ctrl+P), preview, Quick Look (Ctrl+Y), favorites (Ctrl+Shift+F), share, drag a row out |
 | `rebuild-index` | Rebuild File Index | reads the folders again |
 | `uninstall` | Uninstall Application | view `uninstall`, drawn by the app |
 | `sys.<id>` | 31 system commands, all in `src/system.rs` | lock, sleep, volume, media keys, Recycle Bin and so on |
