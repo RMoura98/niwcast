@@ -37,3 +37,8 @@ City names and time zones come from GeoNames, under CC BY 4.0, and land outlines
 - **QuickJS-ng**, MIT. **SQLite** is in the public domain.
 
 See [crates/extensions/NOTICE.md](crates/extensions/NOTICE.md). Niwcast is not made by or connected to Raycast or Tinycast.
+
+## Dictation
+
+- **sherpa-onnx**, Apache-2.0, Copyright (c) the k2-fsa authors, and **ONNX Runtime**, MIT, Copyright (c) Microsoft Corporation. Their libraries are next to the program.
+- Speech models are not part of Niwcast. The person downloads them: **Parakeet Redux** and **Ultra** by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, CC BY 4.0, and **Qwen3-ASR** by Alibaba, Apache-2.0.
