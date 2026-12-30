@@ -15,7 +15,7 @@ use query::Query;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// What the watcher reports.
 pub enum Change {
@@ -45,6 +45,8 @@ struct Shared {
     building: AtomicBool,
     failed: AtomicBool,
     count: AtomicUsize,
+    /// When the index was last made, in milliseconds since 1970.
+    built: AtomicU64,
     start_watch: StartWatch,
 }
 
@@ -66,6 +68,7 @@ impl FileSearch {
                 building: AtomicBool::new(false),
                 failed: AtomicBool::new(false),
                 count: AtomicUsize::new(0),
+                built: AtomicU64::new(0),
                 start_watch,
             }),
         }
@@ -149,6 +152,10 @@ impl FileSearch {
     }
 }
 
+fn millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 impl Shared {
     fn current(&self, generation: u64) -> bool {
         self.generation.load(SeqCst) == generation
@@ -160,6 +167,8 @@ impl Shared {
             "building": self.building.load(SeqCst),
             "failed": self.failed.load(SeqCst),
             "count": self.count.load(SeqCst),
+            // Milliseconds since 1970, or null before the first build.
+            "built": Some(self.built.load(SeqCst)).filter(|b| *b > 0),
         })
     }
 
@@ -185,6 +194,7 @@ impl Shared {
     fn work(&self, generation: u64, policy: &Policy) {
         // Yesterday's index answers at once, while a new one is made.
         if let Some(index) = std::fs::read(&self.file).ok().and_then(|b| Index::from_bytes(&b, policy)) {
+            self.built.store(std::fs::metadata(&self.file).and_then(|m| m.modified()).map_or(0, millis), SeqCst);
             self.publish_as(generation, index);
             self.tell();
         }
@@ -250,7 +260,6 @@ impl Shared {
         if !self.current(generation) {
             return false;
         }
-        self.building.store(false, SeqCst);
         self.failed.store(index.is_none(), SeqCst);
         match index {
             Some(index) => {
@@ -259,6 +268,9 @@ impl Shared {
                 if !self.publish_as(generation, index) {
                     return false;
                 }
+                self.built.store(millis(SystemTime::now()), SeqCst);
+                // Only now: "done" must not be told while the index is still empty.
+                self.building.store(false, SeqCst);
                 if let Err(e) = crate::store::write(&self.file, &bytes) {
                     self.host.log(&format!("the file index wasn't saved: {e}"));
                 }
@@ -270,6 +282,7 @@ impl Shared {
             None => {
                 self.host.log("no folder in scope could be read");
                 self.publish(None);
+                self.building.store(false, SeqCst);
             }
         }
         self.tell();

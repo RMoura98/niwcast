@@ -61,6 +61,14 @@ that command: "Import Raycast Scripts", "Rebuild Index", "Create Quicklink", "Cr
 switch and order. Each list asks its area through that area's own page calls. `BUTTONS` there wins over a command with the same title.
 Editors that belong to the launcher open in it through `Shell::show_view`; the AI area's editors open over the page.
 
+### Rows that depend on something else
+
+`extras.js` holds what the page adds to the plain rows: which rows are dimmed while a switch is off, the search that forgives
+typos, back and forward, and controls with their own look. The app gives three switches in `general`: `appsEnabled`,
+`windowsSettingsEnabled` and `commandsEnabled`. While one is off, `settings.apply()` also lets go of the shortcuts of that kind.
+The app itself re-reads settings.json when it changes on disk, and copies one it can't read to `settings.broken.json`.
+When Launch at login starts the app, it passes `--at-login`, so only a start by hand opens the launcher.
+
 ### Language
 
 `ui/language.js` works on any page: load it, then `await niwcast.language.use(code)` and `niwcast.language.tr('Clipboard
@@ -132,7 +140,8 @@ drops Alt+Shift+Space and says so in a toast. `settings.shortcut("niwcast:panel"
 
 - `features.settings` in settings.json: shortcuts, aliases, hidden commands, Hyper Key.
 - `data_dir`: `local.json` (welcome seen, links allowed, sync folder and choices), `sync-ledger.json`,
-  `sync-replaced.jsonl` (what sync replaced or deleted here).
+  `sync-replaced.jsonl` (what sync replaced or deleted here, but never clipboard entries or AI chats; any that an earlier
+  version left there are removed at start).
 - Registry, this user only: `HKCU\…\CurrentVersion\Run` (only while Launch at login is on) and
   `HKCU\Software\Classes\niwcast`.
 - The sync folder: `Niwcast Sync` inside the folder the person picks. Its files aren't encrypted, and the page says so.
@@ -147,7 +156,7 @@ drops Alt+Shift+Space and says so in a toast. `settings.shortcut("niwcast:panel"
 - Raycast doesn't document how a Windows export numbers its keys. So before any shortcut is imported, a window shows how
   the person's own shortcuts look in each possible reading, and they pick the right one or none. Shortcuts from a Mac
   export, and copied pictures, aren't imported.
-- No live two-way settings file, no "Quit Raycast" button.
+- The settings file is read again when it changes on disk. A broken one is copied to `settings.broken.json` and ignored.
 - Pages that only make sense on a Mac are gone: Apple Shortcuts, Accessibility, Full Disk Access.
 - Window Management is shown but switched off, because Windows has it. That was decided by the project's owner.
 - MCP servers, providers, chat presets and custom commands aren't edited inside this window as in Tinycast. Their buttons
@@ -189,6 +198,13 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
 20. Updates, without publishing: in a test build only, point `create_with` at a server on the PC with a setup file signed by
     a throwaway key. Check, download, Install and Restart: Niwcast closes, the setup runs, and it opens again. In the normal
     build, About says updates aren't set up.
+
+- Two quick Ctrl+clicks don't count as a double tap on Ctrl, and a Ctrl double tap still works.
+- Starting Niwcast by hand opens the launcher. Starting it at login doesn't.
+- The tray menu's entries, and changing settings.json by hand while the app runs.
+- Permissions shows Allowed or not for microphone and camera, as Windows Settings has it.
+- The welcome guide: pressing Alt+Space on its last page finishes it, and closing it with X opens the launcher.
+- Turning off apps, Windows Settings and commands takes them out of search and frees their shortcuts.
 
 ## 5. What is tested
 

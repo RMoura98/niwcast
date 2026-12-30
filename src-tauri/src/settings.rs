@@ -50,8 +50,12 @@ pub struct Settings {
     pub clip_action: String,
     /// Programs whose copies aren't kept, with `;` between them.
     pub clip_excluded: String,
-    /// More folders to look for apps in, with `;` between them.
+    /// More folders to look for apps in, or single programs, with `;` between them.
     pub app_folders: String,
+    /// Whole kinds of result, with their hotkeys.
+    pub apps_enabled: bool,
+    pub windows_settings_enabled: bool,
+    pub commands_enabled: bool,
     pub emoji_search: bool,
     pub emoji_skin_tone: SkinTone,
     pub emoji_columns: usize,
@@ -76,7 +80,7 @@ impl Default for Settings {
             number_format: "system".into(), show_suggestions: true, search_sensitivity: Sensitivity::default(),
             clip_days: 90, clip_text_search: false, clip_action: "paste".into(),
             clip_excluded: niwcast_windows::DEFAULT_IGNORED_APPS.join(";"),
-            app_folders: String::new(),
+            app_folders: String::new(), apps_enabled: true, windows_settings_enabled: true, commands_enabled: true,
             emoji_search: true, emoji_skin_tone: SkinTone::default(), emoji_columns: 8,
             defaults: DEFAULTS, features: BTreeMap::new(), other: Map::new() }
     }
@@ -113,6 +117,30 @@ impl Settings {
         }
         self.defaults = DEFAULTS;
         true
+    }
+
+    /// Reads a file that was edited by hand while Niwcast runs.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("settings.json can't be used: {e}"))
+    }
+
+    /// Names in this file that mean nothing to Niwcast and weren't in it before.
+    pub fn unknown_since(&self, before: &Self) -> Option<String> {
+        let mut new = self.other.keys().filter(|k| !before.other.contains_key(*k));
+        let first = new.next()?;
+        let more = new.count();
+        Some(format!("settings.json has an unknown setting \u{201c}{first}\u{201d}{}.", if more > 0 { format!(" (+{more} more)") } else { String::new() }))
+    }
+
+    /// Whether this kind of command is switched off. Commands on another page's own feature follow that feature.
+    pub fn is_off(&self, command: &str) -> bool {
+        const ELSEWHERE: &[&str] = &["niwcast:clipboard", "niwcast:paste-next", "niwcast:emoji"];
+        match command.split_once(':').map(|(area, _)| area) {
+            Some("app") => !self.apps_enabled,
+            Some("windows-settings") => !self.windows_settings_enabled,
+            Some("niwcast" | "settings") => !self.commands_enabled && !ELSEWHERE.contains(&command),
+            _ => false,
+        }
     }
 
     /// The panel's size in logical pixels.
@@ -176,6 +204,24 @@ mod tests {
         let mut own = read(r#"{"hotkey":"Ctrl+Space"}"#);
         assert!(own.update_defaults());
         assert_eq!(own.hotkey, "Ctrl+Space");
+    }
+
+    #[test]
+    fn hand_edits() {
+        let before = Settings::parse(r#"{"later":1}"#).unwrap();
+        let after = Settings::parse(r#"{"later":1,"trayicon":false,"zzz":1}"#).unwrap();
+        assert!(after.unknown_since(&before).unwrap().contains("trayicon\u{201d} (+1 more)"));
+        assert_eq!(before.unknown_since(&after), None);
+        assert!(Settings::parse("{\n\"trayIcon\": false,\n}").unwrap_err().contains("line 3"));
+        assert!(Settings::parse(r#"{"trayIcon":"no"}"#).is_err());
+    }
+
+    #[test]
+    fn kinds_that_are_off() {
+        let off = Settings { apps_enabled: false, commands_enabled: false, ..Settings::default() };
+        for (command, is_off) in [("app:x", true), ("niwcast:quit", true), ("settings:open", true), ("niwcast:emoji", false), ("windows-settings:x", false), ("ai:ask", false)] {
+            assert_eq!(off.is_off(command), is_off, "{command}");
+        }
     }
 
     #[test]
