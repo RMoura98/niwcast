@@ -68,9 +68,41 @@ public static class Win {
   static uint own;
   static uint Last() { var l = new LAST { size = 8 }; GetLastInputInfo(ref l); return l.time; }
   public static double IdleSeconds() { return unchecked(GetTickCount() - Last()) / 1000.0; }
-  public static void Begin() { own = GetTickCount(); }
-  public static void Alone() { if (unchecked((int)(Last() - own)) > 0) throw new Exception("SOMEONE is using the PC"); }
+  // Tauri sends a key of its own to bring Niwcast's panel to the front, so only real keys and mouse moves count as a person.
+  // These hooks see which are real. They keep the time and a count, never which key it was.
+  delegate IntPtr Hook(int code, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public POINT p; public uint x; }
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, Hook f, IntPtr module, uint thread);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint from, uint to);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+  static volatile uint person; static volatile int seen, watching;
+  static Hook keyboard, mouse;
+  static void Saw(uint flags, uint sent) { if ((flags & sent) == 0) person = GetTickCount(); seen++; }
+  static void Watch() {
+    // The flags are 8 bytes into KBDLLHOOKSTRUCT and 12 into MSLLHOOKSTRUCT.
+    keyboard = (c, w, l) => { if (c >= 0) Saw((uint)Marshal.ReadInt32(l, 8), 0x10); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    mouse = (c, w, l) => { if (c >= 0) Saw((uint)Marshal.ReadInt32(l, 12), 1); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    IntPtr here = GetModuleHandle(null);
+    watching = SetWindowsHookEx(13, keyboard, here, 0) != IntPtr.Zero && SetWindowsHookEx(14, mouse, here, 0) != IntPtr.Zero ? 1 : -1;
+    MSG m; while (watching == 1 && GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+  }
+  public static void Begin() {
+    if (watching == 0) {
+      var t = new System.Threading.Thread(Watch) { IsBackground = true, Priority = System.Threading.ThreadPriority.Highest }; t.Start();
+      for (int i = 0; watching == 0 && i < 100; i++) System.Threading.Thread.Sleep(20);
+    }
+    if (watching != 1) throw new Exception("SOMEONE might be using the PC: real keys can't be told apart, so nothing was sent");
+    own = person = GetTickCount();
+  }
+  public static void Alone() {
+    if (watching != 1) throw new Exception("SOMEONE might be using the PC: Begin was not called");
+    if (unchecked((int)(person - own)) > 0) throw new Exception("SOMEONE is using the PC");
+  }
+  // After moving the pointer: SetCursorPos may not be marked as sent by a program.
   static void Done() { System.Threading.Thread.Sleep(20); own = GetTickCount(); }
+  // Windows drops a hook without a word when it is slow. Then a person would go unnoticed, so the test ends.
+  static void Heard(int before) { if (seen == before) throw new Exception("SOMEONE might be using the PC: the watch for real keys stopped"); }
   // Only windows of the program under test may get keys and clicks.
   public static uint Tested;
   public static void Ours(IntPtr h) {
@@ -78,7 +110,7 @@ public static class Win {
     if (p != Tested) throw new Exception("NOT NIWCAST: another window would get this, so it was not sent");
   }
   public static void OursInFront() { Ours(GetForegroundWindow()); }
-  static void Send(List<INPUT> l) { Alone(); SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); Done(); }
+  static void Send(List<INPUT> l) { Alone(); int before = seen; SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); System.Threading.Thread.Sleep(20); Heard(before); }
   public static void Chord(ushort[] keys) {
     var l = new List<INPUT>();
     foreach (var k in keys) l.Add(Make(k, 0, 0));
