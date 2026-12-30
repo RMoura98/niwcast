@@ -5,6 +5,10 @@ import { el, matches, message, sure } from './dom.js';
 import { history } from './history.js';
 import { settings } from './settings.js';
 
+let handed = [];
+/** The launcher gives files pasted there, then opens Quick AI, which attaches them once its chat is there. */
+export function handOver(files) { handed = [...files]; }
+
 const quick = {
   placeholder: 'Ask AI…',
   mount(root, ctx) {
@@ -22,7 +26,12 @@ const quick = {
       if (e.key.startsWith('Arrow') && e.target.closest('pre, .table')) e.stopPropagation();
     };
     this.draw();
-    chat.load().then((c) => { if (c?.draft && !this.text) ctx.setQuery(c.draft); });
+    const files = handed;
+    handed = [];
+    chat.load().then((c) => {
+      if (c?.draft && !this.text) ctx.setQuery(c.draft);
+      if (c && files.length) chat.attach(files);
+    });
   },
   query(text) { this.text = text; },
   unmount() { this.chat.close(); },
@@ -62,6 +71,12 @@ const quick = {
   key(e) {
     const hit = this.list?.find((a) => a.keys.length && matches(e, a.keys));
     if (hit) { hit.run(); return true; }
+    const { files } = this.chat;
+    // A held key stops here, so emptying the line never takes a file along.
+    if (e.key === 'Backspace' && files.length && !this.text && document.activeElement?.tagName === 'INPUT') {
+      if (!e.repeat) this.chat.setFiles(files.slice(0, -1));
+      return true;
+    }
     const { log } = this.chat;
     const step = { PageDown: log.clientHeight - 40, PageUp: 40 - log.clientHeight, ArrowDown: 48, ArrowUp: -48 }[e.key];
     if (step && !e.ctrlKey && !e.altKey) { log.scrollBy({ top: step }); return true; }
