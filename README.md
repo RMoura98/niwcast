@@ -14,7 +14,8 @@
   <a href="#features"><strong>Features</strong></a> ·
   <a href="#install"><strong>Install</strong></a> ·
   <a href="#thank-you-tinycast"><strong>Thank you, Tinycast</strong></a> ·
-  <a href="docs/development.md"><strong>Development</strong></a>
+  <a href="docs/development.md"><strong>Development</strong></a> ·
+  <a href="#support"><strong>Support</strong></a>
 </p>
 
 <p align="center">
@@ -107,6 +108,12 @@ This builds Niwcast and starts it.
 
 If another app, such as Raycast, already uses Alt+Space, Niwcast opens with **Alt+Shift+Space** instead. You can change
 the hotkey in the [settings file](docs/development.md#settings-and-log).
+
+## Support
+
+Niwcast is free and stays free. If it helps you, you can [sponsor its development](https://github.com/sponsors/RMoura98) ♥
+
+Tinycast made it possible, so please think of [supporting Tinycast](https://tinycast.dev/support) too.
 
 ## License
 
