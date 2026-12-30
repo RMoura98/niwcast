@@ -1,5 +1,5 @@
 //! What this crate needs from the app, beyond the `Host` every feature gets, because its pages show every feature.
-use niwcast_feature::{Collection, Command, Field, Result, Value};
+use niwcast_feature::{Collection, Command, Field, Result, Row, Value};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -28,6 +28,18 @@ pub struct InstalledApp {
     pub path: Option<String>,
 }
 
+/// A place "Use … with" can send the typed text to.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fallback {
+    pub id: String,
+    pub title: String,
+    /// `Quicklink` or `Command`.
+    pub kind: String,
+    pub symbol: String,
+    pub on: bool,
+}
+
 /// Called from any thread but the UI thread. Command keys are `area:id`, or `app:id` for an app.
 pub trait Shell: Send + Sync {
     /// Every area but this crate's own. Called often, so answer from memory.
@@ -41,6 +53,30 @@ pub trait Shell: Send + Sync {
     fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result;
     /// Runs a command as Enter would, showing the panel if it opens a view. `query` is empty for a hotkey.
     fn run(&self, command: &str, query: &str) -> Result;
+    /// The rows of a list view, such as the calendars.
+    fn rows(&self, _area: &str, _view: &str) -> Result<Vec<Row>> {
+        Err("That list isn't available.".into())
+    }
+    /// What picking an action on one of those rows does. Opens the panel if it leads to a view.
+    fn act(&self, _area: &str, _id: &str, _action: &str) -> Result {
+        Err("That isn't available.".into())
+    }
+    /// Opens the panel on a view, such as an editor.
+    fn show_view(&self, _area: &str, _view: &str) {}
+    /// Items of this area were changed through `import`: read its commands again.
+    fn items_changed(&self, _area: &str) {}
+    /// In the person's order.
+    fn fallbacks(&self) -> Vec<Fallback> {
+        vec![]
+    }
+    /// Every id in its new order, and the ones that are switched off.
+    fn set_fallbacks(&self, _order: Vec<String>, _off: Vec<String>) -> Result {
+        Err("The order can't be changed yet.".into())
+    }
+    /// Deletes every copy that isn't pinned.
+    fn clear_clipboard(&self) -> Result {
+        Err("There is no clipboard history to clear.".into())
+    }
     fn toggle_panel(&self);
     /// Opens the panel with this text typed.
     fn show_panel(&self, query: &str);

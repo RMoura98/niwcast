@@ -66,6 +66,7 @@ pub fn schema() -> Vec<Field> {
         ("clipAction", "Default action", "", choice(&[
             ("paste", "Paste"), ("copy", "Copy to Clipboard"), ("plain", "Paste as Plain Text"),
         ])),
+        ("appFolders", "Folders", "", Control::Text),
         ("emojiSearch", "Enable Emoji Search", "", on()),
         ("emojiSkinTone", "Emoji Skin Tone", "", choice(TONES)),
         ("emojiColumns", "Column Count", "", choice(&[("6", "6"), ("7", "7"), ("8", "8"), ("9", "9"), ("10", "10")])),

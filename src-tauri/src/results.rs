@@ -275,6 +275,59 @@ impl Results {
         None
     }
 
+    /// Favorites and pinned emoji, each in the person's order.
+    pub fn arranged(&self) -> [(&'static str, Vec<String>); 2] {
+        let engine = lock(&self.0.engine);
+        [("launcher", engine.favorites.ids().to_vec()), ("emoji", engine.emoji_pins.ids().to_vec())]
+    }
+
+    pub fn arrange(&self, which: &str, ids: Vec<String>) -> Result<(), String> {
+        {
+            let mut engine = lock(&self.0.engine);
+            match which {
+                "launcher" => engine.favorites = ids.into(),
+                "emoji" => engine.emoji_pins = ids.into(),
+                _ => return Err("That list isn't known.".into()),
+            }
+        }
+        self.0.save_memory();
+        Ok(())
+    }
+
+    /// What "Use … with" can offer, in the person's order.
+    pub fn all_fallbacks(&self, features: &Features) -> Vec<niwcast_settings::shell::Fallback> {
+        let row = |f: Fallback| {
+            let (id, on) = (f.id.clone(), f.is_enabled);
+            let shown = fallback_row(f, "");
+            niwcast_settings::shell::Fallback { id, title: shown.title, kind: shown.accessory, symbol: shown.symbol, on }
+        };
+        let mut engine = lock(&self.0.engine);
+        engine.builtin_fallbacks = builtins(features);
+        engine.all_fallbacks().into_iter().map(row).collect()
+    }
+
+    pub fn set_fallbacks(&self, order: Vec<String>, off: Vec<String>) {
+        {
+            let settings = &mut lock(&self.0.engine).fallback_settings;
+            // One that can't be offered right now keeps its choice.
+            settings.disabled.retain(|id| !order.contains(id));
+            settings.disabled.extend(off);
+            settings.order = order;
+        }
+        self.0.save_memory();
+    }
+
+    /// None while the history is off.
+    pub fn clipboard(&self) -> Option<ClipboardHistory> {
+        self.0.history()
+    }
+
+    /// The folders to look for apps in changed.
+    pub fn rescan(&self, app: &AppHandle) {
+        *lock(&self.0.scanned) = None;
+        self.scan(app);
+    }
+
     pub fn forget_ranking(&self) {
         lock(&self.0.engine).usage.reset_all();
         self.0.save_memory();
@@ -332,7 +385,9 @@ impl Results {
         let (shared, app) = (self.0.clone(), app.clone());
         std::thread::spawn(move || {
             let start = Instant::now();
-            let mut found = windows::installed_apps();
+            let folders = app.state::<App>().settings().app_folders;
+            let folders: Vec<String> = folders.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+            let mut found = windows::installed_apps_and(&folders);
             if let Some(names) = paths::sample_apps() {
                 found.retain(|a| names.contains(&a.name.to_lowercase()));
             }
