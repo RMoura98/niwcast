@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Niwcast</title>
+<link rel="stylesheet" href="fonts/inter.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,10 +14,12 @@
     <input id="query" type="text" autocomplete="off" spellcheck="false" role="combobox"
       aria-expanded="true" aria-controls="list" aria-label="Search" placeholder="Search for apps or commands...">
     <div id="slots"></div>
+    <button id="filter" type="button" aria-haspopup="menu" title="Filter  Ctrl+P" hidden></button>
   </header>
   <div id="body">
   <div id="strips"></div>
   <section id="list" role="listbox" aria-label="Results"></section>
+  <aside id="preview" aria-label="Preview" hidden></aside>
   </div>
   <footer>
     <button id="menu-button" type="button" aria-label="Niwcast menu" aria-haspopup="menu"></button>

@@ -14,7 +14,7 @@ use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
@@ -216,6 +216,12 @@ enum Picture {
     Pixels(Vec<u8>, (u32, u32)),
 }
 
+/// Grows with every change to the clipboard.
+pub fn change_number() -> u32 {
+    // SAFETY: no pointers involved.
+    unsafe { GetClipboardSequenceNumber() }
+}
+
 /// What is on the clipboard now, or None if it is empty, private, ours, or from an ignored program.
 pub fn read(ignored: &[String]) -> Option<Read> {
     let clipboard = Clipboard::open()?;
@@ -316,4 +322,11 @@ pub fn write_marked(text: &str, mark: &str, value: &[u8]) {
     let mark = wide(mark);
     clipboard.put(Clipboard::format(PCWSTR(mark.as_ptr())), value).unwrap();
     clipboard.put(CF_UNICODETEXT.0.into(), &utf16_bytes(text)).unwrap();
+}
+
+/// Test helper: whether files are on the clipboard, and its text, even when we wrote them.
+#[cfg(test)]
+pub fn read_own() -> (bool, Option<String>) {
+    let clipboard = Clipboard::open().unwrap();
+    (!clipboard.files().is_empty(), clipboard.text())
 }

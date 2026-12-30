@@ -1,8 +1,10 @@
 //! One call that turns what was typed into a list of results. Written for Niwcast; the ranking,
 //! calculator, emoji search and quicklinks it joins are ported from Tinycast.
 
-use crate::calc::{calculate, CalcResult, Settings};
-use crate::emoji::{EmojiHistory, EmojiIndex};
+use crate::calc::{calculate, CalcResult, Download, Feed, RateBook, RateStatus, Settings};
+use crate::color::{Color, ColorText};
+use crate::emoji::{Emoji, EmojiHistory, EmojiIndex, SkinTone};
+use crate::lists::{fallback_heading, favorite_digit, Arranged, Builtin, CalcHistory, FallbackSettings};
 use crate::order::{by_usage, ranked, suggestions, Profile, Query, Signals, Traits};
 use crate::quicklinks::{Destination, Quicklink, QuicklinkError, QuicklinkLibrary};
 use crate::template::{Argument, Context};
@@ -41,6 +43,10 @@ pub struct Item {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Hit {
     Calculation { result: CalcResult },
+    /// A typed colour. `css` paints the sample; the first of `formats` is what Enter copies.
+    Color { css: String, formats: Vec<ColorText> },
+    /// The typed text is a web address. It leads the results and is never ranked or a favorite.
+    OpenInBrowser { url: String },
     Item { id: String, title: String, subtitle: Option<String> },
     Quicklink {
         id: String,
@@ -51,7 +57,41 @@ pub enum Hit {
         /// The text already typed for the first argument; empty when there is none.
         text: String,
     },
-    Emoji { glyph: String, name: String },
+    /// `text` is what to show and paste, in the chosen skin tone. `glyph` is its id.
+    Emoji { glyph: String, text: String, name: String },
+    /// A file or folder the user made a favorite.
+    File { path: String, title: String },
+}
+
+/// A row of the favorites, which show while nothing is typed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Favorite {
+    /// Pass this to `Engine::favorites` to move or remove it.
+    pub key: String,
+    /// The digit that opens it with Ctrl, for the first ten.
+    pub digit: Option<char>,
+    pub hit: Hit,
+}
+
+/// A row under "Use … with". It takes the typed text whatever that is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fallback {
+    /// For a quicklink, its own id.
+    pub id: String,
+    pub title: String,
+    pub icon: Option<String>,
+    /// `None` for a quicklink.
+    pub builtin: Option<Builtin>,
+    /// The checkbox in Settings.
+    pub is_enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EmojiSection {
+    pub title: &'static str,
+    /// All of them `Hit::Emoji`.
+    pub emoji: Vec<Hit>,
 }
 
 /// What to write to disk: `Engine::memory` gives it and `Engine::restore` takes it back.
@@ -61,7 +101,17 @@ struct Memory<'a> {
     usage: &'a UsageStore,
     emoji_history: &'a EmojiHistory,
     quicklinks: &'a QuicklinkLibrary,
+    favorites: &'a Arranged,
+    fallbacks: &'a FallbackSettings,
+    emoji_pins: &'a Arranged,
+    skin_tone: SkinTone,
+    calculations: &'a CalcHistory,
+    rates: &'a RateBook,
 }
+
+const FILE_PREFIX: &str = "file:";
+const FREQUENT_ROWS: usize = 2;
+const HEADING_LIMIT: usize = 72;
 
 const QUICKLINK_PRIORITY: i32 = 2;
 
@@ -71,8 +121,17 @@ pub struct Engine {
     pub usage: UsageStore,
     pub emoji_history: EmojiHistory,
     pub quicklinks: QuicklinkLibrary,
+    /// Item ids, quicklink ids and `Engine::file_key`s.
+    pub favorites: Arranged,
+    pub fallback_settings: FallbackSettings,
+    /// The built-in fallbacks whose feature exists and is on. Empty until the app fills it.
+    pub builtin_fallbacks: Vec<Builtin>,
+    pub emoji_pins: Arranged,
+    pub skin_tone: SkinTone,
+    pub calculations: CalcHistory,
     pub settings: Settings,
     pub sensitivity: Sensitivity,
+    rate_book: RateBook,
 }
 
 impl Engine {
@@ -84,8 +143,15 @@ impl Engine {
             usage: UsageStore::default(),
             emoji_history: EmojiHistory::default(),
             quicklinks: QuicklinkLibrary::starter(),
+            favorites: Arranged::default(),
+            fallback_settings: FallbackSettings::default(),
+            builtin_fallbacks: vec![],
+            emoji_pins: Arranged::default(),
+            skin_tone: SkinTone::default(),
+            calculations: CalcHistory::default(),
             settings: Settings::default(),
             sensitivity: Sensitivity::default(),
+            rate_book: RateBook::default(),
         }
     }
 
@@ -112,11 +178,18 @@ impl Engine {
             return self.search_emoji(query, limit);
         }
         if input.is_empty() {
-            let order = by_usage(self.items.iter().map(|entry| self.item_signals(entry, now)));
-            return order.into_iter().take(limit).map(|i| item_hit(&self.items[i].0)).collect();
+            let items = self.unpinned();
+            let order = by_usage(items.iter().map(|entry| self.item_signals(entry, now)));
+            return order.into_iter().take(limit).map(|i| item_hit(&items[i].0)).collect();
         }
         let mut hits: Vec<Hit> =
-            calculate(input, &self.settings).into_iter().map(|result| Hit::Calculation { result }).collect();
+            calculate(input, &self.settings, now).into_iter().map(|result| Hit::Calculation { result }).collect();
+        if let Some(color) = Color::parse(input).filter(|_| hits.is_empty()) {
+            hits.push(Hit::Color { css: crate::color::ColorFormat::Rgba.text(&color), formats: color.formats() });
+        }
+        if let Some(Destination::Web(url)) = Destination::detect(input, "~") {
+            hits.push(Hit::OpenInBrowser { url });
+        }
         let filled = self.filled_quicklink(input);
         hits.extend(filled.map(|link| quicklink_hit(link, input.split_once(char::is_whitespace).map_or("", |s| s.1))));
 
@@ -144,18 +217,14 @@ impl Engine {
                 None => quicklink_hit(links[index - self.items.len()].0, ""),
             });
         }
-        if hits.is_empty() {
-            let fallbacks = self.quicklinks.links().iter().filter(|l| l.is_enabled && l.is_fallback);
-            hits.extend(fallbacks.map(|link| quicklink_hit(link, input)));
-        }
         hits.truncate(limit);
         hits
     }
 
     /// Up to five items for the empty search field: just installed, most used, then the defaults.
     pub fn suggestions(&self, now: f64) -> Vec<Hit> {
-        let traits: Vec<Traits> = self
-            .items
+        let items = self.unpinned();
+        let traits: Vec<Traits> = items
             .iter()
             .map(|entry| Traits {
                 signals: self.item_signals(entry, now),
@@ -164,7 +233,118 @@ impl Engine {
                 suggestion_priority: entry.0.suggestion_priority,
             })
             .collect();
-        suggestions(&traits, now).into_iter().map(|i| item_hit(&self.items[i].0)).collect()
+        suggestions(&traits, now).into_iter().map(|i| item_hit(&items[i].0)).collect()
+    }
+
+    /// The items that are not favorites, which have their own rows while nothing is typed.
+    fn unpinned(&self) -> Vec<&(Item, Profile, Option<SearchText>)> {
+        self.items.iter().filter(|(item, ..)| !self.favorites.contains(&item.id)).collect()
+    }
+
+    /// What a file or folder goes by in `favorites`.
+    pub fn file_key(path: &str) -> String {
+        format!("{FILE_PREFIX}{path}")
+    }
+
+    /// The favorites to draw while nothing is typed. One whose app is gone is skipped here but
+    /// keeps its place, so it returns with the app.
+    pub fn favorite_rows(&self) -> Vec<Favorite> {
+        let found = self.favorites.ids().iter().filter_map(|key| {
+            let hit = if let Some(path) = key.strip_prefix(FILE_PREFIX) {
+                let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path);
+                Hit::File { path: path.to_owned(), title: name.to_owned() }
+            } else if let Some(link) = self.quicklinks.get(key) {
+                link.is_enabled.then(|| quicklink_hit(link, ""))?
+            } else {
+                item_hit(&self.items.iter().find(|(item, ..)| item.id == *key)?.0)
+            };
+            Some((key.clone(), hit))
+        });
+        found.enumerate().map(|(i, (key, hit))| Favorite { key, digit: favorite_digit(i), hit }).collect()
+    }
+
+    /// Every fallback there is, in the user's order, for the list in Settings.
+    pub fn all_fallbacks(&self) -> Vec<Fallback> {
+        let row = |id: &str, title: &str, icon: Option<String>, builtin| Fallback {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            icon,
+            builtin,
+            is_enabled: self.fallback_settings.is_enabled(id),
+        };
+        let builtins = Builtin::ALL.into_iter().filter(|b| self.builtin_fallbacks.contains(b));
+        let mut rows: Vec<Fallback> = builtins.map(|b| row(b.id(), b.title(), None, Some(b))).collect();
+        let links = self.quicklinks.links().iter().filter(|l| l.is_enabled && !l.arguments().is_empty());
+        rows.extend(links.map(|l| row(&l.id, &l.name, l.icon.clone(), None)));
+        self.fallback_settings.arrange(rows, |r| &r.id)
+    }
+
+    /// The rows to draw under every search, with their heading. `None` when there are none.
+    pub fn fallbacks(&self, query: &str) -> Option<(String, Vec<Fallback>)> {
+        let query = query.trim();
+        let rows: Vec<Fallback> = self.all_fallbacks().into_iter().filter(|f| f.is_enabled).collect();
+        (!query.is_empty() && !rows.is_empty()).then(|| (fallback_heading(query, HEADING_LIMIT), rows))
+    }
+
+    /// Swaps two rows of the list in Settings and saves the whole order.
+    pub fn swap_fallbacks(&mut self, first: &str, second: &str) {
+        let mut order: Vec<String> = self.all_fallbacks().into_iter().map(|f| f.id).collect();
+        let at = |id: &str| order.iter().position(|o| o == id);
+        if let (Some(a), Some(b)) = (at(first), at(second)) {
+            order.swap(a, b);
+            self.fallback_settings.order = order;
+        }
+    }
+
+    /// Call this when a currency answer is on screen, with its `rate_feeds`. Download each result and
+    /// pass it to `rates_received` or `rates_failed`. Empty when the saved rates still do.
+    pub fn rate_downloads(&mut self, feeds: &[Feed], now: f64, force: bool) -> Vec<Download> {
+        self.rate_book.wanted(feeds, now, force)
+    }
+
+    /// `false` when the download could not be read. Older rates stay in use then.
+    pub fn rates_received(&mut self, feed: Feed, body: &str, now: f64) -> bool {
+        let read = self.rate_book.received(feed, body, now);
+        self.settings.rates = self.rate_book.rates().clone();
+        read
+    }
+
+    pub fn rates_failed(&mut self, feed: Feed, offline: bool, now: f64) {
+        self.rate_book.failed(feed, offline, now);
+    }
+
+    pub fn rate_status(&self, feeds: &[Feed], now: f64) -> RateStatus {
+        self.rate_book.status(feeds, now)
+    }
+
+    /// Coins come from a separate source, which is off at first.
+    pub fn set_crypto_enabled(&mut self, enabled: bool) {
+        self.rate_book.crypto_enabled = enabled;
+    }
+
+    /// The emoji grid: pins, Frequently Used (two rows at most), then each category.
+    pub fn emoji_sections(&self, columns: usize) -> Vec<EmojiSection> {
+        let known = |glyph: &str| self.emoji.get(glyph).map(|e| self.emoji_hit(e));
+        let pinned = self.emoji_pins.ids().iter().filter_map(|g| known(g)).collect();
+        let frequent = self.emoji_history.recent().filter_map(known).take(columns * FREQUENT_ROWS).collect();
+        let mut sections = vec![
+            EmojiSection { title: "Pinned", emoji: pinned },
+            EmojiSection { title: "Frequently Used", emoji: frequent },
+        ];
+        for emoji in self.emoji.all() {
+            if sections.iter().all(|s| s.title != emoji.category) {
+                sections.push(EmojiSection { title: emoji.category, emoji: vec![] });
+            }
+            if let Some(section) = sections.iter_mut().find(|s| s.title == emoji.category) {
+                section.emoji.push(self.emoji_hit(emoji));
+            }
+        }
+        sections.retain(|s| !s.emoji.is_empty());
+        sections
+    }
+
+    fn emoji_hit(&self, emoji: &Emoji) -> Hit {
+        Hit::Emoji { glyph: emoji.glyph.clone(), text: emoji.with_tone(self.skin_tone), name: emoji.name.clone() }
     }
 
     /// A blank query gives the emoji used most.
@@ -174,7 +354,7 @@ impl Engine {
         } else {
             self.emoji.search(query, &self.emoji_history, limit)
         };
-        found.into_iter().map(|e| Hit::Emoji { glyph: e.glyph.clone(), name: e.name.clone() }).collect()
+        found.into_iter().map(|e| self.emoji_hit(e)).collect()
     }
 
     /// The whole emoji catalog, for a grid.
@@ -209,20 +389,33 @@ impl Engine {
 
     /// Everything learned and saved, as JSON.
     pub fn memory(&self) -> String {
-        let memory =
-            Memory { usage: &self.usage, emoji_history: &self.emoji_history, quicklinks: &self.quicklinks };
+        let memory = Memory {
+            usage: &self.usage,
+            emoji_history: &self.emoji_history,
+            quicklinks: &self.quicklinks,
+            favorites: &self.favorites,
+            fallbacks: &self.fallback_settings,
+            emoji_pins: &self.emoji_pins,
+            skin_tone: self.skin_tone,
+            calculations: &self.calculations,
+            rates: &self.rate_book,
+        };
         serde_json::to_string(&memory).unwrap_or_default()
     }
 
     /// Takes back what `memory` gave. On an error nothing has changed.
     pub fn restore(&mut self, json: &str, now: f64) -> Result<(), String> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
+        #[derive(Default, Deserialize)]
+        #[serde(rename_all = "camelCase", default)]
         struct Saved {
-            #[serde(default)]
             usage: UsageStore,
-            #[serde(default)]
             emoji_history: EmojiHistory,
+            favorites: Arranged,
+            fallbacks: FallbackSettings,
+            emoji_pins: Arranged,
+            skin_tone: SkinTone,
+            calculations: CalcHistory,
+            rates: RateBook,
         }
         let saved: Saved = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let quicklinks = QuicklinkLibrary::from_json(json).map_err(|e| e.to_string())?;
@@ -230,6 +423,13 @@ impl Engine {
         self.usage.prune(now);
         self.emoji_history = saved.emoji_history;
         self.quicklinks = quicklinks;
+        self.favorites = saved.favorites;
+        self.fallback_settings = saved.fallbacks;
+        self.emoji_pins = saved.emoji_pins;
+        self.skin_tone = saved.skin_tone;
+        self.calculations = saved.calculations;
+        self.settings.rates = saved.rates.rates().clone();
+        self.rate_book = saved.rates;
         Ok(())
     }
 

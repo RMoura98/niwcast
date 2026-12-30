@@ -1,8 +1,9 @@
 # Drives the built app with real key presses and saves what happened in logs\proof.
 # It stops if Niwcast is not the active window, so keys never reach another app.
 # Pictures show only Niwcast's own window. It opens Calculator and a small test window, and closes both.
+# It uses its own settings and history in logs\proof-data, so nothing it copies lands in the person's history.
 # Text on the clipboard is put back at the end. Anything else on it is lost, so it stops first.
-param([string]$App = 'Calculator', [string]$AppProcess = 'CalculatorApp')
+param([string]$App = 'Calculator', [string]$AppProcess = 'CalculatorApp', [switch]$Browser)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $exe = Join-Path $root 'target\release\niwcast.exe'
@@ -65,7 +66,7 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
-$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; X = 0x58 }
+$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; P = 0x50; X = 0x58 }
 $script:failed = 0
 
 function Note($t) { Write-Host $t; Add-Content $report $t -Encoding utf8 }
@@ -109,13 +110,23 @@ function Open-Panel {
 function Finish {
     if ($script:target -and -not $script:target.HasExited) { $script:target.Kill() }
     if ($null -ne $script:clip) { Set-Clipboard -Value $script:clip }
-    $log = Join-Path $env:LOCALAPPDATA 'app.niwcast.launcher\logs\niwcast.log'
+    $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue
+    $log = Join-Path $data 'logs\niwcast.log'
     if (Test-Path $log) { Get-Content $log -Tail 80 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
     Note "$($script:failed) failed"
+    # Niwcast runs again as before, with the person's own data.
+    $env:NIWCAST_DATA = $null
+    if ($wasRunning) { Start-Sleep -Milliseconds 700; Start-Process $exe }
     exit $script:failed
 }
 
-Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+$mine = @(Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+$wasRunning = $mine.Count -gt 0
+$mine | Stop-Process -Force
+$data = Join-Path $root 'logs\proof-data'
+Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $data | Out-Null
+$env:NIWCAST_DATA = $data
 Start-Sleep -Milliseconds 500
 $script:proc = Start-Process $exe -PassThru
 Start-Sleep -Seconds 4
@@ -151,8 +162,21 @@ Send-Text '12*(3+4)'; Shot '5-calculator'
 Send-Key-Closing Enter
 Check 'Enter copies the answer' (Wait-For { (Get-Clipboard -Raw) -eq '84' })
 
-Open-Panel; Send-Text 'g rust traits'; Shot '6-quicklink'
+# The first currency question fetches the rates, so give it a moment.
+Open-Panel; Send-Text '12eur to nok'; Start-Sleep -Seconds 3; Shot '5b-currency'
+Send-Key Esc; Send-Text 'bluetooth'; Shot '5c-windows-setting'
 Send-Key Esc; Press-Close
+Check 'exchange rates arrived' ((Get-Content (Join-Path $data 'logs\niwcast.log') -Raw) -match 'rates feed=Fiat bytes=\d+ read=true')
+
+Open-Panel; Send-Text '#FF7F62'; Shot '5d-color'
+Send-Key Esc; Press-Close
+
+Open-Panel; Send-Text 'g rust traits'; Shot '6-quicklink'
+if ($Browser) {
+    Send-Key-Closing Enter
+    Check 'Enter opens the quicklink' (Wait-For { (Get-Content (Join-Path $data 'logs\niwcast.log') -Raw) -match 'run kind=link action=open ok' })
+    Start-Sleep -Seconds 2
+} else { Send-Key Esc; Press-Close }
 
 # A window of our own to paste into. It writes its text to a file, so nothing else is touched.
 $typed = Join-Path $out 'pasted.txt'
@@ -169,15 +193,21 @@ function Target-Active { $p = [uint32]0; [void][Win]::GetWindowThreadProcessId([
 function Pasted($text) { (Test-Path $typed) -and [IO.File]::ReadAllText($typed).Contains($text) }
 if (-not (Wait-For { Target-Active } 8000)) { Check 'test window is active' $false; Finish }
 
-Open-Panel; Send-Text 'search emoji'; Send-Key Enter; Send-Text 'rocket'; Start-Sleep -Milliseconds 300; Shot '7-emoji'
+Open-Panel; Send-Text 'search emoji'; Send-Key Enter; Start-Sleep -Milliseconds 400; Shot '7a-emoji-page'
+Send-Key Ctrl P; Shot '7b-emoji-categories'
+Send-Key Esc; Send-Text 'rocket'; Start-Sleep -Milliseconds 300; Shot '7-emoji'
 Send-Key-Closing Enter
 Check 'Enter pastes the emoji into the last window' (Wait-For { Pasted ([char]::ConvertFromUtf32(0x1F680)) })
 
+foreach ($copy in 'A small, fast launcher for Windows.', 'https://github.com/abue-ammar/tinycast', '#FF7F62', '#9452FF') { Set-Clipboard $copy; Start-Sleep -Milliseconds 500 }
 $sample = "Niwcast proof $(Get-Random)"
 Set-Clipboard $sample; Start-Sleep -Milliseconds 500
 Set-Clipboard 'Niwcast second copy'; Start-Sleep -Milliseconds 500
 if (-not (Wait-For { Target-Active })) { Check 'test window is active again' $false; Finish }
-Open-Panel; Send-Text 'clipboard history'; Send-Key Enter; Send-Text $sample; Shot '8-clipboard'
+Open-Panel; Send-Text 'clipboard history'; Send-Key Enter; Start-Sleep -Milliseconds 400; Shot '8a-clipboard-page'
+Send-Key Down; Send-Key Down; Shot '8b-clipboard-color'
+Send-Key Ctrl P; Shot '8c-clipboard-types'
+Send-Key Esc; Send-Text $sample; Shot '8-clipboard'
 Send-Key-Closing Enter
 Check 'an older copy pastes from clipboard history' (Wait-For { Pasted $sample })
 $script:target.Kill()
@@ -185,7 +215,7 @@ $script:target.Kill()
 # Private memory of Niwcast and every WebView2 process it started, with the panel hidden for a while.
 Start-Sleep -Seconds 5
 $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
-$tree = [Collections.Generic.List[uint32]]::new(); $tree.Add([uint32]$script:app.Id)
+$tree = [Collections.Generic.List[uint32]]::new(); $tree.Add([uint32]$script:proc.Id)
 for ($i = 0; $i -lt $tree.Count; $i++) { $all | Where-Object { $_.ParentProcessId -eq $tree[$i] -and $_.Name -eq 'msedgewebview2.exe' } | ForEach-Object { $tree.Add($_.ProcessId) } }
 $private = (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in $tree } | Measure-Object WorkingSetPrivate -Sum).Sum
 Note ("MEMORY  {0:N0} MB private, in {1} processes, panel hidden. exe {2:N1} MB" -f ($private / 1MB), $tree.Count, ((Get-Item $exe).Length / 1MB))
@@ -197,4 +227,32 @@ Send-Key-Closing Enter
 $opened = Wait-For { $script:new = @(Get-Process $AppProcess -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $before }); $script:new.Count -gt 0 } 10000
 if ($before.Count) { Note "SKIP  $App was already open, so the launch can't be checked." }
 else { Check "Enter launches $App" $opened; $script:new | Stop-Process -ErrorAction SilentlyContinue }
+
+# The other looks, each with its own settings.
+$file = Join-Path $data 'settings.json'
+function Restart-App {
+    $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 700
+    $script:proc = Start-Process $exe -PassThru
+    Start-Sleep -Seconds 3
+}
+foreach ($look in @(
+    @{ name = '10-light'; appearance = 'light' },
+    @{ name = '11-glass'; glass = $true },
+    @{ name = '12-compact'; windowMode = 'compact' })) {
+    $json = @{}
+    foreach ($key in $look.Keys) { if ($key -ne 'name') { $json[$key] = $look[$key] } }
+    [IO.File]::WriteAllText($file, ($json | ConvertTo-Json))
+    Restart-App
+    Open-Panel
+    if ($look.name -eq '12-compact') {
+        $r = [Win]::Frame((Panel)); Check 'compact mode opens as a slim bar' (($r.B - $r.T) -lt 90) "($($r.B - $r.T) px)"
+        Shot '12-compact'
+    }
+    Send-Text 'calc'; Shot "$($look.name)-typed"
+    if ($look.name -eq '12-compact') { $r = [Win]::Frame((Panel)); Check 'it grows while typing' (($r.B - $r.T) -gt 400) "($($r.B - $r.T) px)" }
+    Send-Key Esc
+    if ($look.name -eq '12-compact') { Send-Key Esc; $r = [Win]::Frame((Panel)); Check 'Esc shrinks it again' (($r.B - $r.T) -lt 90) }
+    Press-Close
+}
 Finish

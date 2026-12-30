@@ -32,11 +32,30 @@ pub mod clip {
         pub content: Content,
         pub source: Option<String>,
     }
+    pub fn change_number() -> u32 {
+        0
+    }
     pub fn read(_: &[String]) -> Option<Read> {
         None
     }
     pub fn write(_: &Payload, _: bool) -> Result<(), String> {
         Err(super::NO.into())
+    }
+}
+pub mod ocr {
+    pub fn read(_: &[u8], _: bool) -> Result<String, String> {
+        Err(super::NO.into())
+    }
+}
+pub mod system {
+    pub fn build() -> u32 {
+        0
+    }
+    pub fn has_battery() -> bool {
+        false
+    }
+    pub fn idle_ms() -> u32 {
+        0
     }
 }
 pub mod secret {

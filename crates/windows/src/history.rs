@@ -5,6 +5,7 @@
 
 use crate::classify::{classify, TextForm};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
 /// A longer copy is skipped, because cutting it would lose its end.
@@ -175,6 +176,23 @@ impl History {
         self.items.iter().find(|i| i.id == id)
     }
 
+    /// Replaces the text of a text entry, which keeps its id and place.
+    pub fn set_text(&mut self, id: &str, text: String) -> Result<(), String> {
+        let item = self.items.iter_mut().find(|i| i.id == id).ok_or("that entry is gone")?;
+        if item.kind != ClipKind::Text {
+            return Err("only text can be edited".into());
+        }
+        if text.trim().is_empty() {
+            return Err("an entry can't be empty".into());
+        }
+        if text.chars().count() > MAX_TEXT_CHARS {
+            return Err("an entry can be up to 32,000 characters long".into());
+        }
+        item.form = Some(classify(&text));
+        item.text = text;
+        Ok(())
+    }
+
     /// Using an entry makes it the newest. A pinned one keeps its place.
     pub fn promote(&mut self, id: &str, now: u64) {
         if self.get(id).is_some_and(|i| i.pinned_at.is_none()) {
@@ -203,14 +221,23 @@ impl History {
     }
 
     /// Pinned entries first in the order they were pinned, then the rest newest first.
-    pub fn search(&self, query: &str, filter: ClipFilter) -> Vec<ClipItem> {
+    /// Entries found only by text recognised inside them (`recognised`, by id) come after the others.
+    pub fn search(&self, query: &str, filter: ClipFilter, recognised: Option<&HashMap<String, String>>) -> Vec<ClipItem> {
         let query = query.trim().to_lowercase();
-        let hit = |i: &&ClipItem| filter.matches(i) && (query.is_empty() || i.text.to_lowercase().contains(&query));
-        let mut found: Vec<ClipItem> = self.items.iter().filter(|i| i.pinned_at.is_some()).filter(hit).cloned().collect();
+        let own = |i: &ClipItem| query.is_empty() || i.text.to_lowercase().contains(&query);
+        let inside = |i: &ClipItem| {
+            recognised.and_then(|r| r.get(&i.id)).is_some_and(|text| text.to_lowercase().contains(&query))
+        };
+        let listed = || self.items.iter().filter(|i| filter.matches(i));
+        let mut found: Vec<&ClipItem> = listed().filter(|i| i.pinned_at.is_some() && (own(i) || inside(i))).collect();
         found.sort_by_key(|i| i.pinned_at);
-        let limit = if query.is_empty() { MAX_ITEMS } else { SEARCH_LIMIT };
-        found.extend(self.items.iter().filter(|i| i.pinned_at.is_none()).filter(hit).take(limit).cloned());
-        found
+        let limit = found.len() + if query.is_empty() { MAX_ITEMS } else { SEARCH_LIMIT };
+        found.extend(listed().filter(|i| i.pinned_at.is_none() && own(i)));
+        if found.len() < limit {
+            found.extend(listed().filter(|i| i.pinned_at.is_none() && !own(i) && inside(i)));
+        }
+        found.truncate(limit);
+        found.into_iter().cloned().collect()
     }
 }
 
@@ -256,13 +283,13 @@ mod tests {
         // Same millisecond: the pin order still holds.
         h.toggle_pin(&b, 10);
         h.toggle_pin(&a, 10);
-        assert_eq!(texts(&h.search("", ClipFilter::All)), ["b", "a", "c"]);
+        assert_eq!(texts(&h.search("", ClipFilter::All, None)), ["b", "a", "c"]);
         h.clear();
-        assert_eq!(texts(&h.search("", ClipFilter::All)), ["b", "a"]);
+        assert_eq!(texts(&h.search("", ClipFilter::All, None)), ["b", "a"]);
         h.prune(400 * DAY_MS);
         assert_eq!(h.items.len(), 2);
         h.toggle_pin(&b, 20);
-        assert_eq!(texts(&h.search("", ClipFilter::All)), ["a", "b"]);
+        assert_eq!(texts(&h.search("", ClipFilter::All, None)), ["a", "b"]);
     }
 
     #[test]
@@ -285,8 +312,37 @@ mod tests {
         let id = h.items[1].id.clone();
         h.promote(&id, 3);
         assert_eq!(h.items[0].text, "Hello");
-        assert_eq!(texts(&h.search("HELL", ClipFilter::All)), ["Hello"]);
-        assert_eq!(texts(&h.search("", ClipFilter::Link)), ["https://example.com"]);
-        assert!(h.search("", ClipFilter::Image).is_empty());
+        assert_eq!(texts(&h.search("HELL", ClipFilter::All, None)), ["Hello"]);
+        assert_eq!(texts(&h.search("", ClipFilter::Link, None)), ["https://example.com"]);
+        assert!(h.search("", ClipFilter::Image, None).is_empty());
+    }
+
+    #[test]
+    fn recognised_text_is_found_after_ordinary_matches() {
+        let mut h = History::new(vec![]);
+        text(&mut h, "invoice in text", 1);
+        h.add(Capture::Image { id: "img".into(), size: (1, 1) }, None, 2);
+        let inside = HashMap::from([("img".to_owned(), "Invoice 42".to_owned())]);
+        let ids = |r| h.search("INVOICE", ClipFilter::All, r).iter().map(|i| i.kind).collect::<Vec<_>>();
+        assert_eq!(ids(None), [ClipKind::Text]);
+        assert_eq!(ids(Some(&inside)), [ClipKind::Text, ClipKind::Image]);
+        assert_eq!(h.search("", ClipFilter::All, Some(&inside)).len(), 2);
+        assert!(h.search("invoice", ClipFilter::File, Some(&inside)).is_empty());
+    }
+
+    #[test]
+    fn editing_keeps_the_entry_and_checks_the_text() {
+        let mut h = History::new(vec![]);
+        text(&mut h, "one", 1);
+        text(&mut h, "two", 2);
+        h.add(Capture::Files(vec!["f".into()]), None, 3);
+        let id = h.items[2].id.clone();
+        h.set_text(&id, "https://example.com".into()).unwrap();
+        assert_eq!((&h.items[2].id, h.items[2].form, h.items[2].created_at), (&id, Some(TextForm::Link), 1));
+        assert!(h.set_text(&id, " ".into()).is_err());
+        assert!(h.set_text(&id, "x".repeat(MAX_TEXT_CHARS + 1)).is_err());
+        let file = h.items[0].id.clone();
+        assert!(h.set_text(&file, "x".into()).is_err());
+        assert_eq!(h.items[2].text, "https://example.com");
     }
 }

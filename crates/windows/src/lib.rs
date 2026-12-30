@@ -7,6 +7,8 @@ mod apps;
 mod classify;
 mod clipboard;
 mod history;
+mod sequence;
+mod settings_pages;
 
 #[cfg(windows)]
 mod win;
@@ -18,6 +20,18 @@ pub use apps::{App, AppKind};
 pub use classify::TextForm;
 pub use clipboard::{ClipboardHistory, ClipboardWatcher};
 pub use history::{ClipFilter, ClipItem, ClipKind, DEFAULT_IGNORED_APPS, DEFAULT_RETENTION_DAYS};
+
+pub use settings_pages::SettingsPage;
+
+/// Pages of the Windows Settings app that exist on this version of Windows, in display order.
+pub fn settings_pages() -> Vec<SettingsPage> {
+    settings_pages::available(win::system::build(), win::system::has_battery())
+}
+
+/// Opens a page by its id. Unknown ids are refused.
+pub fn open_settings_page(id: &str) -> Result<(), String> {
+    win::apps::open(&settings_pages::address(id).ok_or("there is no such settings page")?)
+}
 
 /// Every launchable app, sorted by name. Takes a moment, so call it off the UI thread.
 pub fn installed_apps() -> Vec<App> {

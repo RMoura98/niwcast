@@ -1,10 +1,13 @@
 // Niwcast, a launcher for Windows. Copyright (C) 2026 the Niwcast authors. AGPL-3.0-only.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clips;
 mod features;
 mod hotkeys;
 mod log;
 mod panel;
+mod paths;
+mod region;
 mod results;
 mod settings;
 
@@ -67,9 +70,9 @@ fn info(app: AppHandle, state: State<App>) -> Value {
 }
 
 #[tauri::command(async)]
-fn search(state: State<App>, view: String, query: String) -> Result<Vec<Row>, String> {
+fn search(state: State<App>, view: String, query: String, filter: Option<String>) -> Result<Vec<Row>, String> {
     let start = std::time::Instant::now();
-    let rows = state.results.search(&state.features, &view, &query)?;
+    let rows = state.results.search(&state.features, &view, &query, filter.as_deref().unwrap_or("all"))?;
     // Length only: what was typed stays out of the log.
     state.log.write(format!(
         "search view={view} chars={} rows={} ms={:.1}",
@@ -103,6 +106,12 @@ fn run(
 #[tauri::command(async)]
 fn icon(state: State<App>, id: String) -> Option<String> {
     state.results.icon(&state.features, &id)
+}
+
+/// What the clipboard page shows beside the list for the selected entry.
+#[tauri::command(async)]
+fn clip_detail(state: State<App>, id: String) -> Option<Value> {
+    state.results.clip_detail(&id)
 }
 
 /// From a feature's own page.
@@ -204,11 +213,11 @@ fn main() {
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| panel::show(app, "second launch")))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![info, search, icon, run, hide, slim, ui_ready, feature_call, settings_get, settings_set, shortcut_set, secret_set])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, run, hide, slim, ui_ready, feature_call, settings_get, settings_set, shortcut_set, secret_set])
         .setup(|app| {
             let handle = app.handle().clone();
-            let log = Log::open(&app.path().app_log_dir()?);
-            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let log = Log::open(&paths::logs(&handle));
+            let settings_path = paths::config(&handle).join("settings.json");
             let (settings, problem) = Settings::load(&settings_path);
             let mut problems: Vec<String> = problem.into_iter().collect();
             log.write(format!("start version={} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()));

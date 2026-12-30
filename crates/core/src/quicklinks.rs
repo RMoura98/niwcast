@@ -33,9 +33,6 @@ pub struct Quicklink {
     pub is_enabled: bool,
     #[serde(default = "yes")]
     pub shows_in_root_search: bool,
-    /// Offered with the typed text when nothing else matches.
-    #[serde(default)]
-    pub is_fallback: bool,
     /// A time rather than a flag, so pins stay in the order they were made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<f64>,
@@ -56,7 +53,6 @@ impl Quicklink {
             icon: None,
             is_enabled: true,
             shows_in_root_search: true,
-            is_fallback: false,
             pinned_at: None,
         }
     }
@@ -264,7 +260,6 @@ impl QuicklinkLibrary {
         ] {
             let mut draft = Quicklink::new(name, link);
             draft.alias = Some(alias.to_owned());
-            draft.is_fallback = alias == "g";
             let _ = library.add(draft);
         }
         library

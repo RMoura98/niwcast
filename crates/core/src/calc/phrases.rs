@@ -9,7 +9,7 @@ use super::token::{operands, tokenize, Op, Token};
 use super::units::{self, Category};
 use super::{math, quantity, Answer, CalcResult};
 
-fn phrase(query: &str, answer: Answer, badge: &str) -> CalcResult {
+pub fn phrase(query: &str, answer: Answer, badge: &str) -> CalcResult {
     CalcResult::new(&collapse(query), answer).badges("Expression", badge)
 }
 
@@ -17,12 +17,12 @@ fn mentions(tokens: &[Token], words: &[&str]) -> bool {
     tokens.iter().filter_map(Token::ident).any(|name| words.contains(&name))
 }
 
-fn grouped(tokens: &[Token]) -> Vec<Token> {
+pub fn grouped(tokens: &[Token]) -> Vec<Token> {
     [&[Token::Op(Op::Open)], tokens, &[Token::Op(Op::Close)]].concat()
 }
 
 /// `(a) op (b)` through the parser, so units survive or cancel exactly as typed.
-fn combined(a: &[Token], op: Op, b: &[Token]) -> Vec<Token> {
+pub fn combined(a: &[Token], op: Op, b: &[Token]) -> Vec<Token> {
     [grouped(a), vec![Token::Op(op)], grouped(b)].concat()
 }
 

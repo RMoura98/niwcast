@@ -23,7 +23,8 @@ fn main() {
     let typed = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
     let tour = [
         "vsc", "chrme", "2+2*3", "15% of 80", "20% off 50", "5 km in miles", "72 f to c", "100 usd to eur",
-        "255 to hex", "average of 10, 20 and 30", "120 split 4", "g rust traits", "yt", ":foguete", "qqzzqq",
+        "255 to hex", "average of 10, 20 and 30", "120 split 4", "g rust traits", "yt", ":foguete", "#FF5733", "github.com", "12 days before christmas",
+        "time in tokyo", "3pm london to lisbon", "monthly payment on 200k at 4% for 30 years",
     ];
     for query in if typed.is_empty() { tour.to_vec() } else { vec![typed.as_str()] } {
         let started = Instant::now();
@@ -49,6 +50,9 @@ fn describe(hit: &Hit) -> String {
         Hit::Item { title, .. } => title.clone(),
         Hit::Quicklink { name, text, .. } if text.is_empty() => format!("{name} …"),
         Hit::Quicklink { name, text, .. } => format!("{name}: {text}"),
-        Hit::Emoji { glyph, name } => format!("{glyph} {name}"),
+        Hit::Emoji { text, name, .. } => format!("{text} {name}"),
+        Hit::Color { formats, .. } => formats.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("  "),
+        Hit::OpenInBrowser { url } => format!("Open in Browser: {url}"),
+        Hit::File { title, .. } => title.clone(),
     }
 }

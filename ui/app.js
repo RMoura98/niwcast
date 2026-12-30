@@ -12,10 +12,32 @@ const { SHAPES, drawing } = window.niwcast;
 
 const VIEWS = {
   root: 'Search for apps or commands...',
-  clipboard: 'Search clipboard history...',
+  clipboard: 'Type to filter entries...',
   emoji: 'Search emoji and symbols...',
 };
-const COLUMNS = 10;
+const COLUMNS = 8; // The same number as in results.rs.
+// The menu at the top right of a page. Titles and order from Tinycast (AGPL-3.0):
+// Tinycast/Features/Clipboard/Model/ClipboardFilter.swift and Tinycast/Features/Emoji/Model/EmojiCatalog.swift
+const FILTERS = {
+  clipboard: [
+    ['all', 'All Types', 'types', 'Clipboard history is empty'],
+    ['text', 'Text Only', 'text', 'No text in clipboard history'],
+    ['image', 'Images Only', 'image', 'No images in clipboard history'],
+    ['file', 'Files Only', 'file', 'No files in clipboard history'],
+    ['color', 'Colors Only', 'dropper', 'No colors in clipboard history'],
+    ['link', 'Links Only', 'link', 'No links in clipboard history'],
+    ['email', 'Emails Only', 'at', 'No email addresses in clipboard history'],
+  ],
+  emoji: [
+    ['all', 'All Categories', 'grid'],
+    ...[['Pinned', 'pin'], ['Frequently Used', 'clock'], ['Smileys & People', 'emoji'], ['Animals & Nature', 'paw'],
+      ['Food & Drink', 'food'], ['Activity', 'game'], ['Travel & Places', 'plane'], ['Objects', 'bulb'], ['Symbols', 'hash'],
+      ['Flags', 'flag'], ['Arrows', 'arrow'], ['Currency', 'money'], ['Math', 'root'], ['Shapes & Punctuation', 'triangle'],
+      ['CJK Symbols', 'globe'], ['Keys & Technical', 'key']].map(([title, symbol]) => [title, title, symbol, 'No emoji found']),
+  ],
+};
+let filter = 'all';
+const filterNow = () => FILTERS[view]?.find(([id]) => id === filter);
 let view = 'root', rows = [], selected = 0, ticket = 0, menu = null, info = { version: '', hotkey: '', problems: [] };
 let slim = false; // Compact mode's bar, before it grows into the full panel.
 let custom = null, strips = []; // A feature's own view, and what features show above an empty search.
@@ -30,7 +52,7 @@ const icons = new Map(); // id to a data URL, or null when there is none
 const loading = new Map();
 function loadIcon(id) {
   if (!loading.has(id)) {
-    loading.set(id, invoke('icon', { id }).catch(() => null).then((src) => {
+    loading.set(id, invoke('icon', { id }).catch(() => null).then((src) => (src && id.startsWith('clip:') ? shrink(src) : src)).then((src) => {
       if (icons.size > 400) icons.clear();
       icons.set(id, src);
       loading.delete(id);
@@ -39,6 +61,15 @@ function loadIcon(id) {
   }
   return loading.get(id);
 }
+// A copied picture can be huge, so rows keep only a small square of it.
+async function shrink(src) {
+  const img = picture(src);
+  try { await img.decode(); } catch { return null; }
+  const side = 66, canvas = el('canvas'), scale = side / Math.min(img.width, img.height);
+  canvas.width = canvas.height = side;
+  canvas.getContext('2d').drawImage(img, (side - img.width * scale) / 2, (side - img.height * scale) / 2, img.width * scale, img.height * scale);
+  return canvas.toDataURL();
+}
 function picture(src) {
   const img = el('img');
   img.src = src;
@@ -46,8 +77,15 @@ function picture(src) {
   return img;
 }
 
+// `color:rgba(…)` is a sample of that colour.
+function swatch(symbol, cls = 'swatch') {
+  const node = el('span', cls);
+  node.style.setProperty('--sample', symbol.slice('color:'.length));
+  return node;
+}
 function icon(row) {
   const box = el('span', 'icon');
+  if (row.symbol.startsWith('color:')) { box.append(swatch(row.symbol)); return box; }
   if (SHAPES[row.symbol]) box.append(drawing(row.symbol));
   else box.textContent = row.symbol;
   if (row.hasIcon) {
@@ -81,7 +119,11 @@ function drawMore(upTo = drawn + CHUNK) {
     const row = rows[drawn];
     if (row.section !== section) {
       section = row.section;
-      if (section) list.append(el('h2', '', section));
+      if (section) {
+        const heading = el('h2', '', section);
+        if (view === 'emoji') heading.append(el('small', '', String(rows.filter((r) => r.section === section).length)));
+        list.append(heading);
+      }
       home = list;
       if (view === 'emoji') list.append(home = el('div', 'grid'));
     }
@@ -94,12 +136,19 @@ function drawRow(row, i) {
     node = el('div', 'card');
     node.append(el('div', '', row.subtitle), el('i'), el('div', '', row.title));
     if (row.id === 'calc-error:') node.classList.add('error');
+  } else if (row.id.startsWith('color:')) {
+    node = el('div', 'card color');
+    node.append(swatch(row.symbol, 'swatch large'), el('i'), el('div', '', row.title));
   } else if (view === 'emoji') {
-    node = el('div', 'cell', row.symbol);
+    node = el('div', 'cell');
+    node.dataset.glyph = row.symbol;
+    node.append(el('span', '', row.symbol));
     node.title = row.title;
   } else {
     node = el('div', 'row');
     node.append(icon(row), title(row), el('span', 'subtitle', row.subtitle), el('span', 'accessory', row.accessory));
+    const digit = digitOf(i);
+    if (digit) node.append(el('kbd', 'digit', digit));
   }
   node.id = 'r' + i;
   node.setAttribute('role', 'option');
@@ -107,6 +156,10 @@ function drawRow(row, i) {
   node.onclick = () => { select(i, false); act(); };
   return node;
 }
+
+// Ctrl and a digit opens the first ten favorites, or pastes the first ten pinned entries.
+const NUMBERED = ['Favorites', 'Pinned'];
+const digitOf = (i) => (view !== 'emoji' && i < 10 && NUMBERED.includes(rows[i].section) ? String((i + 1) % 10) : '');
 
 function draw() {
   const list = $('list');
@@ -116,7 +169,7 @@ function draw() {
   home = list;
   drawMore();
   if (!rows.length) {
-    list.append(el('p', 'empty', view === 'clipboard' && !$('query').value ? 'Copy something and it appears here.' : 'No results'));
+    list.append(el('p', 'empty', !$('query').value && filterNow()?.[3] || (view === 'emoji' ? 'No emoji found' : 'No results')));
   }
   select(Math.min(selected, Math.max(rows.length - 1, 0)));
 }
@@ -133,11 +186,70 @@ function select(i, scroll = true) {
   if (i >= drawn) drawMore(i + CHUNK);
   const node = $('r' + i), row = rows[i];
   footer();
+  preview();
   $('query').setAttribute('aria-activedescendant', node ? node.id : '');
   if (!row) return;
   node.setAttribute('aria-selected', 'true');
   if (scroll) i === 0 ? ($('list').scrollTop = 0) : node.scrollIntoView({ block: 'nearest' });
   if (view === 'emoji') status(row.title);
+}
+
+// The clipboard page shows the selected entry beside the list, as Tinycast does.
+let previewed = null, detailTicket = 0;
+async function preview() {
+  const id = view === 'clipboard' && !custom ? rows[selected]?.id ?? null : null;
+  document.body.classList.toggle('split', !!id);
+  $('preview').hidden = !id;
+  if (id === previewed) return;
+  previewed = id;
+  const mine = ++detailTicket;
+  if (!id) return $('preview').replaceChildren();
+  const [d, src] = await Promise.all([invoke('clip_detail', { id }), rows[selected].hasIcon ? invoke('icon', { id }).catch(() => null) : null]);
+  if (mine !== detailTicket || !d) return;
+  const stage = el('div', 'stage');
+  if (d.color) stage.append(swatch('color:' + d.color, 'swatch sample'), el('code', '', d.text));
+  else if (d.text != null) stage.append(el('pre', '', d.text));
+  else if (src) stage.append(picture(src));
+  else stage.append(drawing(SHAPES[d.symbol] ? d.symbol : 'image'));
+  const facts = [
+    ['Source', d.source?.name], ['Type', d.type], ['Characters', d.characters?.toLocaleString()], ['Words', d.words?.toLocaleString()],
+    ['Dimensions', d.size?.join('×')], ['Path', d.path], ['Size', d.missing ? 'File not found' : bytes(d.bytes)], ['Copied', copied(d.copiedAt)],
+  ];
+  const table = el('dl');
+  for (const [label, value] of facts) {
+    if (value == null) continue;
+    const line = el('div'), out = el('dd');
+    if (label === 'Path') { out.append(el('bdi', '', value)); out.className = 'path'; out.title = value; } else out.textContent = value;
+    if (label === 'Source' && d.source.id) loadIcon(d.source.id).then((icon) => { if (icon) out.prepend(picture(icon)); });
+    line.append(el('dt', '', label), out);
+    table.append(line);
+  }
+  $('preview').replaceChildren(stage, el('h2', '', 'Information'), table);
+}
+function bytes(n) {
+  if (n == null) return null;
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  let at = 0;
+  while (n >= 1000 && at < 4) { n /= 1024; at++; }
+  return `${n.toLocaleString(undefined, { maximumFractionDigits: at > 1 ? 1 : 0 })} ${units[at]}`;
+}
+function copied(ms) {
+  const at = new Date(ms), day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const ago = Math.round((day(new Date()) - day(at)) / 864e5);
+  const date = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : at.toLocaleDateString(undefined, { dateStyle: 'medium' });
+  return `${date} at ${at.toLocaleTimeString()}`;
+}
+
+function drawFilter() {
+  const now = filterNow();
+  $('filter').hidden = !now;
+  if (now) $('filter').replaceChildren(drawing(now[2]), el('span', '', now[1]), drawing('chevron'));
+}
+function setFilter(id) {
+  filter = id;
+  closeMenu();
+  drawFilter();
+  return search();
 }
 
 function setSlim(on) {
@@ -168,7 +280,7 @@ async function search(keep = false) {
   drawStrips();
   if (custom) return void guard(() => custom.view.query?.($('query').value, custom.ctx));
   try {
-    const found = await invoke('search', { view, query: $('query').value });
+    const found = await invoke('search', { view, query: $('query').value, filter });
     if (mine !== ticket) return; // A newer keystroke already asked again.
     rows = found;
     if (!keep) selected = 0;
@@ -178,7 +290,10 @@ async function search(keep = false) {
 
 function open(next, query = '') {
   closeCustom();
+  if (view !== next) filter = 'all';
   view = next;
+  drawFilter();
+  preview();
   const small = !!info.compact && next === 'root' && !query;
   slim = small; // The window already has this size when the panel opens.
   document.body.classList.toggle('slim', small);
@@ -304,15 +419,18 @@ function toggleMenu(kind) {
   if (slim) setSlim(false);
   if (menu?.kind === kind) return closeMenu();
   const actions = actionsNow();
-  if (kind === 'actions' && !actions.length) return;
+  if ((kind === 'actions' && !actions.length) || (kind === 'filter' && !FILTERS[view])) return;
   closeMenu();
-  menu = kind === 'app'
+  menu = kind === 'filter'
+    ? { kind, all: FILTERS[view].map(([id, label, symbol]) => ({ label, symbol, on: id === filter, run: () => setFilter(id) })) }
+    : kind === 'app'
     ? { kind, heading: `Niwcast v${info.version}`, all: APP_MENU() }
     : { kind, heading: custom ? 'Actions' : rows[selected].title, all: actions.map((a) => ({ label: a.label, symbol: a.id, keys: a.keys, run: () => { closeMenu(); a.run(); } })) };
-  $('menu').className = kind === 'app' ? 'left' : 'right';
-  $(kind === 'app' ? 'menu-button' : 'actions-button').setAttribute('aria-expanded', 'true');
+  $('menu').className = { app: 'left', actions: 'right', filter: 'top' }[kind];
+  $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind]).setAttribute('aria-expanded', 'true');
   $('menu').hidden = false;
   drawMenu();
+  if (kind === 'filter') pick(Math.max(0, menu.all.findIndex((item) => item.on)));
   $('menu-query').focus();
 }
 function closeMenu() {
@@ -322,17 +440,19 @@ function closeMenu() {
   $('menu-query').value = '';
   $('menu-button').removeAttribute('aria-expanded');
   $('actions-button').removeAttribute('aria-expanded');
+  $('filter').removeAttribute('aria-expanded');
   $('query').focus();
 }
 function drawMenu() {
   const q = $('menu-query').value.trim().toLowerCase();
   menu.items = menu.all.filter((item) => item.label.toLowerCase().includes(q));
-  $('menu-list').replaceChildren(el('h2', '', menu.heading));
+  $('menu-list').replaceChildren(...(menu.heading ? [el('h2', '', menu.heading)] : []));
   menu.items.forEach((item, i) => {
     const node = el('div', 'row');
     node.setAttribute('role', 'option');
     const keys = el('span', 'keys');
     (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', k === 'Enter' ? '↵' : k)));
+    if (item.on) keys.append(drawing('check'));
     node.append(drawing(SHAPES[item.symbol] ? item.symbol : 'open'), el('span', 'title', item.label), keys);
     node.onmousemove = (e) => { if (moved(e)) pick(i); };
     node.onclick = () => item.run();
@@ -369,6 +489,7 @@ document.addEventListener('keydown', (e) => {
   const key = chord(e), stop = () => e.preventDefault();
   if (key === 'Escape') { stop(); return void escape(); }
   if (key === 'Ctrl+K') { stop(); return toggleMenu('actions'); }
+  if (key === 'Ctrl+P' && FILTERS[view]) { stop(); return toggleMenu('filter'); }
   if (key === 'Ctrl+,') { stop(); return void act('open', 'cmd:settings'); }
   if (menu) {
     const n = menu.items.length;
@@ -406,9 +527,16 @@ document.addEventListener('keydown', (e) => {
     if (key === 'Enter') { stop(); return at < 0 ? setSlim(false) : slots[at].click(); }
     if (key.length === 1) $('query').focus();
   }
+  if (/^Ctrl\+\d$/.test(key)) {
+    stop();
+    const at = rows.findIndex((_, i) => digitOf(i) === key.at(-1));
+    if (at >= 0) { select(at); act(); }
+    return;
+  }
   const n = rows.length, step = view === 'emoji' ? COLUMNS : 1;
   const go = (to) => { stop(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
-  if (key === 'ArrowDown') go(step === 1 && selected === n - 1 ? 0 : selected + step);
+  if (view === 'emoji' && (key === 'ArrowDown' || key === 'ArrowUp')) go(gridMove(key === 'ArrowDown'));
+  else if (key === 'ArrowDown') go(step === 1 && selected === n - 1 ? 0 : selected + step);
   else if (key === 'ArrowUp') go(step === 1 && selected === 0 ? n - 1 : selected - step);
   else if (view === 'emoji' && key === 'ArrowRight') go(selected + 1);
   else if (view === 'emoji' && key === 'ArrowLeft') go(selected - 1);
@@ -419,10 +547,27 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'Backspace' && view !== 'root' && !$('query').value) { stop(); open('root'); }
   else {
     const action = rows[selected]?.actions.find((a) => a.keys.length > 1 && a.keys.join('+') === key);
-    if (action) { stop(); act(action.id); }
-    else if (e.ctrlKey && ['R', 'P', 'F', 'G', 'J', 'U', 'S', 'O'].includes(e.key.toUpperCase()) || key === 'F5' || key === 'F3') stop(); // Browser shortcuts.
+    if (action && !(key === 'Ctrl+X' && $('query').selectionStart !== $('query').selectionEnd)) { stop(); act(action.id); }
+    else if (e.ctrlKey && ['R', 'P', 'F', 'G', 'J', 'U', 'S', 'O', 'H', 'N', 'T', 'W'].includes(e.key.toUpperCase()) || key === 'F5' || key === 'F3') stop(); // Browser shortcuts.
   }
 });
+// One line of the grid at a time, keeping the column where one section ends and the next begins.
+function gridMove(down) {
+  const starts = rows.map((_, i) => i).filter((i) => i === 0 || rows[i].section !== rows[i - 1].section);
+  const at = starts.findLastIndex((s) => s <= selected), start = starts[at], end = starts[at + 1] ?? rows.length;
+  const column = (selected - start) % COLUMNS, line = selected - column;
+  if (down) {
+    if (line + COLUMNS < end) return Math.min(selected + COLUMNS, end - 1);
+    return end < rows.length ? Math.min(end + column, (starts[at + 2] ?? rows.length) - 1) : selected;
+  }
+  if (line > start) return selected - COLUMNS;
+  if (at === 0) return selected;
+  const before = starts[at - 1], last = before + Math.floor((start - 1 - before) / COLUMNS) * COLUMNS;
+  return Math.min(last + column, start - 1);
+}
+const holding = (e) => document.body.classList.toggle('digits', e.ctrlKey && !menu);
+document.addEventListener('keyup', holding);
+document.addEventListener('keydown', holding);
 let pending = null;
 async function enter() { await pending; act(); }
 $('list').addEventListener('scroll', () => {
@@ -434,10 +579,11 @@ $('menu-query').addEventListener('input', drawMenu);
 $('back').onclick = () => { if (!(custom && guard(() => custom.view.back?.(custom.ctx)))) open('root'); };
 $('menu-button').onclick = () => toggleMenu('app');
 $('actions-button').onclick = () => toggleMenu('actions');
+$('filter').onclick = () => toggleMenu('filter');
 $('primary').onclick = () => actionsNow()[0]?.run();
 document.addEventListener('mousedown', (e) => {
-  if (menu && !e.target.closest('#menu, #menu-button, #actions-button')) closeMenu();
-  if (!custom && !e.target.closest('input')) e.preventDefault(); // Typing always goes to the search field.
+  if (menu && !e.target.closest('#menu, #menu-button, #actions-button, #filter')) closeMenu();
+  if (!custom && !e.target.closest('input, #preview pre, #preview code')) e.preventDefault(); // Typing always goes to the search field.
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('focus', () => { (menu ? $('menu-query') : $('query')).focus(); drawStrips(); });

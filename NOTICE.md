@@ -10,3 +10,7 @@ GNU Affero General Public License v3 or later. Each ported file names its source
 Niwcast is a separate, modified work. It is not made or endorsed by the Tinycast authors.
 
 Other data notices sit beside the data, such as `crates/core/data/NOTICE.txt`.
+
+## Inter
+
+The interface uses the Inter typeface, copyright the Inter Project Authors, under the SIL Open Font License 1.1. See `ui/fonts/LICENSE.txt`.

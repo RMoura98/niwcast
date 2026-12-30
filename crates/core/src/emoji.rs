@@ -96,6 +96,11 @@ impl EmojiHistory {
         self.records.truncate(HISTORY_CAP);
     }
 
+    /// Newest first, which is how the grid's Frequently Used section is ordered.
+    pub fn recent(&self) -> impl Iterator<Item = &str> {
+        self.records.iter().map(|r| r.glyph.as_str())
+    }
+
     /// Most used first; the more recent wins a tie.
     pub fn top(&self, limit: usize) -> Vec<&str> {
         let mut sorted: Vec<_> = self.records.iter().collect();

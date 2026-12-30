@@ -222,7 +222,10 @@ impl<'a> Converter<'a> {
             // Only an implicit regional target can fall back to the amount as typed.
             (Some(Failure::Unquoted { target: true, .. }), Some(answer)) => return Some(answer),
             (Some(Failure::Unquoted { code, .. }), _) => format!("No exchange rate for {code}."),
-            (Some(Failure::Unavailable), _) => "Exchange rates unavailable — check your connection.".to_owned(),
+            (Some(Failure::Unavailable), _) if self.rates.crypto.is_none() && self.feeds.contains(&Feed::Crypto) => {
+                "Crypto prices aren't available yet.".to_owned()
+            }
+            (Some(Failure::Unavailable), _) => "Exchange rates haven't loaded yet.".to_owned(),
         };
         Some(CalcResult { rate_feeds, ..CalcResult::new(query, Answer::Error { message }) })
     }

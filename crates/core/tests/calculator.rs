@@ -1,8 +1,9 @@
 //! Runs Tinycast's own calculator cases against the port. `tinycast/calculator.txt` holds every
-//! row of its Arithmetic, Units, Currency, Phrases, Wording and NumberFormat tests, one per line:
-//! kind, query, expected answer, options.
+//! row of its Arithmetic, Units, Currency, Phrases, Wording and NumberFormat tests and
+//! `tinycast/dates.txt` its Dates and TimeZones tests, one per line: kind, query, expected answer,
+//! options. A `same` row names two queries that must give the same card.
 
-use niwcast_core::calc::{calculate, Answer, NumberFormat, Rates, Settings, Snapshot};
+use niwcast_core::calc::{calculate, Answer, CalcResult, Clock, NumberFormat, Rates, Settings, Snapshot};
 
 fn rates() -> Rates {
     let snapshot = |rates: &[(&str, f64)]| {
@@ -33,21 +34,45 @@ fn format(name: &str) -> NumberFormat {
     NumberFormat::new(decimal, grouping, 3, secondary).expect("a readable format")
 }
 
+/// The moment every case is asked at unless it names one: a Friday, just after midnight.
+const NOW: &str = "2026-07-24T00:18:00Z";
+
+fn settings() -> Settings {
+    let clock = Clock { zone: Some("UTC".to_owned()), ..Clock::default() };
+    Settings { rates: rates(), clock, ..Settings::default() }
+}
+
+fn ask(query: &str, settings: &Settings, now: &str) -> Option<CalcResult> {
+    let now: jiff::Timestamp = now.parse().expect("a time");
+    calculate(query, settings, now.as_second() as f64)
+}
+
 /// `None` when the row passes, else what the port answered.
 fn check(line: &str) -> Option<String> {
     let mut fields = line.split('\t');
     let (kind, query) = (fields.next().unwrap_or(""), fields.next().unwrap_or(""));
+    let query = &query.replace("\\t", "\t").replace("\\n", "\n");
     let (expected, options) = (fields.next().unwrap_or(""), fields.next().unwrap_or(""));
-    let mut settings = Settings { rates: rates(), ..Settings::default() };
+    let mut settings = settings();
+    let mut now = NOW.to_owned();
     for option in options.split(' ') {
         match option.split_once('=') {
             Some(("region", code)) => settings.region = Some(code.to_owned()),
             Some(("format", name)) => settings.format = format(name),
+            Some(("now", time)) => now = time.to_owned(),
+            Some(("zone", zone)) => settings.clock.zone = Some(zone.to_owned()),
+            Some(("locale", "en_GB" | "en_US@hours=h23")) => settings.clock.hour24 = true,
             _ if option == "offline" => settings.rates = Rates::default(),
             _ => {}
         }
     }
-    let actual = match calculate(query, &settings) {
+    let answer = |query: &str| ask(query, &settings, &now);
+    if kind == "same" {
+        let (first, second) = (answer(query), answer(expected));
+        return (first.is_none() || first != second)
+            .then(|| format!("{query:?} gave {first:?}, but {expected:?} gave {second:?}"));
+    }
+    let actual = match answer(query) {
         None => "no result".to_owned(),
         Some(result) => match (kind, &result.answer) {
             ("expression", _) => result.expression,
@@ -72,7 +97,8 @@ fn tinycast_cases() {
     let mut heading = "";
     let mut failures = vec![];
     let mut passed = 0;
-    for line in include_str!("tinycast/calculator.txt").lines() {
+    let files = [include_str!("tinycast/calculator.txt"), include_str!("tinycast/dates.txt")];
+    for line in files.iter().flat_map(|file| file.lines()) {
         if let Some(name) = line.strip_prefix("# ") {
             heading = name;
             continue;
@@ -84,14 +110,4 @@ fn tinycast_cases() {
     }
     println!("{passed} Tinycast calculator cases passed");
     assert!(failures.is_empty(), "{} failed:\n{}", failures.len(), failures.join("\n"));
-}
-
-/// Dates, finance, science and the rest that wasn't ported: they must give no card, never a wrong one.
-#[test]
-fn unported_phrases_give_no_answer() {
-    for line in include_str!("tinycast/calculator-not-ported.txt").lines().filter(|l| !l.starts_with("# ")) {
-        let query = line.split('\t').nth(1).unwrap_or("");
-        let settings = Settings { rates: rates(), ..Settings::default() };
-        assert_eq!(calculate(query, &settings), None, "{query}");
-    }
 }

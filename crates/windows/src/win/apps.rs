@@ -2,7 +2,7 @@
 //! Start menu shortcuts that list doesn't have.
 
 use super::{image, on_shell_thread, take_string, wide};
-use crate::apps::{fold, is_app, App, AppKind};
+use crate::apps::{fold, is_app, uninstalls, App, AppKind};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,10 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 /// System.Link.TargetParsingPath
 const LINK_TARGET: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+
+/// System.Link.Arguments
+const LINK_ARGUMENTS: PROPERTYKEY =
+    PROPERTYKEY { fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674), pid: 100 };
 
 const MAX_DEPTH: usize = 6;
 
@@ -48,13 +52,12 @@ fn apps_folder() -> windows::core::Result<Vec<App>> {
             let name = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok().and_then(take_string);
             let id = item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING).ok().and_then(take_string);
             let (Some(name), Some(id)) = (name, id) else { continue };
-            let path = item
-                .cast::<IShellItem2>()
-                .and_then(|i| i.GetString(&LINK_TARGET))
-                .ok()
-                .and_then(take_string)
-                .filter(|p| !p.is_empty());
-            if !is_app(&name, path.as_deref(), &id) {
+            let details = item.cast::<IShellItem2>().ok();
+            let text = |key| {
+                details.as_ref().and_then(|d| d.GetString(key).ok()).and_then(take_string).filter(|t| !t.is_empty())
+            };
+            let path = text(&LINK_TARGET);
+            if !is_app(&name, path.as_deref(), &id) || text(&LINK_ARGUMENTS).is_some_and(|a| uninstalls(&a)) {
                 continue;
             }
             // Store ids look like `Family_publisherhash!App`, and have no link target.
@@ -86,9 +89,15 @@ fn add_shortcuts(apps: &mut Vec<App>) {
     for file in files {
         let Some(shortcut) = file.to_str().map(str::to_owned) else { continue };
         let Some(name) = display_name(&shortcut) else { continue };
-        let target = if has_ext(&file, "url") { url_target(&file) } else { link_target(&shortcut) };
-        let known = names.contains(&fold(&name)) || target.as_deref().is_some_and(|t| paths.contains(&fold(t)));
-        if known || !is_app(&name, target.as_deref(), &shortcut) {
+        let (target, arguments) = if has_ext(&file, "url") {
+            (url_target(&file), String::new())
+        } else {
+            link_target(&shortcut).unwrap_or_default()
+        };
+        // Arguments can make one program do different things, so only a plain repeat is dropped.
+        let repeat = arguments.is_empty() && target.as_deref().is_some_and(|t| paths.contains(&fold(t)));
+        if repeat || names.contains(&fold(&name)) || !is_app(&name, target.as_deref(), &shortcut) || uninstalls(&arguments)
+        {
             continue;
         }
         names.insert(fold(&name));
@@ -137,17 +146,20 @@ fn display_name(path: &str) -> Option<String> {
     Some(cut.map_or(shown.as_str(), |n| &shown[..n]).to_owned())
 }
 
-fn link_target(path: &str) -> Option<String> {
+/// The program a shortcut starts, if it names one, and its arguments.
+fn link_target(path: &str) -> Option<(Option<String>, String)> {
     let path_w = wide(path);
-    let mut buffer = [0u16; 1024];
-    // SAFETY: path_w and buffer outlive the calls.
+    let (mut target, mut arguments) = ([0u16; 1024], [0u16; 2048]);
+    // SAFETY: path_w and the buffers outlive the calls.
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         link.cast::<IPersistFile>().ok()?.Load(PCWSTR(path_w.as_ptr()), STGM_READ).ok()?;
-        link.GetPath(&mut buffer, std::ptr::null_mut(), 0).ok()?;
+        // Either may be missing, and then its buffer stays empty.
+        let _ = link.GetPath(&mut target, std::ptr::null_mut(), 0);
+        let _ = link.GetArguments(&mut arguments);
     }
-    let end = buffer.iter().position(|&c| c == 0)?;
-    (end > 0).then(|| String::from_utf16_lossy(&buffer[..end]))
+    let text = |buffer: &[u16]| String::from_utf16_lossy(buffer.split(|&c| c == 0).next().unwrap_or(&[]));
+    Some((Some(text(&target)).filter(|t| !t.is_empty()), text(&arguments)))
 }
 
 /// Games are often `.url` files with an address such as `steam://rungameid/10`.
@@ -158,17 +170,29 @@ fn url_target(path: &Path) -> Option<String> {
 }
 
 pub fn icon_png(app: &App, size: u32) -> Option<Vec<u8>> {
-    let size = size.clamp(16, 256) as i32;
     let target = wide(&app.shell_target);
     on_shell_thread(|| {
-        // SAFETY: `target` outlives the calls, and `Bitmap` frees the bitmap we now own.
-        let bitmap = unsafe {
-            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(target.as_ptr()), None).ok()?;
-            image::Bitmap(factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?)
+        // SAFETY: `target` outlives the call.
+        let factory: IShellItemImageFactory =
+            unsafe { SHCreateItemFromParsingName(PCWSTR(target.as_ptr()), None) }.ok()?;
+        let draw = |size: u32| {
+            let size = SIZE { cx: size as i32, cy: size as i32 };
+            // SAFETY: `Bitmap` frees the bitmap we now own.
+            let bitmap = image::Bitmap(unsafe { factory.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?);
+            let (mut rgba, size) = image::pixels(bitmap.0)?;
+            image::restore_alpha(&mut rgba);
+            Some((rgba, size))
         };
-        let (mut rgba, size) = image::pixels(bitmap.0)?;
-        image::restore_alpha(&mut rgba);
-        image::encode(&rgba, size)
+        let mut icon = draw(size.clamp(16, 256))?;
+        // A program with only small icons gets one drawn tiny in the middle of a frame. Ask again at its own size.
+        while let Some(real) = image::small_inside(&icon.0, icon.1) {
+            let Some(smaller) = [16, 32, 48].into_iter().find(|&s| s >= real && s < icon.1 .0) else { break };
+            match draw(smaller) {
+                Some(next) if next.1 .0 < icon.1 .0 => icon = next,
+                _ => break,
+            }
+        }
+        image::encode(&icon.0, icon.1)
     })?
 }
 
