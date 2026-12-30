@@ -2,5 +2,6 @@
 pub mod flight;
 pub mod layout;
 pub mod metrics;
+pub mod others;
 pub mod places;
 pub mod weather;

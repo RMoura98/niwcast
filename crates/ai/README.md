@@ -45,7 +45,7 @@ Only after a person sends a message, runs a quick action or presses Get Models o
 |---|---|
 | Apple Intelligence, Apple's translator | macOS only. Translate uses the chosen model |
 | MCP with Claude, Codex and OpenCode | Tinycast gives each app the servers and their secrets. Here the app gets one local address with a password for that turn, and Niwcast makes the calls. Secrets and the permission question stay in Niwcast |
-| Usage in the menu bar | Left out: Windows' tray has no text. Plan Usage shows it |
+| Usage in the menu bar | An icon in the system tray, off until turned on in Settings. Windows has no room for text there, so the icon fills up and its tooltip has the numbers. The menu is Windows' own, so it has text instead of meters, and Reset Limits opens Plan Usage, which asks first |
 | Formulas | Common LaTeX, drawn by the browser. One it can't read shows as written |
 | Chat sync between Macs | Through the app's backup collections |
 | Recording a shortcut per quick action | In the app's hotkey settings |
@@ -74,6 +74,9 @@ its `/v1` is a pretend provider that costs nothing.
 7. MCP: add a command server such as `npx -y @modelcontextprotocol/server-everything` (it downloads from npm, so ask first), press Test. Expect a number of tools and no window.
    Quit Niwcast and check in Task Manager that its `node` is gone.
 8. (account) Enable Claude or Codex in AI Settings. Expect the account, plan and models. Plan Usage shows the limits. Neither calls a model.
+   Settings, AI, "Show usage in system tray": an icon by the clock fills up with the fullest limit, black on a light taskbar and white on a dark one, also after
+   switching the taskbar's colour. Its menu lists the limits; pinning one in the submenu changes the icon. Turning it off, or AI off, takes the icon away.
+   The icon code moved out of the calendar's crate, so check that one too: next meeting on the icon, its menu, and both icons at once.
 9. (account) Send one short message through it. Never press Reset ChatGPT limits: it spends a real reset.
 
 ## Tested, and only compiled
@@ -82,7 +85,7 @@ regenerating, naming, history and search, backup, key handling, tools and their 
 with a pretend selection. The pages were used in Chrome with `examples/ai-preview.rs`, in dark and light. Rewrite, Fix Grammar and
 Summarize were run in the whole app on Linux with that pretend model and a pretend selection: the panel, its keys, a click elsewhere, the small message, its Cancel and a provider's error.
 
-**Only compiled for Windows, never run there:** starting and ending programs without a console window (Job Objects), finding apps installed as `.cmd`,
+**Only compiled for Windows, never run there:** the usage icon and its menu, starting and ending programs without a console window (Job Objects), finding apps installed as `.cmd`,
 the language of the PC, where the result panel and the small message appear, and quick actions on real selected text. **Never tried anywhere:** a real provider, a real Claude, Codex, Grok, OpenCode or Cursor, a real
 MCP sign-in, dictation from the message field. Formats of the apps' output follow Tinycast's code, so a newer version of an app may differ.
 

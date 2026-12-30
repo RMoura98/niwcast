@@ -677,6 +677,27 @@ impl Feature for NotesSnippets {
                 let notes = it.notes();
                 json_of(if query.trim().is_empty() { notes.list()? } else { notes.search(&query)? })
             }
+            // For the widget, which belongs to another area. Only what the card shows.
+            "widget.notes" => {
+                let on = lock(&it.settings).notes_enabled;
+                let notes = if on { it.notes().list()? } else { vec![] };
+                let items: Vec<_> = notes.into_iter().take(32).map(|n| json!({ "id": n.id, "title": n.title, "at": n.modified })).collect();
+                Ok(json!({ "on": on, "items": items }))
+            }
+            "widget.note" | "widget.search" if !lock(&it.settings).notes_enabled => Err("Notes is off. Turn it on in Settings.".into()),
+            "widget.note" => {
+                let id = match args.get("id") {
+                    Some(_) => id()?,
+                    None => it.notes().create("")?,
+                };
+                it.show_note(Some(&id))?;
+                it.host.hide_panel();
+                Ok(Value::Null)
+            }
+            "widget.search" => {
+                it.host.show_view("notes");
+                Ok(Value::Null)
+            }
             "notes.open" => it.note(read(&args, "id")?),
             "notes.create" => it.note(Some(it.notes().create("")?)),
             "notes.save" => {
