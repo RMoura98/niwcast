@@ -1711,5 +1711,35 @@
 ],
 "Sponsor Niwcast": ["Niwcast unterstützen", "Patrocinar Niwcast", "Soutenir Niwcast", "Niwcastを支援", "Niwcast 후원하기", "Patrocinar o Niwcast", "Поддержать Niwcast", "赞助 Niwcast"],
 "Niwcast is free. Sponsoring helps to keep it going.": ["Niwcast ist kostenlos. Deine Unterstützung hilft, es weiterzuführen.", "Niwcast es gratis. Tu patrocinio ayuda a mantenerlo.", "Niwcast est gratuit. Votre soutien aide à le faire vivre.", "Niwcastは無料です。支援が継続の助けになります。", "Niwcast는 무료입니다. 후원은 계속 개발하는 데 도움이 됩니다.", "O Niwcast é gratuito. O patrocínio ajuda a mantê-lo.", "Niwcast бесплатен. Поддержка помогает развивать его дальше.", "Niwcast 是免费的。您的赞助有助于它持续发展。"],
-"Sponsor on GitHub": ["Auf GitHub unterstützen", "Patrocinar en GitHub", "Soutenir sur GitHub", "GitHubで支援", "GitHub에서 후원", "Patrocinar no GitHub", "Поддержать на GitHub", "在 GitHub 上赞助"]
+"Sponsor on GitHub": ["Auf GitHub unterstützen", "Patrocinar en GitHub", "Soutenir sur GitHub", "GitHubで支援", "GitHub에서 후원", "Patrocinar no GitHub", "Поддержать на GitHub", "在 GitHub 上赞助"],
+"Dictation needs microphone access. Audio is processed on this PC.": [
+"Das Diktat braucht Zugriff auf das Mikrofon. Audio wird auf diesem PC verarbeitet.",
+"El dictado necesita acceso al micrófono. El audio se procesa en este PC.",
+"La dictée a besoin d’accéder au micro. L’audio est traité sur ce PC.",
+"音声入力にはマイクへのアクセスが必要です。音声はこのPCで処理されます。",
+"받아쓰기에는 마이크 접근 권한이 필요합니다. 오디오는 이 PC에서 처리됩니다.",
+"O ditado precisa de acesso ao microfone. O áudio é processado neste PC.",
+"Диктовке нужен доступ к микрофону. Звук обрабатывается на этом ПК.",
+"听写需要访问麦克风。音频在这台电脑上处理。"
+],
+"Open Windows Settings": [
+"Windows-Einstellungen öffnen",
+"Abrir Ajustes de Windows",
+"Ouvrir les Paramètres Windows",
+"Windowsの設定を開く",
+"Windows 설정 열기",
+"Abrir Configurações do Windows",
+"Открыть параметры Windows",
+"打开 Windows 设置"
+],
+"{0} MB of {1} MB": [
+"{0} MB von {1} MB",
+"{0} MB de {1} MB",
+"{0} Mo sur {1} Mo",
+"{0} MB / {1} MB",
+"{0} MB / {1} MB",
+"{0} MB de {1} MB",
+"{0} МБ из {1} МБ",
+"{0} MB / {1} MB"
+]
 }

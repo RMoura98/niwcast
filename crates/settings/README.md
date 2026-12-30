@@ -107,6 +107,22 @@ command. It is a see-through window with no bar around a rounded dialog 290 wide
 Every question in Settings uses the same dialog (`ask` and `dialogParts` in `common.js`), sized like Tinycast's.
 No views in the panel.
 
+### Links
+| Link | What it does |
+| --- | --- |
+| `niwcast://search?text=…` | Opens the panel with this text |
+| `niwcast://settings/<page>` | Opens that page |
+| `niwcast://command/<area>/<id>` | Runs a command. `text` (or `fallbackText`), `arguments` and `context` (both JSON) go to `Feature::run_with` |
+| `niwcast://note/<file name>` | Opens a note |
+| `niwcast://chat/<id>` | Opens an AI chat |
+| `niwcast://oauth?…` | Handed to `extensions` as `signInReturned {url}`. Never logged: it holds a one-time code |
+
+- Only screens that change nothing (`SCREENS` in `links.rs`) open without a question, and only when the link brings no input.
+  Everything else asks first, and the question shows the input. "Always Allow" is remembered for the command.
+- A link that can't run says so before any question: unknown, broken, more than 64 KB, turned off, or refused by `Feature::takes`.
+- Links from the person's own quicklinks (`openOwnLink`) don't ask, and can't open another quicklink, which could loop.
+- While a question is open, a second link is dropped.
+
 ### When another program holds the panel's shortcut
 
 The panel's shortcut is Alt+Space (`general.hotkey`). If another program such as Raycast holds it, Alt+Shift+Space opens the
@@ -163,7 +179,8 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
     empties only `Niwcast Sync`.
 11. `start niwcast://command/<area>/<id>` from a terminal: the question shows with Cancel focused: no Windows bar, rounded corners, a shadow, and nothing
     black around it. Clicking beside it closes it. Run Once runs it. Always
-    Allow stops it asking, and it is listed under Deeplinks. `niwcast://command/niwcast/quit` does nothing.
+    Allow stops it asking, and it is listed under Deeplinks. `niwcast://command/niwcast/quit` says it can't be opened.
+    Then `start "" "niwcast://command/notes-snippets/notes.create?text=Hello"`: Run Once opens a note that says Hello.
 12. Alias and "Show in search": type the alias, the command is first. Untick it, the command is gone from search and its
     hotkey still works.
 13. Applications page with the real list: opens within a second, and typing in the filter is smooth.
