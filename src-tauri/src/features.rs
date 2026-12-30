@@ -27,6 +27,7 @@ const AREAS: &[(&str, Create)] = &[
     ("files-system", niwcast_files_system::create),
     ("notes-snippets", niwcast_notes_snippets::create),
     ("quicklinks", niwcast_quicklinks::create),
+    ("ai", niwcast_ai::create),
     ("calendar-widgets", niwcast_calendar_widgets::create),
 ];
 
@@ -306,7 +307,7 @@ impl Host for AppHost {
             state.features.refresh_settings_window(&app);
             state.results.refresh_items(&state.features);
             state.log.write(format!("feature {area} changed its commands"));
-            let _ = app.emit("results-changed", "root");
+            let _ = app.emit("look-changed", ());
         });
     }
 

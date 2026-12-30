@@ -580,6 +580,7 @@ document.addEventListener('keydown', (e) => {
   else if (view === 'emoji' && key === 'ArrowLeft') go(selected - 1);
   else if (key === 'PageDown') go(selected + step * 8);
   else if (key === 'PageUp') go(selected - step * 8);
+  else if (key === 'Tab' && view === 'root' && info.asksAi) { stop(); act('open', $('query').value.trim() ? 'f:ai/ask' : 'f:ai/quick-ai'); }
   else if (key === 'Tab' || key === 'Shift+Tab') stop();
   else if (key === 'Enter') { stop(); enter(); }
   else if (key === 'Backspace' && view !== 'root' && !$('query').value) { stop(); open('root'); }
