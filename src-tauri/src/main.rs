@@ -179,7 +179,13 @@ fn clip_tool(app: AppHandle, state: State<App>, id: String, tool: String, value:
 /// From a feature's own page.
 #[tauri::command(async)]
 fn feature_call(state: State<App>, area: String, method: String, args: Value) -> Result<Value, String> {
-    state.features.call(&area, &method, args)
+    let opened = (area == "quicklinks" && method == "open").then(|| args["id"].as_str().map(String::from)).flatten();
+    let done = state.features.call(&area, &method, args)?;
+    if let Some(id) = opened.filter(|_| done["kind"] == "close") {
+        // Opening one from its own list counts for the ranking too.
+        state.results.used("", &id);
+    }
+    Ok(done)
 }
 
 /// Puts the app's own settings to work, at start and after each change.
