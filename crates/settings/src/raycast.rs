@@ -69,12 +69,14 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 pub struct Export {
     /// `{ name, text, keyword }`
     pub snippets: Vec<Value>,
-    /// `{ name, link }`
+    /// `{ name, link, openWith, createdAt }`. `openWith` is a path or name in Raycast.
     pub quicklinks: Vec<Value>,
-    /// `{ text, createdAt, pinned }`. Pictures aren't in the export, only where they were.
+    /// `{ text, createdAt, pinnedAt }`, in milliseconds since 1970. Pictures aren't in the export, only where they were.
     pub clipboard: Vec<Value>,
     /// The app's path or id in Raycast, and its alias.
     pub aliases: Vec<(String, String)>,
+    /// In the person's order.
+    pub favorites: Vec<Target>,
     /// Setting title and value, as on the settings pages.
     pub settings: Vec<(&'static str, Value)>,
     pub launch_at_login: Option<bool>,
@@ -83,6 +85,8 @@ pub struct Export {
     pub unread: usize,
     /// Niwcast's name for Raycast's Hyper Key, and whether it includes Shift.
     pub hyper: Option<(&'static str, bool)>,
+    /// Raycast's Hyper Key is one that Niwcast doesn't offer.
+    pub other_hyper: bool,
     pub pictures: usize,
 }
 
@@ -95,15 +99,19 @@ pub fn read(json: &Value) -> Export {
         ..Export::default()
     };
     let quicklinks = if json["quicklinks"].is_array() { &json["quicklinks"] } else { &json["quicklinks"]["quicklinks"] };
-    export.quicklinks = list(quicklinks).iter().filter_map(quicklink).collect();
+    let programs: Vec<(&str, &str)> = list(&json["quicklinks"]["openWithPlatforms"])
+        .iter()
+        .filter_map(|p| Some((trimmed(&p["id"])?, trimmed(&p["windows"])?)))
+        .collect();
+    export.quicklinks = list(quicklinks).iter().filter_map(|q| quicklink(q, &programs)).collect();
     for entry in list(&json["clipboardHistory"]["clipboardEntries"]) {
         let parts: Vec<&Value> = list(&entry["items"]).iter().flat_map(|i| list(&i["representations"])).collect();
         let kind = |p: &Value, prefix: &str| p["mimeType"].as_str().is_some_and(|m| m.starts_with(prefix));
         let text = parts.iter().find(|p| kind(p, "text/plain")).and_then(|p| p["content"].as_str());
         if let Some(text) = text.filter(|t| !t.is_empty()) {
-            export.clipboard.push(json!({
-                "text": text, "createdAt": entry["createdAt"], "pinned": entry["pinned"] == true
-            }));
+            let created = millis(&entry["createdAt"]);
+            let pinned = created.filter(|_| entry["pinned"] == true);
+            export.clipboard.push(json!({ "text": text, "createdAt": created, "pinnedAt": pinned }));
         } else if parts.iter().any(|p| kind(p, "image/")) {
             export.pictures += 1;
         }
@@ -122,6 +130,11 @@ pub fn read(json: &Value) -> Export {
             add(&command["windowsHotkey"], target(command));
         }
     }
+    export.other_hyper = general["hyperKeyCode"].as_str().is_some_and(|k| !matches!(k, "" | "none" | "caps_lock" | "right_control" | "right_shift"));
+    let mut favorites: Vec<(i64, Target)> =
+        commands.iter().filter_map(|c| Some((c["favoriteOrder"].as_i64()?, target(c)?))).collect();
+    favorites.sort_by_key(|f| f.0);
+    export.favorites = favorites.into_iter().map(|f| f.1).collect();
     export.hyper = match general["hyperKeyCode"].as_str() {
         Some("caps_lock") => Some("capsLock"),
         Some("right_control") => Some("rightControl"),
@@ -135,6 +148,12 @@ pub fn read(json: &Value) -> Export {
         if let (Some(alias), Some(app), Some("e:r:applications")) = (alias, app, command["extensionId"].as_str()) {
             export.aliases.push((app.into(), alias.into()));
         }
+    }
+    if let Some(shown) = general["showInMenuBar"].as_bool() {
+        export.settings.push(("Show in system tray", json!(shown)));
+    }
+    if let Some(tone) = find(json, "skinTone").and_then(Value::as_str) {
+        export.settings.push(("Emoji Skin Tone", json!(if tone == "default" { "none" } else { tone })));
     }
     if let Some(seconds) = general["popToRootTimeout"].as_u64() {
         export.settings.push(("Pop to Root Search", json!(seconds)));
@@ -307,8 +326,41 @@ fn snippet(entry: &Value) -> Option<Value> {
     }))
 }
 
-fn quicklink(entry: &Value) -> Option<Value> {
-    Some(json!({ "name": trimmed(&entry["name"])?, "link": query_token(trimmed(&entry["link"])?) }))
+fn quicklink(entry: &Value, programs: &[(&str, &str)]) -> Option<Value> {
+    let with = trimmed(&entry["openWith"]).or_else(|| trimmed(&entry["applicationId"]));
+    let with = with.map(|w| programs.iter().find(|(id, _)| *id == w).map_or(w, |p| p.1));
+    Some(json!({
+        "name": trimmed(&entry["name"])?, "link": query_token(trimmed(&entry["link"])?), "openWith": with,
+        "createdAt": millis(&entry["createdAt"]).map(|ms| ms / 1000),
+    }))
+}
+
+/// The first value with this name, however deep.
+fn find<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    match value {
+        Value::Object(all) => all.get(name).or_else(|| all.values().find_map(|v| find(v, name))),
+        Value::Array(all) => all.iter().find_map(|v| find(v, name)),
+        _ => None,
+    }
+}
+
+/// `2026-01-02T03:04:05.678Z` as milliseconds since 1970. Raycast writes UTC.
+fn millis(value: &Value) -> Option<u64> {
+    let text = value.as_str()?.strip_suffix('Z')?;
+    let (date, time) = text.split_once('T')?;
+    let (clock, part) = time.split_once('.').unwrap_or((time, ""));
+    let numbers = |text: &str, sign: char| -> Option<[u64; 3]> {
+        text.split(sign).map(|n| n.parse().ok()).collect::<Option<Vec<u64>>>()?.try_into().ok()
+    };
+    let ([year, month, day], [hours, minutes, seconds]) = (numbers(date, '-')?, numbers(clock, ':')?);
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) || hours > 23 || minutes > 59 || seconds > 60 {
+        return None;
+    }
+    // Counting years from March puts the leap day at the end.
+    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719_468;
+    let part: String = part.chars().chain("000".chars()).take(3).collect();
+    Some((((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000 + part.parse::<u64>().ok()?)
 }
 
 /// `{Query}` and `{argument name="x"}` both become Niwcast's `{query}`.
@@ -407,6 +459,41 @@ mod tests {
     }
 
     #[test]
+    fn dates() {
+        for (text, ms) in [("1970-01-01T00:00:00Z", 0), ("2024-02-29T12:00:00.5Z", 1_709_208_000_500), ("2000-03-01T00:00:00.123456Z", 951_868_800_123)] {
+            assert_eq!(millis(&json!(text)), Some(ms), "{text}");
+        }
+        for bad in ["", "2026-01-02", "2026-13-02T00:00:00Z", "0001-01-01T00:00:00Z", "2026-01-02T03:04Z", "x-y-zT1:2:3Z", "2026-01-02T03:04:05.é1Z"] {
+            assert_eq!(millis(&json!(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn favorites_programs_and_settings() {
+        let app = |name: &str, order: Value| json!({ "id": format!("c:r:applications::-::x::=::{name}"), "extensionId": "e:r:applications", "favoriteOrder": order });
+        let export = read(&json!({
+            "settings": {
+                "general": { "showInMenuBar": false, "hyperKeyCode": "f18" },
+                "commands": [app("b", json!(2)), app("a", json!(0)), app("none", Value::Null),
+                    { "id": "c:r:notes::-::createNote", "extensionId": "e:r:notes", "favoriteOrder": 1 }]
+            },
+            "emoji": [{ "preferences": { "skinTone": "default" } }],
+            "quicklinks": {
+                "openWithPlatforms": [{ "id": "browser", "windows": "C:\\b.exe" }, { "id": "mac", "macos": "/b.app" }],
+                "quicklinks": [
+                    { "name": "A", "link": "https://a.example", "openWith": "browser", "createdAt": "1970-01-01T00:01:00Z" },
+                    { "name": "B", "link": "https://b.example", "applicationId": "C:\\c.exe" }
+                ]
+            }
+        }));
+        assert_eq!(export.favorites, [Target::App("a".into()), Target::Command("notes".into(), "createNote".into()), Target::App("b".into())]);
+        assert_eq!(export.settings, [("Show in system tray", json!(false)), ("Emoji Skin Tone", json!("none"))]);
+        assert!(export.other_hyper && export.hyper.is_none());
+        assert_eq!(export.quicklinks[0], json!({ "name": "A", "link": "https://a.example", "openWith": "C:\\b.exe", "createdAt": 60 }));
+        assert_eq!((&export.quicklinks[1]["openWith"], &export.quicklinks[1]["createdAt"]), (&json!("C:\\c.exe"), &Value::Null));
+    }
+
+    #[test]
     fn maps() {
         let export = read(&json!({
             "settings": {
@@ -427,7 +514,7 @@ mod tests {
         }));
         assert_eq!(export.snippets, [json!({ "name": "Sig", "text": "Hi", "keyword": null })]);
         assert_eq!(export.quicklinks[0]["link"], "https://g.co/?q={query}&l={query}&x={date}");
-        assert_eq!(export.clipboard, [json!({ "text": "secret", "createdAt": "2026-01-02T03:04:05.678Z", "pinned": true })]);
+        assert_eq!(export.clipboard, [json!({ "text": "secret", "createdAt": 1767323045678u64, "pinnedAt": 1767323045678u64 })]);
         assert_eq!(export.aliases, [("C:\\Apps\\Code.lnk".to_string(), "vs".to_string())]);
         assert_eq!((export.unread, export.pictures, export.launch_at_login), (2, 1, Some(true)));
         assert_eq!(read(&json!([1])), Export::default());
