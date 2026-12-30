@@ -519,7 +519,8 @@ pub mod tests {
     #[test]
     #[cfg(unix)]
     fn values_reach_other_programs() {
-        let list = ["", "a b", "say \"hi\"", r"C:\a b\", r#"\"x\\"#, "*", "$HOME; `n", "é"];
+        // No `*`: only outside Windows does PowerShell turn that into file names.
+        let list = ["", "a b", "say \"hi\"", r"C:\a b\", r#"\"x\\"#, "$HOME; `n", "é"];
         let script = crate::testing::temp_dir("sh").join("list.sh");
         std::fs::write(&script, "for a; do printf '[%s]' \"$a\"; done").unwrap();
         for old in ["", "$PSNativeCommandArgumentPassing = 'Legacy'\n"] {

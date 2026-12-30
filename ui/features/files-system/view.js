@@ -313,6 +313,11 @@ const commands = () => {
   let root, ctx, list, pane, rows = [], any = false, at = 0, text = '', ticket = 0;
   const create = { id: 'create', label: 'Create Custom Command', keys: ['Ctrl', 'N'], run: () => act('create') };
   const act = (action) => attempt(ctx, async () => {
+    if (action === 'run') {
+      if (ctx.missing()) return;
+      const typed = ctx.values();
+      return follow(ctx, await ctx.call('runCommand', { id: rows[at].id, values: rows[at].inputs.map((i) => typed[i.id] ?? '') }));
+    }
     const done = await ctx.call('commandAction', { id: rows[at]?.id ?? '', action });
     fromList = done.kind === 'view' && done.value === 'command-editor';
     if (done.kind === 'refresh') search(true); else follow(ctx, done);
@@ -342,6 +347,7 @@ const commands = () => {
     nodes[at]?.removeAttribute('aria-selected');
     at = i;
     const row = rows[at];
+    ctx.inputs(row?.id ?? '', row?.inputs ?? []);
     if (!row) {
       pane.replaceChildren();
       return ctx.actions([create]);
