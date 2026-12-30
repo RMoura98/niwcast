@@ -73,7 +73,7 @@ function Check($name, [bool]$ok, $extra = '') {
     if (-not $ok) { $script:failed++ }
     Note ("{0}  {1} {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $extra)
 }
-function Panel { [Win]::Panel([uint32]$script:app.Id) }
+function Panel { [Win]::Panel([uint32]$script:proc.Id) }
 function Wait-For([scriptblock]$test, $ms = 3000) {
     $w = [Diagnostics.Stopwatch]::StartNew()
     while ($w.ElapsedMilliseconds -lt $ms) { if (& $test) { return $true }; Start-Sleep -Milliseconds 15 }
@@ -117,10 +117,10 @@ function Finish {
 
 Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
 Start-Sleep -Milliseconds 500
-$script:app = Start-Process $exe -PassThru
+$script:proc = Start-Process $exe -PassThru
 Start-Sleep -Seconds 4
-Check 'app is running' (-not $script:app.HasExited)
-if ($script:app.HasExited) { Finish }
+Check 'app is running' (-not $script:proc.HasExited)
+if ($script:proc.HasExited) { Finish }
 Check 'starts hidden' (Is-Closed)
 
 $w = [Diagnostics.Stopwatch]::StartNew()
