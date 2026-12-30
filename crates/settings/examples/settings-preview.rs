@@ -1,5 +1,5 @@
 //! Shows the pages in an ordinary browser, with a made-up app behind them:
-//! `cargo run --example settings-preview -- <the app's ui folder>`, then open http://127.0.0.1:8123/feature/settings/settings.html
+//! `cargo run --example settings-preview -- ../../ui`, then open http://127.0.0.1:8123/feature/settings/settings.html
 //! Nothing is saved, and shortcuts are only pretended. `UPDATE=0.2.0` pretends that version was published.
 #[path = "../tests/demo/mod.rs"]
 mod demo;
@@ -16,7 +16,6 @@ const BRIDGE: &str = include_str!("bridge.js");
 
 fn main() {
     let app_ui = PathBuf::from(std::env::args().nth(1).expect("the app's ui folder"));
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
     let dir = std::env::temp_dir().join(format!("niwcast-preview-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("data")).unwrap();
     std::fs::create_dir_all(dir.join("OneDrive")).unwrap();
@@ -69,7 +68,7 @@ fn main() {
         } else {
             let file = Path::new(path.trim_start_matches('/'));
             let safe = file.components().all(|c| matches!(c, Component::Normal(_)));
-            let full = file.strip_prefix("feature/settings").map_or(app_ui.join(file), |f| own.join(f));
+            let full = file.strip_prefix("feature").map_or(app_ui.join(file), |f| app_ui.join("features").join(f));
             let mut bytes = if safe { std::fs::read(full).unwrap_or_default() } else { vec![] };
             if path == "/icons.js" {
                 bytes = [BRIDGE.as_bytes(), &bytes].concat();

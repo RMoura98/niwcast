@@ -4,7 +4,7 @@ const NO: &str = "only available on Windows";
 
 pub mod apps {
     use crate::App;
-    pub fn scan() -> Vec<App> {
+    pub fn scan(_: &[String]) -> Vec<App> {
         vec![]
     }
     pub fn icon_png(_: &App, _: u32) -> Option<Vec<u8>> {

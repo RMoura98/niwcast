@@ -1,7 +1,7 @@
 //! What the settings window asks of the app.
 use crate::{clip_backup, features, general, panel, results, App};
-use niwcast_feature::{Outcome, Result, Value};
-use niwcast_settings::shell::{Area, InstalledApp, Shell};
+use niwcast_feature::{Collection, Outcome, Result, Row, Value};
+use niwcast_settings::shell::{Area, Fallback, InstalledApp, Shell};
 use niwcast_windows::ClipboardHistory;
 use serde_json::json;
 use std::{collections::BTreeMap, sync::atomic::Ordering};
@@ -31,7 +31,7 @@ impl Shell for AppShell {
             Area { schema: general::schema(), settings: general::values(&state.settings()), ..area(GENERAL, "General") },
             Area {
                 commands: state.results.own_commands(),
-                collections: if state.results.clipboard().is_some() { clip_backup::collections() } else { vec![] },
+                collections: own_collections(state.results.clipboard().is_some()),
                 ..area(OWN, "Niwcast")
             },
             Area { commands: state.results.windows_settings(), ..area("windows-settings", "Windows Settings") },
@@ -49,8 +49,13 @@ impl Shell for AppShell {
         if area != GENERAL {
             return state.features.save_settings(&self.0, area, settings);
         }
-        let next = general::with(&state.settings(), &settings)?;
+        let old = state.settings();
+        let next = general::with(&old, &settings)?;
+        let folders = next.app_folders != old.app_folders;
         state.change_settings(|s| *s = next)?;
+        if folders {
+            state.results.rescan(&self.0);
+        }
         crate::follow_settings(&self.0);
         Ok(())
     }
@@ -65,16 +70,14 @@ impl Shell for AppShell {
 
     fn export(&self, area: &str, collection: &str) -> Result<BTreeMap<String, Value>> {
         if area == OWN {
-            return clip_backup::export(&self.clipboard()?, collection);
+            return self.export_own(collection);
         }
         self.state().features.export(area, collection)
     }
 
     fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result {
         if area == OWN {
-            clip_backup::import(&self.clipboard()?, collection, key, value)?;
-            let _ = self.0.emit("results-changed", "clipboard");
-            return Ok(());
+            return self.import_own(collection, key, value);
         }
         self.state().features.import(area, collection, key, value)
     }
@@ -99,6 +102,48 @@ impl Shell for AppShell {
         Ok(())
     }
 
+    fn rows(&self, area: &str, view: &str) -> Result<Vec<Row>> {
+        let mut rows = self.state().features.rows(&format!("{area}/{view}"), "")?;
+        let prefix = format!("f:{area}/");
+        for row in &mut rows {
+            row.id = row.id.strip_prefix(&prefix).unwrap_or(&row.id).into();
+        }
+        Ok(rows)
+    }
+
+    fn act(&self, area: &str, id: &str, action: &str) -> Result {
+        match self.state().features.run(&format!("{area}/{id}"), action, "")? {
+            Outcome::View(view) => panel::show_view(&self.0, &view, "settings"),
+            Outcome::Status(text) => features::toast(&self.0, &text),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn show_view(&self, area: &str, view: &str) {
+        panel::show_view(&self.0, &format!("{area}/{view}"), "settings");
+    }
+
+    fn items_changed(&self, area: &str) {
+        features::commands_changed(&self.0, area);
+    }
+
+    fn fallbacks(&self) -> Vec<Fallback> {
+        let state = self.state();
+        state.results.all_fallbacks(&state.features)
+    }
+
+    fn set_fallbacks(&self, order: Vec<String>, off: Vec<String>) -> Result {
+        self.state().results.set_fallbacks(order, off);
+        Ok(())
+    }
+
+    fn clear_clipboard(&self) -> Result {
+        self.state().results.clipboard().ok_or("Clipboard history is off.")?.clear()?;
+        let _ = self.0.emit("results-changed", "clipboard");
+        Ok(())
+    }
+
     fn toggle_panel(&self) {
         panel::toggle(&self.0, "hotkey");
     }
@@ -116,5 +161,43 @@ impl Shell for AppShell {
         let state = self.state();
         state.results.refresh_items(&state.features);
         let _ = self.0.emit("results-changed", "root");
+    }
+}
+
+const FAVORITES: &str = "favorites";
+
+fn own_collections(clipboard: bool) -> Vec<Collection> {
+    let own = |id: &str, title: &str, sensitive| Collection { id: id.into(), title: title.into(), sensitive };
+    let mut all = vec![own(FAVORITES, "Favorites and Pinned Emoji", false)];
+    if clipboard {
+        all.extend(clip_backup::collections());
+    }
+    all
+}
+
+/// What the app keeps itself, for backup and sync.
+impl AppShell {
+    fn export_own(&self, collection: &str) -> Result<BTreeMap<String, Value>> {
+        let results = &self.state().results;
+        match collection {
+            FAVORITES => Ok(results.arranged().into_iter().map(|(which, ids)| (which.into(), json!(ids))).collect()),
+            _ => clip_backup::export(&self.clipboard()?, collection),
+        }
+    }
+
+    fn import_own(&self, collection: &str, key: &str, value: Option<&Value>) -> Result {
+        let results = &self.state().results;
+        match (collection, value) {
+            (FAVORITES, None) => results.arrange(key, vec![]),
+            (FAVORITES, Some(ids)) => {
+                let ids: Vec<String> = serde_json::from_value(ids.clone()).map_err(|_| "Those favorites can't be read.")?;
+                results.arrange(key, ids)
+            }
+            _ => {
+                clip_backup::import(&self.clipboard()?, collection, key, value)?;
+                let _ = self.0.emit("results-changed", "clipboard");
+                Ok(())
+            }
+        }
     }
 }

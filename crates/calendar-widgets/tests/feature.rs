@@ -219,6 +219,27 @@ fn widgets_clocks_and_places() {
 }
 
 #[test]
+fn cards_of_other_areas() {
+    let (host, f) = start("others", json!({}));
+    for (id, asked) in [("notes", "ask: notes-snippets widget.notes"), ("chatSessions", "ask: ai widget.chats"), ("aiUsage", "ask: ai widget.plans")] {
+        f.call("layout", json!({ "do": "add", "id": id })).unwrap();
+        // The test host has no other areas. The page then shows that the card couldn't be read.
+        assert!(f.call("other", json!({ "card": id })).is_err());
+        assert_eq!(calls(&host).last().unwrap(), asked);
+    }
+    assert!(f.call("openOther", json!({ "what": "chat", "id": "x" })).is_err());
+    assert_eq!(calls(&host).last().unwrap(), "ask: ai widget.chat");
+    assert!(f.call("other", json!({ "card": "cpu" })).is_err() && f.call("openOther", json!({ "what": "everything" })).is_err());
+
+    // Made-up ones are never looked for in the person's own.
+    let asked = calls(&host).len();
+    f.settings_changed(&json!({ "sampleData": true }));
+    assert_eq!(f.call("other", json!({ "card": "aiUsage" })).unwrap()["items"][0]["plan"]["windows"][0]["used"], 38.0);
+    f.call("openOther", json!({ "what": "note", "id": "1" })).unwrap();
+    assert!(!calls(&host)[asked..].iter().any(|c| c.starts_with("ask: ")));
+}
+
+#[test]
 fn odd_calls_are_refused() {
     let (_, f) = start("odd", json!({}));
     for (method, args) in [
