@@ -92,6 +92,7 @@ const TINTS = [
   [/^cmd:(clipboard|paste-next)$/, 'indigo'], [/^cmd:emoji$/, 'orange'], [/^cmd:quit$/, 'red'],
   [/\/notes\./, 'yellow'], [/\/(define$|snippet)/, 'brown'],
   [/\/(cmd\.|create-command|search-commands|command-output|import-scripts)/, 'graphite'],
+  [/^f:navigation\//, 'graphite'],
   [/^(cmd|win|f):/, 'gray'],
 ];
 function icon(row) {
