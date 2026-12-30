@@ -1,6 +1,8 @@
 # Drives the built app with real key presses and saves what happened in logs\proof.
 # It stops if Niwcast is not the active window, so keys never reach another app.
-# Pictures show only Niwcast's own window.
+# Pictures show only Niwcast's own window. It opens Calculator and a small test window, and closes both.
+# Text on the clipboard is put back at the end. Anything else on it is lost, so it stops first.
+param([string]$App = 'Calculator', [string]$AppProcess = 'CalculatorApp')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $exe = Join-Path $root 'target\release\niwcast.exe'
@@ -8,7 +10,7 @@ $out = Join-Path $root 'logs\proof'
 New-Item -ItemType Directory -Force $out | Out-Null
 $report = Join-Path $out 'report.txt'
 Set-Content $report "Niwcast proof $(Get-Date -Format s)" -Encoding utf8
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -63,7 +65,7 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
-$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B }
+$VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter = 0x0D; Down = 0x28; Right = 0x27; K = 0x4B; X = 0x58 }
 $script:failed = 0
 
 function Note($t) { Write-Host $t; Add-Content $report $t -Encoding utf8 }
@@ -83,6 +85,12 @@ function Press { [Win]::Chord([uint16[]]($args | ForEach-Object { $VK[$_] })) }
 function Guard { if (-not (Is-Open)) { Note 'STOP  Niwcast is not the active window, so no keys were sent.'; Finish } }
 function Send-Key { Guard; Press @args; Start-Sleep -Milliseconds 350 }
 function Send-Text($t) { Guard; [Win]::Text($t); Start-Sleep -Milliseconds 450 }
+# Enter on a result closes the panel.
+function Send-Key-Closing {
+    Guard; Press @args
+    if (-not (Wait-For { Is-Closed })) { Check "$args closes the panel" $false; Finish }
+}
+function Press-Close { Guard; Press Esc; if (-not (Wait-For { Is-Closed })) { Check 'Esc closes the panel' $false; Finish } }
 function Shot($name) {
     Guard
     $r = [Win]::Frame((Panel))
@@ -99,6 +107,8 @@ function Open-Panel {
     Start-Sleep -Milliseconds 350
 }
 function Finish {
+    if ($script:target -and -not $script:target.HasExited) { $script:target.Kill() }
+    if ($null -ne $script:clip) { Set-Clipboard -Value $script:clip }
     $log = Join-Path $env:LOCALAPPDATA 'app.niwcast.launcher\logs\niwcast.log'
     if (Test-Path $log) { Get-Content $log -Tail 80 | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
     Note "$($script:failed) failed"
@@ -130,4 +140,53 @@ Check 'Esc closes the panel' (Wait-For { Is-Closed }) "($($w.ElapsedMilliseconds
 Press Alt Shift Space; Check 'hotkey opens it again' (Wait-For { Is-Open })
 Start-Sleep -Milliseconds 300
 Press Alt Shift Space; Check 'hotkey closes it too' (Wait-For { Is-Closed })
+
+# From here on: search, calculator, pasting and launching.
+$formats = @([Windows.Forms.Clipboard]::GetDataObject().GetFormats())
+$script:clip = Get-Clipboard -Raw
+if ($null -eq $script:clip -and $formats.Count) { Note 'STOP  The clipboard holds a picture or files. Clear it and run this again.'; $script:failed++; Finish }
+
+Open-Panel
+Send-Text '12*(3+4)'; Shot '5-calculator'
+Send-Key-Closing Enter
+Check 'Enter copies the answer' (Wait-For { (Get-Clipboard -Raw) -eq '84' })
+
+Open-Panel; Send-Text 'g rust traits'; Shot '6-quicklink'
+Send-Key Esc; Press-Close
+
+# A window of our own to paste into. It writes its text to a file, so nothing else is touched.
+$typed = Join-Path $out 'pasted.txt'
+Remove-Item $typed -ErrorAction SilentlyContinue
+$code = @"
+Add-Type -AssemblyName System.Windows.Forms
+`$f = New-Object Windows.Forms.Form -Property @{ Text = 'Paste target'; Width = 420; Height = 160; StartPosition = 'CenterScreen' }
+`$t = New-Object Windows.Forms.TextBox -Property @{ Dock = 'Fill'; Multiline = `$true }
+`$t.Add_TextChanged({ [IO.File]::WriteAllText('$typed', `$t.Text) })
+`$f.Controls.Add(`$t); `$f.Add_Shown({ `$f.Activate(); `$t.Focus() }); [void]`$f.ShowDialog()
+"@
+$script:target = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-STA', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
+function Target-Active { $p = [uint32]0; [void][Win]::GetWindowThreadProcessId([Win]::GetForegroundWindow(), [ref]$p); $p -eq $script:target.Id }
+function Pasted($text) { (Test-Path $typed) -and [IO.File]::ReadAllText($typed).Contains($text) }
+if (-not (Wait-For { Target-Active } 8000)) { Check 'test window is active' $false; Finish }
+
+Open-Panel; Send-Text 'search emoji'; Send-Key Enter; Send-Text 'rocket'; Shot '7-emoji'
+Send-Key-Closing Enter
+Check 'Enter pastes the emoji into the last window' (Wait-For { Pasted ([char]::ConvertFromUtf32(0x1F680)) })
+
+$sample = "Niwcast proof $(Get-Random)"
+Set-Clipboard $sample; Start-Sleep -Milliseconds 500
+Set-Clipboard 'Niwcast second copy'; Start-Sleep -Milliseconds 500
+if (-not (Wait-For { Target-Active })) { Check 'test window is active again' $false; Finish }
+Open-Panel; Send-Text 'clipboard history'; Send-Key Enter; Send-Text $sample; Shot '8-clipboard'
+Send-Key-Closing Enter
+Check 'an older copy pastes from clipboard history' (Wait-For { Pasted $sample })
+$script:target.Kill()
+
+$before = @(Get-Process $AppProcess -ErrorAction SilentlyContinue).Id
+Start-Sleep -Milliseconds 500
+Open-Panel; Send-Text $App; Shot '9-app'
+Send-Key-Closing Enter
+$opened = Wait-For { $script:new = @(Get-Process $AppProcess -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $before }); $script:new.Count -gt 0 } 10000
+if ($before.Count) { Note "SKIP  $App was already open, so the launch can't be checked." }
+else { Check "Enter launches $App" $opened; $script:new | Stop-Process -ErrorAction SilentlyContinue }
 Finish
