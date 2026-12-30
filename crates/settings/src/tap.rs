@@ -75,6 +75,11 @@ impl Taps {
         self.waiting = None;
     }
 
+    /// Whether a click now would matter. Tells when to watch the mouse.
+    pub fn is_pending(&self) -> bool {
+        self.press.is_some() || self.last.is_some()
+    }
+
     /// When to call `expired`.
     pub fn deadline(&self) -> Option<u64> {
         self.waiting.map(|(_, at)| at + MAX_GAP + 1)
@@ -137,6 +142,16 @@ fn mod_keys(mods: Mods) -> Vec<u16> {
 }
 
 impl HyperState {
+    /// Held with nothing else pressed yet, so letting go would count as a quick press.
+    pub fn is_pending(&self) -> bool {
+        self.held && !self.used
+    }
+
+    /// A click while the key is held.
+    pub fn interrupt(&mut self) {
+        self.used |= self.held;
+    }
+
     pub fn key(&mut self, hyper: Hyper, vk: u16, down: bool, is_bound: impl Fn(Chord) -> bool, shift: bool) -> Decision {
         if vk == hyper.vk {
             if down {
@@ -234,6 +249,34 @@ mod tests {
         // Typing between two taps.
         let typed = [(LCTRL, true, 0), (LCTRL, false, 50), (0x41, true, 80), (0x41, false, 100), (LCTRL, true, 150), (LCTRL, false, 200)];
         assert!(run(&typed, true).1.is_empty());
+    }
+
+    #[test]
+    fn clicks_are_not_taps() {
+        let mut taps = Taps::default();
+        for at in [0, 200] {
+            assert_eq!(taps.key(LCTRL, true, at, |_| true), None);
+            assert!(taps.is_pending());
+            taps.interrupt();
+            assert!(!taps.is_pending());
+            assert_eq!(taps.key(LCTRL, false, at + 80, |_| true), None);
+        }
+        // Clicking between two taps.
+        taps.key(LCTRL, true, 1000, |_| true);
+        taps.key(LCTRL, false, 1050, |_| true);
+        taps.interrupt();
+        assert_eq!(taps.deadline(), None);
+        taps.key(LCTRL, true, 1150, |_| true);
+        assert_eq!(taps.key(LCTRL, false, 1200, |_| true), None);
+
+        let mut s = HyperState::default();
+        s.key(CAPS, 0x14, true, |_| false, false);
+        assert!(s.is_pending());
+        s.interrupt();
+        assert_eq!(s.key(CAPS, 0x14, false, |_| false, false), Decision::Swallow);
+        s.interrupt();
+        s.key(CAPS, 0x14, true, |_| false, false);
+        assert!(s.is_pending());
     }
 
     #[test]

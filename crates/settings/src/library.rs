@@ -16,7 +16,7 @@ const NEVER: &[(&str, &str)] =
 /// Feature switches a backup may set, because none of them is a consent. The rest, such as snippets (which
 /// watch typing), AI, extensions, dictation and the calendar, are only ever turned on by the person.
 const SWITCHES: &[(&str, &str)] = &[
-    ("general", "clipboardHistory"), ("notes-snippets", "notesEnabled"), ("quicklinks", "quicklinksEnabled"),
+    ("general", "clipboardHistory"), ("general", "appsEnabled"), ("general", "windowsSettingsEnabled"), ("general", "commandsEnabled"), ("notes-snippets", "notesEnabled"), ("quicklinks", "quicklinksEnabled"),
     ("files-system", "fileSearchEnabled"), ("files-system", "systemActionsEnabled"),
     ("files-system", "customCommandsEnabled"), ("navigation", "navigationEnabled"),
 ];

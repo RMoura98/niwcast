@@ -27,12 +27,14 @@ pub struct Source {
     pub feed: String,
     pub downloads: String,
     pub key: VerifyingKey,
+    /// How long after the start the first look waits. Tinycast's time: docs/features/updates.md
+    pub first_look: std::time::Duration,
 }
 
 impl Source {
     /// `None` while updates aren't set up.
     pub fn official() -> Option<Self> {
-        Some(Self { feed: FEED?.into(), downloads: DOWNLOADS.into(), key: public_key(KEY?)? })
+        Some(Self { feed: FEED?.into(), downloads: DOWNLOADS.into(), key: public_key(KEY?)?, first_look: std::time::Duration::from_secs(30) })
     }
 }
 

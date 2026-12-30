@@ -38,6 +38,18 @@ pub trait System: Send + Sync {
     fn reveal(&self, path: &std::path::Path) -> Result;
     /// Opens a page of Windows Settings: `privacy-microphone` or `privacy-webcam`.
     fn open_privacy(&self, page: &str) -> Result;
+    /// Whether Windows lets desktop apps use it. `None` when it doesn't say.
+    fn is_allowed(&self, _page: &str) -> Option<bool> {
+        None
+    }
+    /// Running programs that also change keys, such as PowerToys.
+    fn key_tools(&self) -> Vec<String> {
+        vec![]
+    }
+    /// Asks Raycast to close, as its own window's close button does. Returns whether it is gone.
+    fn quit_raycast(&self) -> Result<bool> {
+        Err("This needs Windows.".into())
+    }
     /// Whether the setup file put this copy here, so running a newer one replaces it.
     fn is_installed(&self) -> bool;
     /// Starts a setup file that then closes this program, replaces it and opens it again.

@@ -363,14 +363,17 @@ fn millis(value: &Value) -> Option<u64> {
     Some((((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000 + part.parse::<u64>().ok()?)
 }
 
-/// `{Query}` and `{argument name="x"}` both become Niwcast's `{query}`.
+/// Placeholders with a name, options or a default are written the same way here. The rest becomes Niwcast's `{query}`.
 fn query_token(link: &str) -> String {
     let (mut out, mut rest) = (String::new(), link);
     while let Some((before, after)) = rest.split_once('{') {
         let Some((body, tail)) = after.split_once('}') else { break };
         out += before;
         let word = body.trim().split(|c: char| c.is_whitespace() || c == '=' || c == '|').next().unwrap_or_default();
-        if matches!(word.to_lowercase().as_str(), "query" | "argument") {
+        let named = word.eq_ignore_ascii_case("argument") && ["name=", "options=", "default="].iter().any(|p| body.contains(p));
+        if named {
+            out += &format!("{{argument{}}}", &body.trim()["argument".len()..]);
+        } else if matches!(word.to_lowercase().as_str(), "query" | "argument") {
             out += "{query}";
         } else {
             out += &format!("{{{body}}}");
@@ -513,7 +516,7 @@ mod tests {
             ] }
         }));
         assert_eq!(export.snippets, [json!({ "name": "Sig", "text": "Hi", "keyword": null })]);
-        assert_eq!(export.quicklinks[0]["link"], "https://g.co/?q={query}&l={query}&x={date}");
+        assert_eq!(export.quicklinks[0]["link"], "https://g.co/?q={query}&l={argument name=\"l\"}&x={date}");
         assert_eq!(export.clipboard, [json!({ "text": "secret", "createdAt": 1767323045678u64, "pinnedAt": 1767323045678u64 })]);
         assert_eq!(export.aliases, [("C:\\Apps\\Code.lnk".to_string(), "vs".to_string())]);
         assert_eq!((export.unread, export.pictures, export.launch_at_login), (2, 1, Some(true)));
