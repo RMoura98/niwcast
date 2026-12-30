@@ -81,6 +81,11 @@ fn run(
     done
 }
 
+#[tauri::command(async)]
+fn icon(state: State<App>, id: String) -> Option<String> {
+    state.results.icon(&id)
+}
+
 #[tauri::command]
 fn hide(app: AppHandle) {
     panel::hide(&app, "Esc");
@@ -96,7 +101,7 @@ fn main() {
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| panel::show(app, "second launch")))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![info, search, run, hide, ui_ready])
+        .invoke_handler(tauri::generate_handler![info, search, icon, run, hide, ui_ready])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&app.path().app_log_dir()?);
@@ -145,9 +150,10 @@ fn main() {
             }
             tray.build(app)?;
 
+            let results = Results::start(app.handle(), &settings, &log, &mut problems);
             let show_now = !problems.is_empty() || std::env::args().any(|a| a == "--show");
-            let results = Results::start(app.handle(), &settings, &log);
             app.manage(App { log, settings, settings_path, visible: AtomicBool::new(false), results, problems });
+            app.state::<App>().results.scan(&handle);
             if show_now {
                 panel::show(&handle, "startup");
             }
