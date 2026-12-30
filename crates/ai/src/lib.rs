@@ -300,9 +300,11 @@ impl Feature for Ai {
                 Ok(json!({ "on": on, "items": if on { e.usage() } else { json!([]) } }))
             }
             "widget.chats" if e.prefs().enabled => {
-                let chats = e.list("")?;
+                let mut chats = e.list("")?.as_array().cloned().unwrap_or_default();
+                // The list has pinned ones first; the card goes by time alone.
+                chats.sort_by_key(|c| -c["updated"].as_i64().unwrap_or(0));
                 let card = |c: &Value| json!({ "id": c["id"], "title": c["title"], "at": c["updated"], "busy": c["streaming"] });
-                Ok(json!({ "on": true, "items": chats.as_array().into_iter().flatten().take(32).map(card).collect::<Vec<_>>() }))
+                Ok(json!({ "on": true, "items": chats.iter().take(32).map(card).collect::<Vec<_>>() }))
             }
             "widget.chats" => Ok(json!({ "on": false, "items": [] })),
             "widget.chat" => {
