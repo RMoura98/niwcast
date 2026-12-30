@@ -1,7 +1,8 @@
-// Quick AI, Plan Usage and AI Settings, inside the launcher's panel. Chat History is a plain list the app draws.
+// Quick AI, Plan Usage and AI Settings, inside the launcher's panel. Chat History is in history.js.
 // Layout follows Tinycast (AGPL-3.0): Features/AI/Chat/UI/AIScreen.swift and Features/AI/PlanUsage/UI/PlanUsageView.swift
 import { Chat } from './chat.js';
 import { el, matches, message, sure } from './dom.js';
+import { history } from './history.js';
 import { settings } from './settings.js';
 
 const quick = {
@@ -14,7 +15,7 @@ const quick = {
     this.model = el('button', { type: 'button', className: 'model', title: 'Choose a model (Ctrl+P)', onclick: () => chat.pickModel() });
     this.effort = el('button', { type: 'button', className: 'model', title: 'Reasoning effort (Ctrl+E)', onclick: () => chat.pickEffort() });
     this.name = el('span', { className: 'chat-name' });
-    root.append(el('div', { className: 'quick' }, el('div', { className: 'bar' }, this.name, this.effort, this.model), chat.log, chat.ask, chat.staged));
+    root.append(el('div', { className: 'quick' }, el('div', { className: 'bar' }, this.name, this.effort, this.model), chat.box, chat.ask, chat.staged));
     // Enter on a button inside presses that button, and doesn't send.
     root.onkeydown = (e) => {
       if (e.key === 'Enter' && e.target.closest('button, a, summary')) e.stopPropagation();
@@ -53,7 +54,7 @@ const quick = {
       busy && act('halt', 'Stop Response', 'Ctrl+.', () => chat.stop()),
       some && !busy && act('again', 'Regenerate Response', 'Ctrl+R', () => chat.regenerate()),
       some && act('copy', 'Copy Last Response', 'Ctrl+Shift+C', () => chat.copyLast()),
-      chat.files.length > 0 && act('files', 'Remove Attachments', '', () => { chat.files = []; chat.drawFiles(); this.draw(); }),
+      chat.files.length > 0 && act('files', 'Remove Attachments', '', () => chat.setFiles([])),
       act('settings', 'AI Settings', 'Ctrl+Alt+,', () => ctx.open('settings')),
     ].filter(Boolean);
     ctx.actions(this.list);
@@ -114,7 +115,9 @@ const usage = {
           el('div', { className: 'track', aria: { role: 'progressbar', label: w.title, valuenow: Math.round(w.used) } }, fill, w.elapsed != null && pace),
           el('div', { className: 'limit-under' }, el('span', {}, w.resetsAt ? `Resets in ${when(w.resetsAt)}` : ''), w.runsOut && el('span', { className: 'warn' }, `At this pace it runs out in ${when(w.runsOut)}`)));
       }),
-      p.error && el('p', { className: 'dim' }, p.error), !p.plan && !p.error && el('p', { className: 'dim' }, 'Reading…'),
+      // The last numbers stay, with a sign that they are old.
+      p.plan && (p.error || p.seconds >= 900) && el('p', { className: 'dim', title: p.error ?? '' }, p.error ? `Couldn't refresh. ${p.error}` : `Updated ${when(Date.now() + p.seconds * 1000)} ago`),
+      !p.plan && p.error && el('p', { className: 'dim' }, p.error), !p.plan && !p.error && el('p', { className: 'dim' }, 'Reading…'),
       resets > 0 && el('div', { className: 'reset' },
         el('p', { className: 'dim' }, `${resets === 1 ? "Uses your one free reset" : `Uses one of your ${resets} free resets`}. It can't be undone.`),
         sure('Reset ChatGPT limits…', 'Press again to use one reset', async () => {
@@ -129,4 +132,4 @@ const usage = {
   },
 };
 
-export default { quick, usage, settings };
+export default { quick, usage, history, settings };

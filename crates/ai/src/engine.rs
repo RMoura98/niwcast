@@ -419,7 +419,7 @@ impl Engine {
         json!({
             "id": s.id, "title": item.as_ref().map_or(s.title(), |i| i.title.clone()), "saved": item.is_some(),
             "pinned": item.is_some_and(|i| i.pinned), "streaming": l.turn.is_some(),
-            "entries": s.entries.iter().map(Entry::view).collect::<Vec<_>>(), "scope": s.scope, "preset": s.preset,
+            "entries": s.entries.iter().map(Entry::view).collect::<Vec<_>>(), "scope": s.scope, "preset": s.preset, "context": s.context(),
             "model": self.model_view(s.model.as_ref()),
         })
     }
