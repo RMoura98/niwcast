@@ -15,7 +15,7 @@ mod settings;
 mod shell;
 
 use crate::{features::Features, log::Log, results::Results, settings::Settings};
-use niwcast_feature::{Outcome, Row};
+use niwcast_feature::{Outcome, Row, Values};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -118,13 +118,21 @@ fn search(state: State<App>, view: String, query: String, filter: Option<String>
         rows.len(),
         start.elapsed().as_secs_f64() * 1000.0
     ));
-    let window = state.features.settings_window().filter(|_| view == "root");
-    let shown = |row: Row| {
-        let key = results::command_key(&row.id);
-        let (alias, hotkey) = window.map_or((None, None), |w| (w.alias(&key), w.shortcut(&key)));
-        Shown { row, alias, hotkey }
-    };
-    Ok(rows.into_iter().map(shown).collect())
+    let named = view == "root";
+    Ok(rows.into_iter().map(|row| shown(&state, row, named)).collect())
+}
+
+fn shown(state: &App, row: Row, named: bool) -> Shown {
+    let key = results::command_key(&row.id);
+    let window = state.features.settings_window().filter(|_| named);
+    let (alias, hotkey) = window.map_or((None, None), |w| (w.alias(&key), w.shortcut(&key)));
+    Shown { row, alias, hotkey }
+}
+
+/// The one row that `Outcome::Ask` is about.
+#[tauri::command(async)]
+fn row(state: State<App>, id: String) -> Option<Shown> {
+    state.results.row_by_id(&state.features, &id).map(|row| shown(&state, row, true))
 }
 
 #[tauri::command(async)]
@@ -134,9 +142,11 @@ fn run(
     id: String,
     action: String,
     query: String,
+    // Never logged: a field can hold a password.
+    values: Option<Values>,
 ) -> Result<Outcome, String> {
     let kind = id.split(':').next().unwrap_or_default().to_string();
-    let done = state.results.run(&app, &id, &action, &query);
+    let done = state.results.run(&app, &id, &action, &query, &values.unwrap_or_default());
     match &done {
         Ok(_) => state.log.write(format!("run kind={kind} action={action} ok")),
         Err(e) => state.log.write(format!("run kind={kind} action={action} failed: {e}")),
@@ -169,7 +179,13 @@ fn clip_tool(app: AppHandle, state: State<App>, id: String, tool: String, value:
 /// From a feature's own page.
 #[tauri::command(async)]
 fn feature_call(state: State<App>, area: String, method: String, args: Value) -> Result<Value, String> {
-    state.features.call(&area, &method, args)
+    let opened = (area == "quicklinks" && method == "open").then(|| args["id"].as_str().map(String::from)).flatten();
+    let done = state.features.call(&area, &method, args)?;
+    if let Some(id) = opened.filter(|_| done["kind"] == "close") {
+        // Opening one from its own list counts for the ranking too.
+        state.results.used("", &id);
+    }
+    Ok(done)
 }
 
 /// Puts the app's own settings to work, at start and after each change.
@@ -222,7 +238,7 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, hide, slim, ui_ready, feature_call, features::fit_window])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, row, hide, slim, ui_ready, feature_call, features::fit_window])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));

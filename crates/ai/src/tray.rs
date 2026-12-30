@@ -248,6 +248,7 @@ mod tests {
             MenuItem::Line => "-".into(),
             MenuItem::Heading(t) => t.trim().into(),
             MenuItem::Pick { label, checked, .. } => format!("{}{label}", if *checked { "✓" } else { "" }),
+            MenuItem::Signed { label, .. } => label.clone(),
             MenuItem::Submenu(t, inner) => format!("{t} > {}", labels(inner).join(", ")),
         };
         items.iter().map(name).collect()

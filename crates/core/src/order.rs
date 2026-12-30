@@ -83,6 +83,31 @@ impl Query {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KindMatch {
+    /// The name itself was typed, so only that kind is wanted.
+    Whole,
+    /// Three letters or more of one of its words.
+    Start,
+}
+
+/// Whether a query names a kind of entry, such as `snippets` or `sett` for Windows Settings.
+/// From Tinycast's LauncherOrder.CategoryQuery.
+pub fn match_kind(query: &str, names: &[&str]) -> Option<KindMatch> {
+    let typed = fold(&query.split_whitespace().collect::<Vec<_>>().join(" "));
+    if typed.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = names.iter().map(|n| fold(n)).collect();
+    if names.contains(&typed) {
+        return Some(KindMatch::Whole);
+    }
+    let starts = |name: &String| {
+        name.starts_with(&typed) || name.match_indices(' ').any(|(at, _)| name[at + 1..].starts_with(&typed))
+    };
+    (typed.chars().count() >= 3 && names.iter().any(starts)).then_some(KindMatch::Start)
+}
+
 struct Candidate {
     facts: Option<Facts>,
     signals: Signals,

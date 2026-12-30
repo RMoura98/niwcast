@@ -211,6 +211,11 @@ impl EmojiIndex {
                 Some((text_score(&query, terms, entry)? + bonus, &entry.emoji))
             })
             .collect();
+        // Letters scattered over a name are only a guess for a typo: "rocket" is also in "right corner bracket".
+        // Tinycast lists those below the real finds. Here they show only when there are none.
+        if scored.iter().any(|(score, _)| *score >= MIXED_WORDS) {
+            scored.retain(|(score, _)| *score >= MIXED_WORDS);
+        }
         // Stable, so equal scores stay in catalog order.
         scored.sort_by_key(|(score, _)| -score);
         scored.into_iter().take(limit).map(|(_, emoji)| emoji).collect()

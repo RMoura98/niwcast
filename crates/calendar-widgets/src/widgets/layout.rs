@@ -72,6 +72,18 @@ impl Layout {
         }
     }
 
+    /// The new card takes the old one's place and width.
+    pub fn replace(&mut self, id: &str, with: &str) -> Result<(), String> {
+        if !KINDS.contains(&with) {
+            return Err("There is no widget by that name.".into());
+        }
+        let i = self.at(id).ok_or("That widget is no longer here.")?;
+        if self.at(with).is_none() {
+            self.0[i].id = with.into();
+        }
+        Ok(())
+    }
+
     pub fn sizes(&self) -> &'static [u8] {
         match self.0.len() {
             2 => &[3, 4, 6, 8, 9],
@@ -80,12 +92,12 @@ impl Layout {
         }
     }
 
-    /// One size up or down, taking the space from the other cards.
-    pub fn resize(&mut self, id: &str, by: i64) {
-        let Some(i) = self.at(id) else { return };
-        let sizes = self.sizes();
-        let Some(now) = sizes.iter().position(|s| *s == self.0[i].span) else { return };
-        let Some(span) = usize::try_from(now as i64 + by.signum()).ok().and_then(|n| sizes.get(n)).copied() else { return };
+    /// Makes a card one of `sizes` wide, taking the space from the other cards.
+    pub fn resize(&mut self, id: &str, span: u8) {
+        let Some(i) = self.at(id).filter(|_| self.sizes().contains(&span)) else { return };
+        if self.0[i].span == span {
+            return;
+        }
         if self.0.len() == 2 {
             self.0[i].span = span;
             self.0[1 - i].span = 12 - span;
@@ -113,21 +125,27 @@ mod tests {
             l.add(id).unwrap();
         }
         assert_eq!(spans(&l), [4, 4, 4]);
-        l.resize("agenda", 1);
+        l.resize("agenda", 6);
         assert_eq!(spans(&l), [3, 6, 3]);
-        l.resize("agenda", 1);
+        l.resize("agenda", 8);
         assert_eq!(spans(&l), [3, 6, 3]);
-        l.resize("agenda", -1);
+        l.resize("agenda", 4);
         assert_eq!(spans(&l), [4, 4, 4]);
-        l.resize("weather", -1);
+        l.resize("weather", 3);
         assert_eq!(spans(&l), [3, 6, 3]);
         l.shift("cpu", -1);
         l.shift("weather", -1);
         assert_eq!(l.0.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["weather", "cpu", "agenda"]);
         l.remove("weather");
         assert_eq!(spans(&l), [6, 6]);
-        l.resize("cpu", 1);
+        l.resize("cpu", 8);
         assert_eq!(spans(&l), [8, 4]);
+        l.replace("agenda", "nowPlaying").unwrap();
+        assert_eq!((spans(&l), l.at("nowPlaying"), l.at("agenda")), (vec![8, 4], Some(1), None));
+        // One that is already placed isn't shown twice.
+        l.replace("nowPlaying", "cpu").unwrap();
+        assert_eq!(l.at("nowPlaying"), Some(1));
+        assert!(l.replace("agenda", "notes").is_err() && l.replace("cpu", "nope").is_err());
         l.add("memory").unwrap();
         l.add("network").unwrap();
         assert_eq!(spans(&l), [3, 3, 3, 3]);
