@@ -24,6 +24,6 @@
       },
     },
     event: { async listen(_, fn) { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); } },
-    window: { getCurrentWindow: () => ({ close: () => { window.windowClosed = true; } }) },
+    window: { getCurrentWindow: () => ({ label: 'panel', close: () => { window.windowClosed = true; } }) },
   };
 }

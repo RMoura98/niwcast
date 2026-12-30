@@ -2797,6 +2797,7 @@ dependencies = [
  "base64 0.22.1",
  "niwcast-feature",
  "niwcast-notes-snippets",
+ "niwcast-tray",
  "regex",
  "rusqlite",
  "serde",
@@ -2817,6 +2818,7 @@ dependencies = [
  "chrono-tz",
  "iana-time-zone",
  "niwcast-feature",
+ "niwcast-tray",
  "rrule",
  "serde",
  "ureq 3.6.1",
@@ -2969,6 +2971,13 @@ dependencies = [
  "url",
  "windows",
  "zip 2.6.1",
+]
+
+[[package]]
+name = "niwcast-tray"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
