@@ -1156,7 +1156,7 @@ fn link_inputs(links: &QuicklinkLibrary, id: &str, text: &str) -> Vec<Input> {
 }
 
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
-    let mut row = Row { inputs: c.inputs.clone(), subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
+    let mut row = Row { inputs: c.inputs.clone(), subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), has_icon: c.has_icon, ..command_row(id, &c.title, section) };
     if !c.kind.is_empty() {
         row.accessory = c.kind.clone();
     }

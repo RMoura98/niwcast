@@ -156,6 +156,8 @@ pub struct Command {
     pub keywords: Vec<String>,
     /// A name from the icon list in `ui/icons.js`, or an emoji.
     pub symbol: String,
+    /// The app then asks `icon(id)`. `symbol` shows until it arrives.
+    pub has_icon: bool,
     /// The grey word on the right of its row, such as `System Action`. Empty means `Command`.
     pub kind: String,
     /// The first runs on Enter and must have the id `open`. Empty means a plain `Open`.
