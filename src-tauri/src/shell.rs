@@ -77,6 +77,13 @@ impl Shell for AppShell {
         self.state().features.import(area, collection, key, value)
     }
 
+    fn restore(&self, area: &str, collection: &str, key: &str, value: &Value) -> Result {
+        if area == OWN {
+            return self.import_own(collection, key, Some(value));
+        }
+        self.state().features.restore(area, collection, key, value)
+    }
+
     fn run(&self, command: &str, query: &str) -> Result {
         let state = self.state();
         match state.results.run(&self.0, &results::row_of(command), "open", query) {
@@ -157,10 +164,18 @@ impl Shell for AppShell {
 
 const CLIPBOARD: &str = "clipboard";
 const FAVORITES: &str = "favorites";
+/// Only in a backup, and unticked there, since it holds what was typed.
+const LEARNING: &str = "learning";
+/// Only in sync.
+const FALLBACKS: &str = "fallbacks";
 
 fn own_collections(clipboard: bool) -> Vec<Collection> {
     let own = |id: &str, title: &str, sensitive| Collection { id: id.into(), title: title.into(), sensitive };
-    let mut all = vec![own(FAVORITES, "Favorites and Pinned Emoji", false)];
+    let mut all = vec![
+        own(FAVORITES, "Favorites and Pinned Emoji", false),
+        own(FALLBACKS, "Fallback Order", false),
+        own(LEARNING, "Launcher Learning", true),
+    ];
     if clipboard {
         all.push(own(CLIPBOARD, "Clipboard History", true));
     }
@@ -173,6 +188,8 @@ impl AppShell {
         let results = &self.state().results;
         match collection {
             FAVORITES => Ok(results.arranged().into_iter().map(|(which, ids)| (which.into(), json!(ids))).collect()),
+            FALLBACKS => Ok(BTreeMap::from([(FALLBACKS.into(), json!(results.fallback_settings()))])),
+            LEARNING => Ok(results.learned().into_iter().map(|(which, value)| (which.into(), value)).collect()),
             CLIPBOARD => {
                 let items = results.clipboard().ok_or("Clipboard history is off.")?.texts();
                 Ok(items.into_iter().map(|i| (i.id, json!({ "text": i.text, "createdAt": i.created_at, "pinnedAt": i.pinned_at }))).collect())
@@ -189,6 +206,12 @@ impl AppShell {
                 let ids: Vec<String> = serde_json::from_value(ids.clone()).map_err(|_| "Those favorites can't be read.")?;
                 results.arrange(key, ids)
             }
+            (FALLBACKS, value) => {
+                let new = value.map(|v| serde_json::from_value(v.clone())).transpose().map_err(|_| "That order can't be read.")?;
+                results.take_fallbacks(new.unwrap_or_default());
+                Ok(())
+            }
+            (LEARNING, Some(value)) => results.learn(key, value),
             (CLIPBOARD, None) => results.clipboard().ok_or("Clipboard history is off.")?.remove(key),
             (CLIPBOARD, Some(item)) => {
                 let text = item["text"].as_str().ok_or("That entry can't be read.")?;
