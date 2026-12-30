@@ -85,6 +85,8 @@ impl Run {
         let trimmed = s.log.len() > MAX_LOG;
         if trimmed {
             let cut = (s.log.len() - MAX_LOG * 3 / 4..).find(|i| s.log.is_char_boundary(*i)).unwrap_or(0);
+            // From a whole line on, so no colour code is cut in two.
+            let cut = s.log[cut..].find('\n').map_or(cut, |i| cut + i + 1);
             s.log.drain(..cut);
         }
         s.revision += 1;
@@ -176,9 +178,37 @@ pub fn start(
     Ok(run)
 }
 
+/// The log as it reads on screen: without colours, and with only the last state of a line that was redrawn.
+/// `output.js` draws it by the same rules.
+pub fn plain(log: &str) -> String {
+    let mut out = String::new();
+    for line in log.split_inclusive('\n') {
+        let (text, end) = line.strip_suffix('\n').map_or((line, ""), |l| (l, "\n"));
+        let text = text.trim_end_matches('\r');
+        let mut parts = text[text.rfind('\r').map_or(0, |i| i + 1)..].split('\u{1b}');
+        out.push_str(parts.next().unwrap_or(""));
+        for part in parts {
+            out.push_str(part.split_once('m').map_or("", |p| p.1));
+        }
+        out.push_str(end);
+    }
+    out
+}
+
 /// What a finished command has to say in one line.
-pub fn last_line(log: &str) -> Option<&str> {
-    log.lines().rev().map(str::trim).find(|l| !l.is_empty())
+pub fn last_line(text: &str) -> Option<&str> {
+    text.lines().rev().map(str::trim).find(|l| !l.is_empty())
+}
+
+/// The end of a long text, from a whole line on.
+pub fn tail(text: &str, limit: usize) -> &str {
+    let text = text.trim();
+    if text.len() <= limit {
+        return text;
+    }
+    let from = (text.len() - limit..).find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+    let end = &text[from..];
+    end.split_once('\n').map_or(end, |e| e.1)
 }
 
 /// The command's text in files of its own, deleted afterwards. As a file it needs no quoting at all.
@@ -191,11 +221,29 @@ const WRAPPER: &str = "try { [Console]::OutputEncoding = $OutputEncoding = New-O
     $global:LASTEXITCODE = 0\r\n\
     & (Join-Path $PSScriptRoot 'command.ps1') @args\r\n\
     if ($global:NiwcastOk) { exit 0 }\r\n\
+    if ($global:NiwcastOk -eq $false -and $LASTEXITCODE -eq 0 -and $Error.Count -and \
+        $Error[0].FullyQualifiedErrorId -eq 'CommandNotFoundException') { exit 127 }\r\n\
     if ($global:NiwcastOk -eq $false -and $LASTEXITCODE -eq 0) { exit 1 }\r\n\
     exit $LASTEXITCODE\r\n";
 /// Follows the command, on a line of its own. As in other shells, the last step decides whether it worked.
 /// Not reached after `exit`, whose code then counts.
 const LAST: &str = "\r\n$global:NiwcastOk = $?";
+/// What other shells answer when a command isn't found. PowerShell has no code of its own for it.
+pub const NOT_FOUND: i32 = 127;
+/// `@values` in a command: the same values as `@args`, for programs that aren't PowerShell. Before 7.3 PowerShell
+/// drops empty values and breaks quotes on the way to them, so there each value is quoted as Windows programs read it.
+const VALUES: &str = r#"$global:values = $args
+if ($PSNativeCommandArgumentPassing -notin 'Windows', 'Standard') {
+  $global:values = @($args | ForEach-Object { '"' + ("$_" -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' })
+}
+"#;
+/// `$python` in a command. Without Python, `python` is often only a link to the Microsoft Store.
+const PYTHON: &str = r#"$global:python = 'python'
+$NiwcastFound = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ((-not $NiwcastFound -or $NiwcastFound.Source -like '*\WindowsApps\*') -and (Get-Command py -CommandType Application -ErrorAction SilentlyContinue)) {
+  $global:python = 'py'
+}
+"#;
 
 impl Script {
     fn write(command: &CustomCommand, id: u64) -> Result<Self, String> {
@@ -208,7 +256,16 @@ impl Script {
         let bom = |text: &str| format!("\u{feff}{text}\r\n");
         let files = match command.shell {
             Shell::Cmd => vec![("command.cmd", format!("@echo off\r\nchcp 65001 >nul\r\n{}\r\n", crlf(&command.command)))],
-            _ => vec![("command.ps1", bom(&format!("{}{LAST}", command.command))), ("run.ps1", bom(WRAPPER))],
+            _ => {
+                let mut run = String::new();
+                for (word, text) in [("@values", VALUES), ("$python", PYTHON)] {
+                    if command.command.contains(word) {
+                        run.push_str(&crlf(text));
+                    }
+                }
+                run.push_str(WRAPPER);
+                vec![("command.ps1", bom(&format!("{}{LAST}", command.command))), ("run.ps1", bom(&run))]
+            }
         };
         for (name, text) in files {
             std::fs::write(script.folder.join(name), text).map_err(|e| format!("The command couldn't be prepared: {e}"))?;
@@ -252,10 +309,11 @@ impl Drop for Script {
     }
 }
 
-/// UTF-8 that may be cut anywhere, without terminal colour codes.
+/// UTF-8 that may be cut anywhere. Of a terminal's codes only whole colours and `\r` are kept.
 #[derive(Default)]
 struct Decoder {
     held: Vec<u8>,
+    code: String,
     escape: Escape,
 }
 
@@ -297,13 +355,29 @@ impl Decoder {
                 }
             }
         }
-        out.chars().filter(|c| self.keep(*c)).collect()
+        let mut kept = String::with_capacity(out.len());
+        for c in out.chars() {
+            if self.keep(c) {
+                kept.push(c);
+            } else if c == 'm' && self.code.ends_with('m') {
+                kept.push_str("\u{1b}[");
+                kept.push_str(&std::mem::take(&mut self.code));
+            }
+        }
+        kept
     }
 
     fn keep(&mut self, c: char) -> bool {
+        match (&self.escape, c) {
+            (Escape::Start, _) => self.code.clear(),
+            (Escape::Csi, '0'..='9' | ';' | 'm') if self.code.len() < 40 => self.code.push(c),
+            // Something else than a colour. This mark keeps it from ending like one.
+            (Escape::Csi, _) => self.code = " ".repeat(40),
+            _ => {}
+        }
         self.escape = match (&self.escape, c) {
             (Escape::None, '\u{1b}') => Escape::Start,
-            (Escape::None, _) => return c == '\n' || c == '\t' || !c.is_control(),
+            (Escape::None, _) => return matches!(c, '\n' | '\r' | '\t') || !c.is_control(),
             (Escape::Start, '[') => Escape::Csi,
             (Escape::Start, ']') => Escape::Osc,
             (Escape::Csi, '\u{40}'..='\u{7e}') | (Escape::Osc, '\u{7}') => Escape::None,
@@ -376,7 +450,7 @@ mod process {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -385,13 +459,21 @@ mod tests {
         let euro = "€".as_bytes();
         assert_eq!(d.push(&euro[..1]), "");
         assert_eq!(d.push(&[&euro[1..], b"\xff!"].concat()), "€\u{fffd}!");
-        assert_eq!(d.push(b"\x1b[31mred\x1b"), "red");
-        assert_eq!(d.push(b"[0m\r\n\x1b]0;title\x07x"), "\nx");
+        assert_eq!(d.push(b"\x1b[31mred\x1b"), "\x1b[31mred");
+        assert_eq!(d.push(b"[0m\r\n\x1b]0;title\x07x"), "\x1b[0m\r\nx");
+        assert_eq!(d.push(b"\x1b[2K\x1b[?25l\x1b[1;3"), "");
+        assert_eq!(d.push(b"2m!\x1b[?1m."), "\x1b[1;32m!.");
+    }
+
+    #[test]
+    fn plain_text() {
+        assert_eq!(plain("\x1b[31mred\x1b[0m\r\n10%\r50%\r\nup \x1b[1mm\r"), "red\n50%\nup m");
         assert_eq!(last_line("a\nb \n\n"), Some("b"));
+        assert_eq!((tail("one\ntwo\nthree\n", 8), tail("é", 1), tail(" x ", 9)), ("three", "", "x"));
     }
 
     /// These need PowerShell 7: set NIWCAST_TEST_PWSH to its path. On Windows they use the built-in one.
-    fn shell() -> Option<Shell> {
+    pub fn shell() -> Option<Shell> {
         if std::env::var_os("NIWCAST_TEST_PWSH").is_some() {
             Some(Shell::Pwsh)
         } else {
@@ -433,9 +515,25 @@ mod tests {
         assert_eq!((done.state, done.exit_code), (State::Succeeded, Some(0)));
     }
 
+    /// `sh` stands for any program that isn't PowerShell. `Legacy` is how every PowerShell before 7.3 passes values.
+    #[test]
+    #[cfg(unix)]
+    fn values_reach_other_programs() {
+        // No `*`: only outside Windows does PowerShell turn that into file names.
+        let list = ["", "a b", "say \"hi\"", r"C:\a b\", r#"\"x\\"#, "$HOME; `n", "é"];
+        let script = crate::testing::temp_dir("sh").join("list.sh");
+        std::fs::write(&script, "for a; do printf '[%s]' \"$a\"; done").unwrap();
+        for old in ["", "$PSNativeCommandArgumentPassing = 'Legacy'\n"] {
+            // After choosing the old way, the wrapper's lines have to run again.
+            let again = if old.is_empty() { "" } else { VALUES };
+            let Some(done) = run(&format!("{old}{again}& /bin/sh '{}' @values", script.display()), &list, None) else { return };
+            assert_eq!(done.log, list.map(|v| format!("[{v}]")).concat(), "{old}");
+        }
+    }
+
     #[test]
     fn exit_codes() {
-        for (text, code) in [("exit 3", 3), ("throw 'no'", 1), ("'x'; exit 0", 0), ("nosuchprogram", 1), ("nosuchprogram; 'x' # y", 0)] {
+        for (text, code) in [("exit 3", 3), ("throw 'no'", 1), ("'x'; exit 0", 0), ("nosuchprogram", 127), ("nosuchprogram; 'x' # y", 0)] {
             let Some(done) = run(text, &[], None) else { return };
             assert_eq!(done.exit_code, Some(code), "{text}: {}", done.log);
         }
