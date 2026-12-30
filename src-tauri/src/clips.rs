@@ -71,14 +71,21 @@ pub fn row(item: ClipItem, today: NaiveDate, default: &str) -> Row {
             actions.swap(0, at);
         }
     }
+    actions.push(act("paste-keep"));
+    if item.kind == ClipKind::Text {
+        actions.push(act("edit-clip"));
+    }
     actions.push(act(if item.pinned_at.is_some() { "unpin" } else { "pin" }));
     if ClipboardHistory::has_text_inside(&item) {
         actions.push(act("copy-text"));
     }
-    if item.kind == ClipKind::File {
-        actions.extend([act("reveal"), act("open-file"), act("copy-path")]);
+    if item.kind != ClipKind::Text {
+        actions.extend([act("reveal"), act("quick-look")]);
     }
-    actions.push(act("delete"));
+    if item.kind == ClipKind::File {
+        actions.extend([act("open-file"), act("copy-path")]);
+    }
+    actions.extend([act("delete"), act("delete-all")]);
     let (title, symbol): (String, String) = match item.kind {
         ClipKind::Image => ("Image".into(), "image".into()),
         ClipKind::File => (file_name(&item.text).to_string(), file_kind(&item.text).0.into()),
@@ -200,6 +207,11 @@ mod tests {
         assert_eq!((color.symbol.as_str(), color.section.as_str()), ("color:rgba(148, 82, 255, 1)", "Pinned"));
         let link = row(text("  https://a.example\n b ", TextForm::Link), today, "copy");
         assert_eq!((link.symbol.as_str(), link.title.as_str()), ("document", "https://a.example b"));
+        let ids = |row: &Row| row.actions.iter().map(|a| a.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&link), ["copy", "paste", "plain", "paste-keep", "edit", "pin", "delete", "delete-all"]);
+        let file = ClipItem { kind: ClipKind::File, form: None, ..text("C:\\a.zip", TextForm::Plain) };
+        let file = ids(&row(file, today, "paste"));
+        assert!(file.contains(&"quick-look".into()) && file.contains(&"folder".into()) && !file.contains(&"edit".into()));
     }
 
     #[test]

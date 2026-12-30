@@ -24,7 +24,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicIsize, Ordering},
+        atomic::{AtomicIsize, AtomicUsize, Ordering},
         Arc, Mutex, MutexGuard, RwLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -68,6 +68,19 @@ pub fn act(id: &str) -> Action {
         "copy" => ("Copy to Clipboard", "Ctrl+Enter"),
         "pin" => ("Pin Entry", "Ctrl+."),
         "delete" => ("Delete Entry", "Ctrl+X"),
+        "delete-all" => ("Delete All Entries", "Ctrl+Shift+X"),
+        "paste-keep" => ("Paste and Keep Window Open", "Alt+Enter"),
+        "edit-clip" => return Action::new("edit", "Edit Entry", "Ctrl+E"),
+        "quick-look" => ("Quick Look", "Ctrl+Y"),
+        "move-up" => ("Move Up in Pinned", "Ctrl+Alt+ArrowUp"),
+        "move-down" => ("Move Down in Pinned", "Ctrl+Alt+ArrowDown"),
+        "copy-deeplink" => ("Copy Deeplink", "Ctrl+Shift+C"),
+        "reset-ranking" => ("Reset Ranking", ""),
+        "hide" => ("Hide from Search", "Ctrl+Shift+H"),
+        "restart-app" => ("Restart Application", "Ctrl+R"),
+        "quit-app" => ("Quit Application", "Ctrl+Shift+Q"),
+        "force-quit-app" => ("Force Quit Application", "Ctrl+Alt+Shift+Q"),
+        "uninstall" => ("Uninstall Application", ""),
         _ => ("Open", "Enter"),
     };
     Action::new(id, label, keys)
@@ -96,12 +109,12 @@ fn symbol(command: &str) -> &'static str {
     }
 }
 
-pub struct Results(Arc<Shared>);
+pub struct Results(pub(crate) Arc<Shared>);
 
-struct Shared {
-    app: AppHandle,
-    engine: Mutex<Engine>,
-    apps: RwLock<HashMap<String, windows::App>>,
+pub(crate) struct Shared {
+    pub app: AppHandle,
+    pub engine: Mutex<Engine>,
+    pub apps: RwLock<HashMap<String, windows::App>>,
     scanned: Mutex<Option<Instant>>,
     app_items: Mutex<Vec<Item>>,
     /// Pages of the Windows Settings app.
@@ -110,27 +123,33 @@ struct Shared {
     clipboard: Mutex<Option<(ClipboardHistory, ClipboardWatcher)>>,
     /// The window to paste into.
     before: AtomicIsize,
+    /// The name of the app behind it.
+    pub target: Mutex<Option<String>>,
+    /// The emoji grid's columns after zooming. 0 follows the setting.
+    pub zoom: AtomicUsize,
+    /// Open windows, and when that was read.
+    pub open: Mutex<Option<(Instant, Vec<windows::OpenWindow>)>>,
     memory_path: PathBuf,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Unix seconds.
-fn now() -> f64 {
+pub(crate) fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 impl Shared {
-    fn save_memory(&self) {
+    pub fn save_memory(&self) {
         let memory = lock(&self.engine).memory();
         if let Err(e) = save(&self.memory_path, memory.as_bytes()) {
             self.app.state::<App>().log.write(format!("memory not saved: {e}"));
         }
     }
 
-    fn history(&self) -> Option<ClipboardHistory> {
+    pub fn history(&self) -> Option<ClipboardHistory> {
         lock(&self.clipboard).as_ref().map(|(history, _)| history.clone())
     }
 
@@ -189,6 +208,9 @@ impl Results {
             pages: windows::settings_pages(),
             clipboard: Mutex::default(),
             before: AtomicIsize::new(0),
+            target: Mutex::default(),
+            zoom: AtomicUsize::new(0),
+            open: Mutex::default(),
             memory_path,
         }))
     }
@@ -272,7 +294,9 @@ impl Results {
 
     /// Call just before the panel takes focus.
     pub fn opening(&self, app: &AppHandle) {
-        self.0.before.store(windows::focused_window(), Ordering::SeqCst);
+        let before = windows::focused_window();
+        self.0.before.store(before, Ordering::SeqCst);
+        self.opened_from(before);
         let region = region::read();
         {
             let settings = &mut lock(&self.0.engine).settings;
@@ -323,12 +347,14 @@ impl Results {
     }
 
     pub fn search(&self, features: &Features, view: &str, query: &str, filter: &str) -> Result<Vec<Row>, String> {
-        Ok(match view {
+        let mut rows = match view {
             "clipboard" => self.clipboard_rows(query, filter),
             "emoji" => self.emoji_rows(query, filter),
             "root" => self.root_rows(features, query),
-            _ => features.rows(view, query)?,
-        })
+            _ => return features.rows(view, query),
+        };
+        self.complete(features, view, &mut rows);
+        Ok(rows)
     }
 
     fn root_rows(&self, features: &Features, query: &str) -> Vec<Row> {
@@ -544,7 +570,7 @@ impl Results {
         history.search(query, filter).into_iter().take(CLIPS).map(|item| clips::row(item, today, &action)).collect()
     }
 
-    fn clip(&self, id: &str) -> Option<ClipItem> {
+    pub(crate) fn clip(&self, id: &str) -> Option<ClipItem> {
         let history = self.0.history()?;
         history.search("", ClipFilter::All).into_iter().find(|c| c.id == id)
     }
@@ -586,6 +612,9 @@ impl Results {
             lock(&self.0.engine).favorites.toggle(key);
             self.0.save_memory();
             return Ok(Outcome::Refresh);
+        }
+        if let Some(done) = self.run_row_action(app, id, action) {
+            return done;
         }
         match (kind, action) {
             ("cmd", _) => {
@@ -655,10 +684,10 @@ impl Results {
                 };
                 windows::set_clipboard_text(&text)?;
                 self.used("", rest);
-                if action == "copy" {
-                    Ok(Outcome::Close)
-                } else {
-                    self.paste(app)
+                match action {
+                    "copy" => Ok(Outcome::Close),
+                    "paste-keep" => self.paste_keeping_open(app),
+                    _ => self.paste(app),
                 }
             }
             ("clip", _) => {
@@ -672,10 +701,13 @@ impl Results {
                         Ok(Outcome::Close)
                     }
                     "copy-path" => history.copy_plain(rest).map(|_| Outcome::Close),
-                    "folder" => {
-                        show_in_folder(&self.clip(rest).ok_or("That entry is gone.")?.text)?;
-                        Ok(Outcome::Close)
+                    "folder" => self.show_clip(rest),
+                    "paste-keep" => {
+                        history.copy_in_place(rest)?;
+                        self.paste_keeping_open(app)
                     }
+                    // Its page asks first, or has a window of its own. None of these may end in a paste.
+                    "delete-all" | "edit" | "quick-look" => Err("Open Clipboard History for that.".into()),
                     "copy-text" => match history.text_inside(rest)? {
                         text if text.trim().is_empty() => Ok(Outcome::Status("No text found".into())),
                         text => windows::set_clipboard_text(&text).map(|_| Outcome::Close),
@@ -775,7 +807,7 @@ impl Results {
 
     /// `filter` is `all` or the title of a section, such as `Pinned` or `Food & Drink`.
     fn emoji_rows(&self, query: &str, filter: &str) -> Vec<Row> {
-        let columns = self.0.app.state::<App>().settings().emoji_columns;
+        let columns = self.columns();
         let engine = lock(&self.0.engine);
         let row = |hit: Hit, section: &str| {
             let pinned = matches!(&hit, Hit::Emoji { glyph, .. } if engine.emoji_pins.contains(glyph));
@@ -937,7 +969,7 @@ fn emoji_row(hit: Hit, section: &str, pinned: bool) -> Option<Row> {
 }
 
 /// What a row goes by among the favorites. None for rows that can't be one.
-fn favorite_key(row: &str) -> Option<&str> {
+pub(crate) fn favorite_key(row: &str) -> Option<&str> {
     match row.split_once(':')? {
         ("app" | "cmd" | "win", _) => Some(row),
         // Only commands. A feature's other rows, such as files, come from the feature, which keeps its own favorites.
@@ -958,7 +990,7 @@ fn download(url: &str) -> Result<String, (bool, String)> {
     answer.body_mut().with_config().limit(1024 * 1024).read_to_string().map_err(failed)
 }
 
-fn show_in_folder(path: &str) -> Result<(), String> {
+pub(crate) fn show_in_folder(path: &str) -> Result<(), String> {
     let mut explorer = std::process::Command::new("explorer.exe");
     // Explorer reads this its own way, so the usual quoting of arguments would break it.
     #[cfg(windows)]

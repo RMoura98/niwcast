@@ -73,9 +73,15 @@ fn top_level_label(host: &str) -> Option<&str> {
         .then_some(tld)
 }
 
+/// Colours follow Tinycast's `Features/Clipboard/Model/ColorValue.swift`.
 fn is_color(token: &str) -> bool {
+    let is_hex = |t: &str| t.bytes().all(|b| b.is_ascii_hexdigit());
     if let Some(hex) = token.strip_prefix('#') {
-        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit());
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && is_hex(hex);
+    }
+    // Without the `#` it needs a letter, or every six-digit number would be a colour.
+    if token.len() == 6 && is_hex(token) {
+        return token.contains(|c: char| c.is_ascii_alphabetic());
     }
     if token.len() > 64 {
         return false;
@@ -106,6 +112,10 @@ mod tests {
             ("hsl(120deg 50% 50% / 0.5)", Color),
             ("#hello", Plain),
             ("#12345", Plain),
+            ("FF5733", Color),
+            ("645075", Plain),
+            ("FF573", Plain),
+            ("follow", Plain),
             ("https://example.com/a?b", Link),
             ("vscode://file/x", Link),
             ("example.com/path", Link),

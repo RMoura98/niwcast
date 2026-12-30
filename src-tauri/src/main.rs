@@ -9,6 +9,7 @@ mod panel;
 mod paths;
 mod region;
 mod results;
+mod row_actions;
 mod settings;
 mod shell;
 
@@ -87,7 +88,7 @@ fn info(app: AppHandle, state: State<App>) -> Value {
         "hotkey": settings.hotkey,
         "clipboardHistory": settings.clipboard_history,
         "emojiSearch": settings.emoji_search,
-        "emojiColumns": settings.emoji_columns,
+        "emojiColumns": state.results.columns(),
         "escapeCloses": settings.escape_key == "closeAndPopToRoot",
         // Its other commands only exist while AI is on.
         "asksAi": state.features.commands().iter().any(|(id, _)| id == "f:ai/quick-ai"),
@@ -156,6 +157,14 @@ fn clip_detail(state: State<App>, id: String) -> Option<Value> {
     state.results.clip_detail(&id)
 }
 
+/// What the clipboard page does with an entry. See `Results::clip_tool`.
+#[tauri::command(async)]
+fn clip_tool(app: AppHandle, state: State<App>, id: String, tool: String, value: Value) -> Result<Value, String> {
+    let done = state.results.clip_tool(&app, &id, &tool, value);
+    state.log.write(format!("clip {tool} {}", if done.is_ok() { "ok" } else { "failed" }));
+    done
+}
+
 /// From a feature's own page.
 #[tauri::command(async)]
 fn feature_call(state: State<App>, area: String, method: String, args: Value) -> Result<Value, String> {
@@ -212,7 +221,7 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, run, hide, slim, ui_ready, feature_call, features::fit_window])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, hide, slim, ui_ready, feature_call, features::fit_window])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));

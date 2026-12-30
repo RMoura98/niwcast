@@ -293,6 +293,11 @@ impl Settings {
         self.0.open_link(address);
     }
 
+    /// Whether `copy_link` has a link to copy.
+    pub fn has_link(&self, command: &str) -> bool {
+        links::url_for(command).is_some()
+    }
+
     pub fn copy_link(&self, command: &str) -> Result {
         let link = links::url_for(command).ok_or("That command can't be opened from a link.")?;
         self.0.host.copy_text(&link)
