@@ -17,6 +17,7 @@ const VIEWS = {
 };
 const COLUMNS = 10;
 let view = 'root', rows = [], selected = 0, ticket = 0, menu = null, info = { version: '', hotkey: '', problems: [] };
+let slim = false; // Compact mode's bar, before it grows into the full panel.
 let custom = null, strips = []; // A feature's own view, and what features show above an empty search.
 let pointer = null; // Ignore hover until the mouse really moves, so rows appearing under it are not picked.
 
@@ -124,6 +125,20 @@ function select(i, scroll = true) {
   if (view === 'emoji') status(row.title);
 }
 
+function setSlim(on) {
+  if (on === slim) return;
+  slim = on;
+  document.body.classList.toggle('slim', on);
+  invoke('slim', { on });
+}
+const light = matchMedia('(prefers-color-scheme: light)');
+function look() {
+  const theme = info.appearance === 'system' ? (light.matches ? 'light' : 'dark') : info.appearance;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.toggleAttribute('data-glass', !!info.glass);
+}
+light.addEventListener('change', look);
+
 const actionsNow = () => custom
   ? custom.actions
   : (rows[selected]?.actions ?? []).map((a) => ({ ...a, run: () => act(a.id) }));
@@ -149,6 +164,10 @@ async function search(keep = false) {
 function open(next, query = '') {
   closeCustom();
   view = next;
+  const small = !!info.compact && next === 'root' && !query;
+  slim = small; // The window already has this size when the panel opens.
+  document.body.classList.toggle('slim', small);
+  invoke('slim', { on: small });
   $('back').hidden = view === 'root';
   $('logo').hidden = view !== 'root';
   $('query').placeholder = VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search...';
@@ -267,6 +286,7 @@ function about() {
   status(`Niwcast ${info.version}. AGPL-3.0, based in part on Tinycast.`);
 }
 function toggleMenu(kind) {
+  if (slim) setSlim(false);
   if (menu?.kind === kind) return closeMenu();
   const actions = actionsNow();
   if (kind === 'actions' && !actions.length) return;
@@ -324,6 +344,7 @@ function escape() {
   if (custom && guard(() => custom.view.back?.(custom.ctx))) return;
   if ($('query').value && !$('query').hidden) { $('query').value = ''; return search(); }
   if (view !== 'root') return open('root');
+  if (info.compact && !slim) return setSlim(true);
   return invoke('hide');
 }
 
@@ -362,6 +383,14 @@ document.addEventListener('keydown', (e) => {
     document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
     return guard(() => stripFocus.home.focus?.(stripFocus.ctx));
   }
+  if (slim) {
+    const slots = [...$('slots').children], at = slots.indexOf(document.activeElement);
+    if (key === 'ArrowDown') { stop(); setSlim(false); return $('query').focus(); }
+    if (key === 'ArrowRight') { stop(); return (slots[at + 1] ?? slots.at(-1)).focus(); }
+    if (key === 'ArrowLeft') { stop(); return (slots[at - 1] ?? $('query')).focus(); }
+    if (key === 'Enter') { stop(); return at < 0 ? setSlim(false) : slots[at].click(); }
+    if (key.length === 1) $('query').focus();
+  }
   const n = rows.length, step = view === 'emoji' ? COLUMNS : 1;
   const go = (to) => { stop(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
   if (key === 'ArrowDown') go(step === 1 && selected === n - 1 ? 0 : selected + step);
@@ -381,7 +410,7 @@ document.addEventListener('keydown', (e) => {
 });
 let pending = null;
 async function enter() { await pending; act(); }
-$('query').addEventListener('input', () => { closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
+$('query').addEventListener('input', () => { if ($('query').value) setSlim(false); closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
 $('menu-query').addEventListener('input', drawMenu);
 $('back').onclick = () => { if (!(custom && guard(() => custom.view.back?.(custom.ctx)))) open('root'); };
 $('menu-button').onclick = () => toggleMenu('app');
@@ -398,6 +427,16 @@ $('back').append(drawing('back'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
 listen('panel-reset', ({ payload }) => { pointer = null; open(payload || 'root'); });
+for (const [name, label] of [['clipboard', 'Clipboard History'], ['emoji', 'Search Emoji']]) {
+  const button = el('button');
+  button.type = 'button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.append(drawing(name));
+  button.onclick = () => open(name);
+  $('slots').append(button);
+}
+listen('look-changed', async () => { info = await invoke('info'); look(); });
 listen('panel-hidden', closeCustom);
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
-invoke('info').then(async (i) => { info = i; await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));
+invoke('info').then(async (i) => { info = i; look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));
