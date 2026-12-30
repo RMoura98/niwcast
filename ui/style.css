@@ -22,7 +22,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 
 #panel { height: 100%; display: grid; grid-template-rows: 64px 1fr 40px; position: relative; }
 header { display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); }
-#logo { width: 22px; height: 22px; }
+#glass { width: 24px; display: grid; place-items: center; color: var(--dim); }
+#glass svg { pointer-events: none; }
 #back { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--select); }
 #query { flex: 1; font-size: 18px; font-weight: 400; height: 36px; user-select: text; }
 ::placeholder { color: var(--faint); opacity: 1; }
