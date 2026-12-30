@@ -42,6 +42,7 @@ Hold to talk works with the command's ordinary hotkey: the feature sees by itsel
 | `cancelDownload`, `setEnabled` | `{ on }` for the second | |
 
 Events: `models` (same shape as the call; about 5 a second during a download), `phase`, `levels` (21 numbers from 0 to 1).
+`microphoneBlocked` answers whether Windows' privacy switches keep the microphone from desktop apps. It opens nothing.
 A settings page can build Tinycast's download row from `models`, `download`, `cancelDownload` and `remove`.
 
 ## Settings
