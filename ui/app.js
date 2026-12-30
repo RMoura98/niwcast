@@ -46,6 +46,7 @@ const filterNow = () => filters()?.find(([id]) => id === filter);
 let view = 'root', rows = [], selected = 0, ticket = 0, menu = null, info = { version: '', hotkey: '', problems: [] };
 let slim = false; // Compact mode's bar, before it grows into the full panel.
 let custom = null, strips = []; // A feature's own view, and what features show above an empty search.
+let asked = null; // The row that `ask` is about, while its title is all that is typed.
 let pointer = null; // Ignore hover until the mouse really moves, so rows appearing under it are not picked.
 
 const status = (text = '', error = false) => {
@@ -252,6 +253,7 @@ function select(i, scroll = true) {
   preview();
   niwcast.extras?.selected(row);
   $('query').setAttribute('aria-activedescendant', node ? node.id : '');
+  rowInputs();
   if (!row) return;
   node.setAttribute('aria-selected', 'true');
   if (scroll) i === 0 ? ($('list').scrollTop = 0) : node.scrollIntoView({ block: 'nearest' });
@@ -304,6 +306,117 @@ function copied(ms) {
   return `${date} at ${at.toLocaleTimeString()}`;
 }
 
+// Fields beside the search field, for a row or a page that needs values. The words above `ctx.inputs` say how a page uses them.
+// Behaviour ported from Tinycast (AGPL-3.0): Tinycast/Palette/RootPaletteView.swift and Tinycast/DesignSystem/InlineArgumentFields.swift
+const given = new Map(); // What was typed for each row, until the panel opens afresh.
+let inputs = null; // { key, list, nodes, values, shape }
+const inputAt = () => inputs?.nodes.indexOf(document.activeElement) ?? -1;
+/** `beside` keeps the search field at full width. `sign` is the row's symbol. */
+function drawInputs(key, list = [], { values, beside = false, sign } = {}) {
+  if (!list.length) {
+    if (!inputs) return;
+    const inside = inputAt() >= 0;
+    inputs = null;
+    $('inputs').hidden = true;
+    $('inputs').replaceChildren();
+    $('query').closest('header').classList.remove('asking');
+    placeholder();
+    if (inside) focusField();
+    return;
+  }
+  const shape = JSON.stringify([key, list, beside]);
+  if (inputs?.shape === shape && !values) return;
+  const inside = inputAt() >= 0;
+  if (!given.has(key)) given.set(key, Object.fromEntries(list.map((a) => [a.id, a.value ?? ''])));
+  const now = given.get(key);
+  // What is typed behind a quicklink's alias lands in its first field.
+  list.forEach((a) => {
+    const before = inputs?.key === key ? inputs.list.find((b) => b.id === a.id)?.value : '';
+    if ((a.value ?? '') !== (before ?? '')) now[a.id] = a.value ?? '';
+    now[a.id] ??= '';
+  });
+  Object.assign(now, values);
+  const nodes = list.map((a) => {
+    const node = el(a.options?.length ? 'button' : 'input'), label = a.label || a.id;
+    const owed = () => node.classList.toggle('missing', !a.isOptional && !now[a.id]);
+    node.title = `${label} (${a.isOptional ? 'optional' : 'required'})`;
+    node.setAttribute('aria-label', node.title);
+    node.style.width = `${Math.min(Math.max(label.length * 7 + 50, 88), 176)}px`;
+    if (a.options?.length) {
+      node.type = 'button';
+      node.setAttribute('aria-haspopup', 'menu');
+      const show = () => {
+        node.classList.toggle('blank', !now[a.id]);
+        node.replaceChildren(el('span', '', a.options.find(([value]) => value === now[a.id])?.[1] ?? label), drawing('chevron'));
+      };
+      node.choose = (value) => { now[a.id] = value; show(); owed(); };
+      node.onclick = () => { node.focus(); toggleMenu('choice'); };
+      show();
+    } else {
+      Object.assign(node, { type: a.isSecret ? 'password' : 'text', value: now[a.id], placeholder: label, autocomplete: 'off', spellcheck: false });
+      node.oninput = () => { now[a.id] = node.value; if (node.classList.contains('missing')) owed(); };
+    }
+    // Red only after it was left empty.
+    node.onblur = () => { if (document.hasFocus() && menu?.kind !== 'choice') owed(); };
+    return node;
+  });
+  inputs = { key, list, nodes, values: now, shape };
+  const mark = !beside && sign && SHAPES[sign] ? drawing(sign) : null;
+  mark?.classList.add('sign');
+  $('inputs').replaceChildren(...(mark ? [mark] : []), ...nodes);
+  $('inputs').hidden = false;
+  $('query').closest('header').classList.toggle('asking', !beside);
+  placeholder();
+  if (inside) focusField();
+}
+/** What the selected row asks for. The compact bar has no room for it. */
+function rowInputs() {
+  const row = rows[selected];
+  if (!custom) drawInputs(row?.id, slim ? [] : row?.inputs, { sign: row?.symbol });
+}
+/** Goes to the first field that still needs a value. False when none does. */
+function askMissing() {
+  const at = inputs?.list.findIndex((a) => !a.isOptional && !inputs.values[a.id]) ?? -1;
+  if (at < 0) return false;
+  setSlim(false);
+  inputs.nodes[at].focus();
+  return true;
+}
+/** Tab and the arrow keys at a field's edge go round: the search field, each field, and back. */
+function nextInput(back) {
+  const stops = [$('query'), ...inputs.nodes], to = stops[(Math.max(0, inputAt() + 1) + (back ? stops.length - 1 : 1)) % stops.length];
+  to.focus();
+  to.select?.();
+}
+/** True when the key was for the fields. */
+function inputKey(e, key) {
+  if (!inputs) return false;
+  const at = inputAt(), node = inputs.nodes[at], field = document.activeElement;
+  if (at < 0 && field !== $('query')) return false;
+  if (key === 'Tab' || key === 'Shift+Tab') { nextInput(e.shiftKey); return true; }
+  const typing = field.tagName === 'INPUT', empty = field.selectionStart === field.selectionEnd;
+  if (key === 'ArrowRight' && (!typing || (empty && field.selectionEnd === field.value.length))) { nextInput(false); return true; }
+  if (at < 0) return false;
+  if (key === 'ArrowLeft' && (!typing || (empty && field.selectionStart === 0))) { nextInput(true); return true; }
+  if (!typing && (key === ' ' || (key === 'Enter' && !inputs.values[inputs.list[at].id]))) { node.click(); return true; }
+  return false;
+}
+// The field beside typed text has no room for words of its own.
+let hint = '';
+function placeholder(text = hint) {
+  hint = text;
+  $('query').placeholder = $('query').closest('header').classList.contains('asking') ? '' : hint;
+}
+/** The main search on one row alone, with the cursor in the first field it needs. */
+async function ask({ id, values }) {
+  const row = await invoke('row', { id });
+  if (!row) return status('That is no longer available.', true);
+  asked = { id, title: row.title };
+  await open('root', row.title);
+  drawInputs(row.id, row.inputs, { sign: row.symbol, values });
+  askMissing();
+}
+
 function drawFilter() {
   const now = filterNow();
   $('filter').hidden = !now;
@@ -322,6 +435,7 @@ function setSlim(on) {
   slim = on;
   document.body.classList.toggle('slim', on);
   invoke('slim', { on });
+  rowInputs();
 }
 const light = matchMedia('(prefers-color-scheme: light)');
 function look() {
@@ -350,7 +464,7 @@ function drawSlots() {
 
 const cap = (key) => ({ Enter: '↵', ArrowUp: '↑', ArrowDown: '↓' }[key] ?? key);
 const actionsNow = () => custom || stripFocus
-  ? (custom ?? stripFocus).actions
+  ? (custom ?? stripFocus).actions.map((a, i) => (i || !custom || !inputs ? a : { ...a, run: () => { if (!askMissing()) a.run(); } }))
   : (rows[selected]?.actions ?? []).map((a) => ({ ...a, run: () => act(a.id) }));
 function footer() {
   const [first] = actionsNow();
@@ -363,7 +477,9 @@ async function search(keep = false) {
   drawStrips();
   if (custom) return void guard(() => custom.view.query?.($('query').value, custom.ctx));
   try {
-    const found = await invoke('search', { view, query: $('query').value, filter });
+    const query = $('query').value, alone = view === 'root' && asked?.title === query ? await invoke('row', { id: asked.id }) : null;
+    if (!alone) asked = null;
+    const found = alone ? [alone] : await invoke('search', { view, query, filter });
     if (mine !== ticket) return; // A newer keystroke already asked again.
     rows = found;
     if (!keep) selected = 0;
@@ -383,7 +499,7 @@ function open(next, query = '') {
   invoke('slim', { on: small });
   $('back').hidden = view === 'root';
   $('glass').hidden = view !== 'root';
-  $('query').placeholder = VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search…';
+  placeholder(VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search…');
   $('query').value = query;
   status(view === 'root' ? info.problems[0] : '', view === 'root' && info.problems.length > 0);
   closeMenu();
@@ -410,7 +526,7 @@ function context(area, onActions) {
     open: (name) => open(`${area}/${name}`),
     setQuery(text) { $('query').value = text; return search(); },
     status,
-    placeholder(text) { $('query').placeholder = text; },
+    placeholder,
     actions: listed,
     searchVisible(show) { $('query').hidden = !show; if (show) $('query').focus(); },
     release() { stops.forEach((stop) => stop()); },
@@ -420,6 +536,7 @@ function openCustom(name) {
   const area = name.split('/')[0], root = el('div', `f-${area}`);
   const view = pages.get(name);
   rows = [];
+  drawInputs();
   $('list').replaceChildren(root);
   $('list').classList.add('custom');
   const ctx = context(area, (actions) => { if (custom?.ctx === ctx) { custom.actions = actions; footer(); } });
@@ -430,6 +547,13 @@ function openCustom(name) {
     filter = id;
     drawFilter();
   };
+  // `inputs(key, list, values)` shows a field beside the search field for each of `list`, which has the shape of `Input` in
+  // the feature crate: `{ id, label, options, isOptional, isSecret, value }`. `key` names the row they belong to: what was typed
+  // stays with it. `values` fills some in. An empty list takes them away. The first action waits until every required one is
+  // filled. Others check with `missing()`, which goes to the first empty one and says true. `values()` reads them.
+  ctx.inputs = (key, list, values) => { if (custom?.ctx === ctx) drawInputs(`${name} ${key}`, list, { values, beside: true }); };
+  ctx.missing = () => custom?.ctx === ctx && askMissing();
+  ctx.values = () => (custom?.ctx === ctx && inputs ? { ...inputs.values } : {});
   footer();
   guard(() => view.mount(root, ctx));
 }
@@ -440,6 +564,7 @@ function closeCustom() {
   custom = null;
   guard(() => view.unmount?.());
   ctx.release();
+  drawInputs();
   $('list').classList.remove('custom');
   $('list').replaceChildren();
 }
@@ -484,10 +609,13 @@ async function act(action, id) {
   const wanted = action ?? (row.actions ? row.actions[0]?.id : 'open');
   if (!wanted) return;
   closeMenu();
+  const mine = !id && inputs?.key === row.id;
+  if (mine && wanted === row.actions?.[0]?.id && askMissing()) return;
   if (!id && niwcast.extras?.act(row, wanted)) return;
   try {
-    const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value });
+    const done = await invoke('run', { id: row.id, action: wanted, query: $('query').value, values: mine ? inputs.values : null });
     if (done.kind === 'view') { if (view === 'root') typed = $('query').value; await open(done.value, row.id === 'fallback:fallback:search-files' ? typed : ''); }
+    else if (done.kind === 'ask') await ask(done.value);
     else if (done.kind === 'fill') { $('query').value = done.value; await search(); }
     else if (done.kind === 'refresh') {
       if (view === 'calculator') status(); // "Press again" has been answered.
@@ -516,16 +644,22 @@ function toggleMenu(kind) {
   const actions = actionsNow();
   if ((kind === 'actions' && !actions.length) || (kind === 'filter' && !filters())) return;
   closeMenu();
-  menu = kind === 'filter'
+  const field = kind === 'choice' && inputs.nodes[inputAt()], input = field && inputs.list[inputs.nodes.indexOf(field)];
+  if (kind === 'choice' && !field) return;
+  menu = kind === 'choice'
+    ? { kind, field, heading: input.label, all: [...(input.isOptional ? [['', 'None']] : []), ...input.options]
+        .map(([value, label]) => ({ label, plain: true, on: (inputs.values[input.id] ?? '') === value, run: () => { field.choose(value); closeMenu(); } })) }
+    : kind === 'filter'
     ? { kind, all: filters().map(([id, label, symbol], i, [first]) => ({ label, symbol, on: id === filter, divider: i === 1 && first[0] === 'all', run: () => setFilter(id) })) }
     : kind === 'app'
     ? { kind, heading: `Niwcast v${info.version}`, all: grouped(APP_MENU()) }
     : { kind, heading: custom || stripFocus ? 'Actions' : rows[selected].title, all: grouped(actions.map((a) => ({ id: a.id, label: a.label, symbol: a.id, keys: a.keys, divider: a.divider, destructive: DESTRUCTIVE.test(a.id), run: () => { closeMenu(); a.run(); } }))) };
-  $('menu').className = { app: 'left', actions: 'right', filter: 'top' }[kind];
-  $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind]).setAttribute('aria-expanded', 'true');
+  $('menu').className = { app: 'left', actions: 'right', filter: 'top', choice: 'top choice' }[kind];
+  $('menu').style.left = field ? `${Math.max(8, Math.min(field.getBoundingClientRect().left, innerWidth - 228))}px` : '';
+  (field || $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind])).setAttribute('aria-expanded', 'true');
   $('menu').hidden = false;
   drawMenu();
-  if (kind === 'filter') pick(Math.max(0, menu.all.findIndex((item) => item.on)));
+  if (kind === 'filter' || kind === 'choice') pick(Math.max(0, menu.all.findIndex((item) => item.on)));
   $('menu-query').focus();
 }
 function leaveMenu() {
@@ -537,13 +671,15 @@ function leaveMenu() {
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 function closeMenu() {
   if (!menu) return;
+  const { field } = menu;
   menu = null;
   leaveMenu();
+  field?.removeAttribute('aria-expanded');
   $('menu-query').value = '';
   $('menu-button').removeAttribute('aria-expanded');
   $('actions-button').removeAttribute('aria-expanded');
   $('filter').removeAttribute('aria-expanded');
-  focusField();
+  field?.isConnected ? field.focus() : focusField();
 }
 function drawMenu() {
   const q = $('menu-query').value.trim().toLowerCase();
@@ -556,7 +692,8 @@ function drawMenu() {
     const keys = el('span', 'keys');
     (item.keys ?? []).forEach((k) => keys.append(el('kbd', '', cap(k))));
     if (item.on) keys.append(drawing('check'));
-    node.append(drawing(SHAPES[item.symbol] ? item.symbol : 'open'), el('span', 'title', item.label), keys);
+    if (!item.plain) node.append(drawing(SHAPES[item.symbol] ? item.symbol : 'open'));
+    node.append(el('span', 'title', item.label), keys);
     node.onmousemove = (e) => { if (moved(e)) pick(i); };
     node.onclick = () => item.run();
     $('menu-list').append(node);
@@ -579,6 +716,7 @@ function escape() {
     $('menu-query').value = '';
     return drawMenu();
   }
+  if (inputAt() >= 0) return $('query').focus();
   if (custom && guard(() => custom.view.back?.(custom.ctx))) return;
   if ($('query').value && !$('query').hidden) { $('query').value = ''; return search(); }
   if (view !== 'root' && !info.escapeCloses) return open('root');
@@ -601,6 +739,7 @@ document.addEventListener('keydown', (e) => {
     else if (key === 'Enter') { stop(); menu.items[menu.at]?.run(); }
     return;
   }
+  if (inputKey(e, key)) return stop();
   if (stripFocus) {
     if (guard(() => stripFocus.home.key?.(e, stripFocus.ctx))) return stop();
     if (key === 'ArrowDown') { stop(); stripFocus = null; $('query').focus(); select(selected); return footer(); }
@@ -612,6 +751,7 @@ document.addEventListener('keydown', (e) => {
     if (guard(() => custom.view.key?.(e, custom.ctx))) return stop();
     const mine = custom.actions.find((a, i) => (i === 0 && key === 'Enter') || (a.keys ?? []).join('+') === key);
     // Enter in a feature's own text box types a new line.
+    if (mine === custom.actions[0] && mine && askMissing()) return stop();
     if (mine && !(key === 'Enter' && document.activeElement.tagName === 'TEXTAREA')) { stop(); return mine.run(); }
     if (key === 'Backspace' && document.activeElement === $('query') && !$('query').value) { stop(); escape(); }
     return;
@@ -620,6 +760,7 @@ document.addEventListener('keydown', (e) => {
     stop();
     [stripFocus] = strips;
     document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
+    drawInputs();
     guard(() => stripFocus.home.focus?.(stripFocus.ctx));
     return footer();
   }
@@ -638,7 +779,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   const n = rows.length, step = view === 'emoji' ? COLUMNS : 1;
-  const go = (to) => { stop(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
+  const go = (to) => { stop(); if (inputAt() >= 0) $('query').focus(); if (n) select(Math.max(0, Math.min(n - 1, to))); };
   if (view === 'emoji' && (key === 'ArrowDown' || key === 'ArrowUp')) go(gridMove(key === 'ArrowDown'));
   else if (key === 'ArrowDown') go(selected + step);
   else if (key === 'ArrowUp') go(selected - step);
@@ -650,10 +791,10 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'Tab' && (view !== 'root' || info.clipboardHistory)) { stop(); open(view === 'root' ? 'clipboard' : 'root', $('query').value); }
   else if (key === 'Tab' || key === 'Shift+Tab') stop();
   else if (key === 'Enter') { stop(); enter(); }
-  else if (key === 'Backspace' && view !== 'root' && !$('query').value) { stop(); open('root'); }
+  else if (key === 'Backspace' && view !== 'root' && !$('query').value && inputAt() < 0) { stop(); open('root'); }
   else {
     const action = rows[selected]?.actions.find((a) => a.keys.length > 1 && a.keys.join('+') === key);
-    if (action && !(key === 'Ctrl+X' && $('query').selectionStart !== $('query').selectionEnd)) { stop(); act(action.id); }
+    if (action && !(key === 'Ctrl+X' && document.activeElement.selectionStart !== document.activeElement.selectionEnd)) { stop(); act(action.id); }
     else if (e.ctrlKey && ['R', 'P', 'F', 'G', 'J', 'U', 'S', 'O', 'H', 'N', 'T', 'W'].includes(e.key.toUpperCase()) || key === 'F5' || key === 'F3') stop(); // Browser shortcuts.
   }
 });
@@ -689,7 +830,7 @@ $('actions-button').onclick = () => toggleMenu('actions');
 $('filter').onclick = () => toggleMenu('filter');
 $('primary').onclick = () => actionsNow()[0]?.run();
 document.addEventListener('mousedown', (e) => {
-  if (menu && !e.target.closest('#menu, #menu-button, #actions-button, #filter')) closeMenu();
+  if (menu && !e.target.closest('#menu, #menu-button, #actions-button, #filter') && !menu.field?.contains(e.target)) closeMenu();
   if (!custom && !e.target.closest('input, #preview pre, #preview code')) e.preventDefault(); // Typing always goes to the search field.
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -709,7 +850,7 @@ const { listen } = window.__TAURI__.event;
 let closed = true; // The panel opens with an animation, but not when it only changes its page.
 new ResizeObserver(edges).observe($('list'));
 listen('panel-reset', async ({ payload }) => {
-  const { view: next, query, keep } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
+  const { view: next, query, keep, ask: wanted } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
   if (closed) {
     closed = false;
@@ -717,6 +858,8 @@ listen('panel-reset', async ({ payload }) => {
     void $('panel').offsetWidth; // Starts the animation again.
     $('panel').classList.add('enter');
   }
+  if (!keep) { drawInputs(); given.clear(); asked = null; }
+  if (wanted) return ask(wanted);
   if (!keep) return open(next, query);
   const at = selected;
   await open(view, $('query').value);

@@ -16,7 +16,7 @@ use niwcast_core::{
     quicklinks::QuicklinkLibrary,
     Engine, Fallback, Hit, Item,
 };
-use niwcast_feature::{Action, Outcome, Row, Value};
+use niwcast_feature::{Action, Input, Outcome, Row, Value, Values};
 use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
@@ -495,6 +495,23 @@ impl Results {
         rows
     }
 
+    /// One command's or quicklink's row, also when search would not list it.
+    pub fn row_by_id(&self, features: &Features, id: &str) -> Option<Row> {
+        let mut rows = vec![match id.strip_prefix("link:") {
+            Some(link) => {
+                let hit = lock(&self.0.engine).quicklink_row(link)?;
+                self.row(hit, &[])?
+            }
+            None => {
+                let commands = features.commands();
+                let (_, command) = commands.iter().find(|(known, _)| known == id)?;
+                feature_row(id, command, "Results")
+            }
+        }];
+        self.complete(features, "root", &mut rows);
+        rows.pop()
+    }
+
     fn row(&self, hit: Hit, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
         Some(match hit {
             Hit::Calculation { result } => self.calc_row(result),
@@ -542,11 +559,12 @@ impl Results {
             Hit::Quicklink { id, name, icon, text, .. } => Row {
                 id: format!("link:{id}"),
                 title: name,
-                subtitle: text,
+                subtitle: text.clone(),
                 accessory: "Quicklink".into(),
                 section: "Results".into(),
                 symbol: icon.unwrap_or("link".into()),
                 actions: vec![act("link"), act("edit-link"), act("copy-link")],
+                inputs: link_inputs(&lock(&self.0.engine).quicklinks, &id, &text),
                 ..Row::default()
             },
             hit @ Hit::Emoji { .. } => emoji_row(hit, "Emoji", false)?,
@@ -755,7 +773,7 @@ impl Results {
         Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
     }
 
-    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
+    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome, String> {
         let (kind, rest) = id.split_once(':').unwrap_or((id, ""));
         if let ("move-up" | "move-down", Some(key)) = (action, favorite_key(id)) {
             self.move_favorite(&app.state::<App>().features, key, action == "move-up");
@@ -776,8 +794,8 @@ impl Results {
                 Ok(done)
             }
             ("f", _) => {
-                let done = app.state::<App>().features.run(rest, action, query)?;
-                if action == "open" {
+                let done = app.state::<App>().features.run_with(rest, action, query, values)?;
+                if action == "open" && !matches!(done, Outcome::Ask { .. }) {
                     self.used(query, id);
                 }
                 Ok(done)
@@ -801,6 +819,7 @@ impl Results {
                 self.used(query, id);
                 Ok(Outcome::Close)
             }
+            ("link", _) if !values.is_empty() => self.open_link(rest, action, "", query, values),
             ("link", _) => self.open_quicklink(rest, action, query),
             ("fallback", "configure") => Ok(Outcome::View("fallbacks".into())),
             ("fallback", _) if rest.starts_with("fallback:") => {
@@ -815,7 +834,7 @@ impl Results {
                 }
             }
             ("choice", _) => self.change_fallback(rest, action),
-            ("fallback", _) => self.open_link(rest, "open", query, query),
+            ("fallback", _) => self.open_link(rest, "open", query, query, values),
             ("web", _) => windows::open_url(rest).map(|_| Outcome::Close),
             ("color", _) => {
                 let formats = Color::parse(rest).ok_or("That colour is no longer available.")?.formats();
@@ -891,12 +910,12 @@ impl Results {
                 .unwrap_or_default();
             text
         };
-        self.open_link(id, action, &text, query)
+        self.open_link(id, action, &text, query, &Values::new())
     }
 
     /// The quicklinks feature knows how: which values are missing, which program, and the selected text.
-    fn open_link(&self, id: &str, action: &str, text: &str, query: &str) -> Result<Outcome, String> {
-        let done = self.0.app.state::<App>().features.run(&format!("quicklinks/{id}"), action, text)?;
+    fn open_link(&self, id: &str, action: &str, text: &str, query: &str, values: &Values) -> Result<Outcome, String> {
+        let done = self.0.app.state::<App>().features.run_with(&format!("quicklinks/{id}"), action, text, values)?;
         if action == "open" && done == Outcome::Close {
             self.used(query, id);
         }
@@ -1118,8 +1137,20 @@ fn kind_section(row: &Row) -> &'static str {
     }
 }
 
+/// `text` was typed behind the alias and goes to the first field.
+fn link_inputs(links: &QuicklinkLibrary, id: &str, text: &str) -> Vec<Input> {
+    let arguments = links.get(id).map(|l| l.arguments()).unwrap_or_default();
+    let input = |(at, a): (usize, niwcast_core::Argument)| Input {
+        options: a.options.into_iter().map(|o| (o.clone(), o)).collect(),
+        is_optional: a.is_optional,
+        value: if at == 0 { text.into() } else { String::new() },
+        ..Input::new(a.name.clone(), a.name)
+    };
+    arguments.into_iter().enumerate().map(input).collect()
+}
+
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
-    let mut row = Row { subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
+    let mut row = Row { inputs: c.inputs.clone(), subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
     if !c.kind.is_empty() {
         row.accessory = c.kind.clone();
     }
