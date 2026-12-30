@@ -12,6 +12,16 @@ pub struct Settings {
     /// Close the panel when another window is clicked.
     pub hide_on_blur: bool,
     pub clipboard_history: bool,
+    /// `dark`, `light` or `system`.
+    pub appearance: String,
+    /// Lets the desktop show through, blurred.
+    pub glass: bool,
+    /// `expanded` or `compact`, a slim bar that grows while typing.
+    pub window_mode: String,
+    /// 1.0, 1.1 or 1.2.
+    pub interface_size: f64,
+    /// Opens on the display the cursor is on, not always on the main one.
+    pub follow_cursor: bool,
     /// Command id to keys, such as `"cmd:clipboard": "Alt+Shift+V"`.
     pub shortcuts: BTreeMap<String, String>,
     /// Each area's own settings.
@@ -24,6 +34,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { hotkey: DEFAULT_HOTKEY.into(), hide_on_blur: true, clipboard_history: true,
+            appearance: "dark".into(), glass: false, window_mode: "expanded".into(),
+            interface_size: 1.0, follow_cursor: true,
             shortcuts: BTreeMap::new(), features: BTreeMap::new(), other: Map::new() }
     }
 }
@@ -43,6 +55,16 @@ impl Settings {
             }
             Err(e) => (Self::default(), Some(format!("cannot read settings.json: {e}"))),
         }
+    }
+
+    /// The panel's size in logical pixels.
+    pub fn panel_size(&self, slim: bool) -> (f64, f64) {
+        let scale = self.interface_size.clamp(1.0, 1.2);
+        (750.0 * scale, if slim { 64.0 } else { 475.0 } * scale)
+    }
+
+    pub fn is_compact(&self) -> bool {
+        self.window_mode == "compact"
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {

@@ -182,6 +182,14 @@ Send-Key-Closing Enter
 Check 'an older copy pastes from clipboard history' (Wait-For { Pasted $sample })
 $script:target.Kill()
 
+# Private memory of Niwcast and every WebView2 process it started, with the panel hidden for a while.
+Start-Sleep -Seconds 5
+$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+$tree = [Collections.Generic.List[uint32]]::new(); $tree.Add([uint32]$script:app.Id)
+for ($i = 0; $i -lt $tree.Count; $i++) { $all | Where-Object { $_.ParentProcessId -eq $tree[$i] -and $_.Name -eq 'msedgewebview2.exe' } | ForEach-Object { $tree.Add($_.ProcessId) } }
+$private = (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in $tree } | Measure-Object WorkingSetPrivate -Sum).Sum
+Note ("MEMORY  {0:N0} MB private, in {1} processes, panel hidden. exe {2:N1} MB" -f ($private / 1MB), $tree.Count, ((Get-Item $exe).Length / 1MB))
+
 $before = @(Get-Process $AppProcess -ErrorAction SilentlyContinue).Id
 Start-Sleep -Milliseconds 500
 Open-Panel; Send-Text $App; Shot '9-app'

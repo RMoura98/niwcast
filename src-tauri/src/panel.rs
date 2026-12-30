@@ -2,7 +2,11 @@
 //! Placement ported from Tinycast (AGPL-3.0): Tinycast/Palette/PalettePlacement.swift
 use crate::App;
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{
+    utils::config::WindowEffectsConfig,
+    window::{Color, Effect},
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewWindow,
+};
 
 /// How far down the work area the panel's top edge sits.
 const TOP_MARGIN: f64 = 0.18;
@@ -29,22 +33,27 @@ pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
     if !state.visible.load(Ordering::SeqCst) {
         state.results.opening(app);
     }
-    let monitor = app
-        .cursor_position()
-        .ok()
+    let settings = state.settings();
+    let slim = settings.is_compact() && view == "root";
+    let monitor = settings
+        .follow_cursor
+        .then(|| app.cursor_position().ok())
+        .flatten()
         .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
         .or_else(|| app.primary_monitor().ok().flatten());
     if let Some(m) = monitor {
         // Move first, so the size below is already in the target screen's scale.
         let area = m.work_area();
         let _ = win.set_position(area.position);
-        if let Ok(size) = win.outer_size() {
-            let (x, y) = anchor(
-                (area.position.x, area.position.y, area.size.width, area.size.height),
-                (size.width, size.height),
-            );
-            let _ = win.set_position(PhysicalPosition::new(x, y));
-        }
+        // Placed as if at full height, so the slim bar grows downwards from the same spot.
+        let (width, height) = settings.panel_size(false);
+        let scaled = |v: f64| (v * m.scale_factor()).round() as u32;
+        let (x, y) = anchor(
+            (area.position.x, area.position.y, area.size.width, area.size.height),
+            (scaled(width), scaled(height)),
+        );
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+        resize(app, slim);
     }
     let _ = app.emit("panel-reset", view);
     let shown = win.show().and_then(|_| win.set_focus());
@@ -53,6 +62,32 @@ pub fn show_view(app: &AppHandle, view: &str, reason: &str) {
         Ok(()) => state.log.write(format!("panel shown by {reason}")),
         Err(e) => state.log.write(format!("panel failed to show: {e}")),
     }
+}
+
+/// Switches between the slim bar and the full panel.
+pub fn resize(app: &AppHandle, slim: bool) {
+    let (width, height) = app.state::<App>().settings().panel_size(slim);
+    if let Some(win) = window(app) {
+        let _ = win.set_size(LogicalSize::new(width, height));
+    }
+}
+
+/// Glass needs Windows to blur what is behind the window. The page then paints a see-through colour.
+pub fn apply_look(app: &AppHandle) {
+    let settings = app.state::<App>().settings();
+    let Some(win) = window(app) else { return };
+    let effects = settings.glass.then(|| WindowEffectsConfig {
+        effects: vec![Effect::Acrylic],
+        state: None,
+        radius: None,
+        interactive: false,
+        color: Some(if settings.appearance == "light" { Color(245, 245, 245, 120) } else { Color(24, 24, 24, 120) }),
+    });
+    if let Err(e) = win.set_effects(effects) {
+        app.state::<App>().log.write(format!("glass look failed: {e}"));
+    }
+    let _ = win.set_zoom(settings.interface_size.clamp(1.0, 1.2));
+    let _ = app.emit("look-changed", ());
 }
 
 pub fn hide(app: &AppHandle, reason: &str) {

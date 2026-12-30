@@ -54,9 +54,13 @@ impl App {
 
 #[tauri::command]
 fn info(app: AppHandle, state: State<App>) -> Value {
+    let settings = state.settings();
     json!({
+        "appearance": settings.appearance,
+        "glass": settings.glass,
+        "compact": settings.is_compact(),
         "version": env!("CARGO_PKG_VERSION"),
-        "hotkey": state.settings().hotkey,
+        "hotkey": settings.hotkey,
         "problems": *state.problems.lock().unwrap_or_else(|e| e.into_inner()),
         "features": state.features.pages(&app),
     })
@@ -120,6 +124,11 @@ fn settings_get(app: AppHandle, state: State<App>) -> Value {
             "hotkey": settings.hotkey,
             "hideOnBlur": settings.hide_on_blur,
             "clipboardHistory": settings.clipboard_history,
+            "appearance": settings.appearance,
+            "glass": settings.glass,
+            "windowMode": settings.window_mode,
+            "interfaceSize": settings.interface_size,
+            "followCursor": settings.follow_cursor,
         },
         "commands": commands,
         "features": state.features.describe(&app),
@@ -138,7 +147,13 @@ fn settings_set(app: AppHandle, state: State<App>, area: String, values: Value) 
         s.hotkey = text("hotkey").unwrap_or_else(|| s.hotkey.clone());
         s.hide_on_blur = flag("hideOnBlur").unwrap_or(s.hide_on_blur);
         s.clipboard_history = flag("clipboardHistory").unwrap_or(s.clipboard_history);
+        s.appearance = text("appearance").unwrap_or_else(|| s.appearance.clone());
+        s.glass = flag("glass").unwrap_or(s.glass);
+        s.window_mode = text("windowMode").unwrap_or_else(|| s.window_mode.clone());
+        s.interface_size = values.get("interfaceSize").and_then(Value::as_f64).unwrap_or(s.interface_size);
+        s.follow_cursor = flag("followCursor").unwrap_or(s.follow_cursor);
     })?;
+    panel::apply_look(&app);
     Ok(apply_hotkeys(&app, vec![]))
 }
 
@@ -173,6 +188,12 @@ fn hide(app: AppHandle) {
     panel::hide(&app, "Esc");
 }
 
+/// The slim bar grew or shrank.
+#[tauri::command]
+fn slim(app: AppHandle, on: bool) {
+    panel::resize(&app, on);
+}
+
 #[tauri::command]
 fn ui_ready(state: State<App>) {
     state.log.write("ui ready");
@@ -183,7 +204,7 @@ fn main() {
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| panel::show(app, "second launch")))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![info, search, icon, run, hide, ui_ready, feature_call, settings_get, settings_set, shortcut_set, secret_set])
+        .invoke_handler(tauri::generate_handler![info, search, icon, run, hide, slim, ui_ready, feature_call, settings_get, settings_set, shortcut_set, secret_set])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&app.path().app_log_dir()?);
@@ -234,6 +255,7 @@ fn main() {
             state.results.refresh_items(&state.features);
             let problems = apply_hotkeys(&handle, problems);
             state.results.scan(&handle);
+            panel::apply_look(&handle);
             let show_now = !problems.is_empty() || std::env::args().any(|a| a == "--show");
             if show_now {
                 panel::show(&handle, "startup");
