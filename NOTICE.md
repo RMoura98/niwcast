@@ -14,3 +14,11 @@ Other data notices sit beside the data, such as `crates/core/data/NOTICE.txt`.
 ## Inter
 
 The interface uses the Inter typeface, copyright the Inter Project Authors, under the SIL Open Font License 1.1. See `ui/fonts/LICENSE.txt`.
+
+## Open English WordNet
+
+The dictionary is made from Open English WordNet, under CC BY 4.0 and the WordNet licence. See `crates/notes-snippets/data/NOTICE.txt`.
+
+## CodeMirror
+
+The notes editor uses CodeMirror 6, under the MIT licence. See `ui/features/notes-snippets/vendor/LICENSE-codemirror.txt`.

@@ -21,6 +21,7 @@ ureq = "3"
 niwcast-core = { path = "../crates/core" }
 niwcast-feature = { path = "../crates/feature" }
 niwcast-files-system = { path = "../crates/files-system" }
+niwcast-notes-snippets = { path = "../crates/notes-snippets" }
 niwcast-windows = { path = "../crates/windows" }
 
 [target.'cfg(windows)'.dependencies]

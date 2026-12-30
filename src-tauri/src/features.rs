@@ -23,7 +23,10 @@ use tauri::{
 type Create = fn(HostRef) -> Result<Box<dyn Feature>>;
 
 /// Every area that is joined. Add one line for each.
-const AREAS: &[(&str, Create)] = &[("files-system", niwcast_files_system::create)];
+const AREAS: &[(&str, Create)] = &[
+    ("files-system", niwcast_files_system::create),
+    ("notes-snippets", niwcast_notes_snippets::create),
+];
 
 struct Loaded {
     id: &'static str,

@@ -272,6 +272,7 @@ fn main() {
                 problems: Mutex::default(),
             });
             let state = app.state::<App>();
+            state.results.lend_clipboard(&handle);
             state.features.load(&handle);
             state.results.refresh_items(&state.features);
             let problems = apply_hotkeys(&handle, problems);

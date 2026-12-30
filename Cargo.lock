@@ -2136,6 +2136,7 @@ dependencies = [
  "niwcast-core",
  "niwcast-feature",
  "niwcast-files-system",
+ "niwcast-notes-snippets",
  "niwcast-windows",
  "serde",
  "serde_json",
@@ -2178,6 +2179,20 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-normalization",
+ "windows",
+]
+
+[[package]]
+name = "niwcast-notes-snippets"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "niwcast-feature",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "uuid",
  "windows",
 ]
 
