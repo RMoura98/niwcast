@@ -172,7 +172,7 @@ impl Feature for FilesSystem {
 
     fn home_rows(&self) -> Vec<Row> {
         let inner = &self.0;
-        // The app lists its own favorites right before these, under the same heading.
+        // The app puts these among its own favorites, in the person's order.
         inner.favorite_files().iter().map(|f| Row { section: "Favorites".into(), ..inner.file_row(f, "") }).collect()
     }
 
@@ -516,7 +516,7 @@ fn file_actions(is_dir: bool, favorite: bool, into: Option<&str>) -> Vec<Action>
         Action::new("reveal", "Show in File Explorer", "Ctrl+Enter"),
         Action::new("quick-look", "Quick Look", "Ctrl+Y"),
         Action::new("share", "Share…", ""),
-        Action::new("favorite", if favorite { "Remove from Favorites" } else { "Add to Favorites" }, "Ctrl+."),
+        Action::new("favorite", if favorite { "Remove from Favorites" } else { "Add to Favorites" }, "Ctrl+Shift+F"),
         Action::new("copy-file", "Copy File", "Ctrl+Alt+C"),
         Action::new("paste", &format!("Paste File to {}", into.unwrap_or("Active App")), "Ctrl+Shift+V"),
         Action::new("copy-name", "Copy Name", "Ctrl+Alt+Shift+C"),
@@ -592,6 +592,7 @@ impl Inner {
             highlights: query::highlights(text, name),
             actions,
             id: format!("file:{}", f.path),
+            ..Row::default()
         }
     }
 
@@ -1098,6 +1099,7 @@ impl Inner {
                     actions.push(Action::new("copy-name", "Copy Name", "Ctrl+Shift+C"));
                     actions
                 },
+                ..Row::default()
             })
             .collect()
     }

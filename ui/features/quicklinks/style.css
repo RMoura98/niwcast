@@ -19,12 +19,8 @@
 .f-quicklinks dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The values a link needs, over the right end of the search field */
-.f-quicklinks .arguments { position: fixed; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: 460px; }
-.f-quicklinks .arguments:empty { display: none; }
-.f-quicklinks .arguments > * { flex: 0 1 150px; min-width: 60px; width: 150px; }
-.f-quicklinks :is(.arguments, .form) :is(input, select, textarea) { font: 400 13px/18px inherit; font-family: inherit; color: var(--text); background: var(--hover); border: 1px solid var(--line); border-radius: 8px; outline: 0; height: 32px; padding: 0 10px; user-select: text; }
-.f-quicklinks :is(.arguments, .form) :is(input, select, textarea):focus { border-color: var(--accent); }
-.f-quicklinks .arguments .missing:is(input, select) { border-color: #ef4444; }
+.f-quicklinks .form :is(input, select, textarea) { font: 400 13px/18px inherit; font-family: inherit; color: var(--text); background: var(--hover); border: 1px solid var(--line); border-radius: 8px; outline: 0; height: 32px; padding: 0 10px; user-select: text; }
+.f-quicklinks .form :is(input, select, textarea):focus { border-color: var(--accent); }
 .f-quicklinks option { background: var(--raised); color: var(--text); }
 
 .f-quicklinks .form { height: 100%; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 16px 24px; font-weight: 400; }

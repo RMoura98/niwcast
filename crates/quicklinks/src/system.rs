@@ -1,8 +1,9 @@
 //! What this needs from Windows, so that tests can stand in for it.
-use niwcast_core::LocalTime;
+use niwcast_core::{DateWords, LocalTime};
 use niwcast_feature::Result;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A program that a quicklink can be opened with.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -14,6 +15,10 @@ pub struct Program {
 pub trait System: Send + Sync {
     fn home(&self) -> String;
     fn local_time(&self) -> LocalTime;
+    /// How the person's region writes dates. None is American English.
+    fn date_words(&self) -> Option<Arc<dyn DateWords>> {
+        None
+    }
     /// Slow the first time.
     fn programs(&self) -> Vec<Program>;
     fn exists(&self, path: &str) -> bool;
