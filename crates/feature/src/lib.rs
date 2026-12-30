@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 pub type HostRef = Arc<dyn Host>;
 /// The error is shown to the person as it is, so write it as a plain sentence.
 pub type Result<T = (), E = String> = std::result::Result<T, E>;
+/// What was typed into the fields beside the search box, by [`Input::id`].
+pub type Values = BTreeMap<String, String>;
 
 /// Every method may be called from any thread, also at the same time. None runs on the UI thread.
 /// Each crate also has `pub fn create(host: HostRef) -> Result<Box<dyn Feature>>`. It must return
@@ -41,18 +43,24 @@ pub trait Feature: Send + Sync {
     fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome>;
 
     /// Whether a link may give this command that input. Asked before the person is, so it must not do anything.
-    fn takes(&self, _id: &str, _input: &Input) -> bool {
+    fn takes(&self, _id: &str, _input: &LinkInput) -> bool {
         true
     }
 
     /// A `niwcast://` link runs a command with an input, which the person has allowed. `None` runs it as its
     /// hotkey would. The app itself types the text into the search screens, so those need nothing here.
-    fn run_from_link(&self, _id: &str, _input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, _id: &str, _input: &LinkInput) -> Result<Option<Outcome>> {
         Ok(None)
     }
 
     /// One of this feature's own windows closed, by whatever means.
     fn window_closed(&self, _name: &str) {}
+
+    /// The same, for a command or row with `inputs`. `values` has an entry for each of them, empty where nothing
+    /// was typed. The app never runs the first action while a required one is empty, but check anyway.
+    fn run_with(&self, id: &str, action: &str, query: &str, _values: &Values) -> Result<Outcome> {
+        self.run(id, action, query)
+    }
 
     /// A call from this feature's own UI: `ctx.call(method, args)`.
     /// The arguments come from a web page, so check them.
@@ -117,7 +125,11 @@ pub trait Host: Send + Sync {
     /// Events and counts only: never what someone typed, copied, said or stored.
     fn log(&self, message: &str);
     /// A short message on screen that disappears by itself. Works with the panel closed.
+    /// Its mark is guessed from the words. Say which one with `toast_as` where that goes wrong.
     fn toast(&self, message: &str);
+    fn toast_as(&self, _tone: Tone, message: &str) {
+        self.toast(message);
+    }
 
     /// Another feature's `call`, for showing its data. An error if that area is missing or did not start,
     /// so work without it. Don't hold a lock while asking: the other area may ask back.
@@ -162,6 +174,9 @@ pub struct Command {
     pub kind: String,
     /// The first runs on Enter and must have the id `open`. Empty means a plain `Open`.
     pub actions: Vec<Action>,
+    /// What it asks for beside the search box while its row is selected.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Input>,
     /// A suggestion shown in settings. It is never set without asking.
     pub suggested_hotkey: Option<String>,
 }
@@ -196,6 +211,32 @@ pub struct Row {
     pub highlights: Vec<(usize, usize)>,
     /// The first runs on Enter. Empty means a plain `Open`.
     pub actions: Vec<Action>,
+    /// What it asks for beside the search box while it is selected.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Input>,
+}
+
+/// One field beside the search box. The values come back in [`Feature::run_with`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Input {
+    /// Unique within its row.
+    pub id: String,
+    /// Shows in the empty field, so keep it to a word or two.
+    pub label: String,
+    /// Pairs of value and label. Any at all make it a menu instead of a text field.
+    pub options: Vec<(String, String)>,
+    pub is_optional: bool,
+    /// Shows dots, for passwords.
+    pub is_secret: bool,
+    /// What it starts with.
+    pub value: String,
+}
+
+impl Input {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self { id: id.into(), label: label.into(), ..Self::default() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,6 +265,9 @@ pub enum Outcome {
     View(String),
     /// Puts text in the search field.
     Fill(String),
+    /// Opens the main search on this command or row alone, with the cursor in its first empty field. For a hotkey
+    /// whose command still needs a value. `id` is yours, without the area prefix, and must be one of `commands()`.
+    Ask { id: String, values: Values },
     /// Stays open and reads the rows again.
     Refresh,
     /// Stays open and shows this at the bottom.
@@ -232,7 +276,7 @@ pub enum Outcome {
 
 /// What a link carries besides its command. Ported from Tinycast (AGPL-3.0): Features/DeepLinks/Model/DeepLinkInput.swift
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Input {
+pub struct LinkInput {
     /// `fallbackText`: for the command's first field.
     pub text: Option<String>,
     pub arguments: Option<Arguments>,
@@ -253,7 +297,7 @@ pub enum Context {
     Many(Vec<BTreeMap<String, String>>),
 }
 
-impl Input {
+impl LinkInput {
     pub fn text(text: impl Into<String>) -> Self {
         Self { text: Some(text.into()).filter(|t| !t.is_empty()), ..Self::default() }
     }
@@ -288,6 +332,34 @@ impl Input {
         match &self.context {
             Some(Context::One(fields)) => fields.get(name).map(String::as_str),
             _ => None,
+        }
+    }
+}
+
+/// The mark beside a message: a tick, an exclamation mark or an i.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tone {
+    Success,
+    Danger,
+    Info,
+}
+
+impl Tone {
+    /// For messages that don't say: what went wrong reads "couldn't", what worked ends a verb in the past.
+    pub fn of(message: &str) -> Self {
+        const WRONG: &[&str] = &["n't ", "n’t ", "cannot ", "could not ", "failed", "went wrong", "no longer", " not found"];
+        const DONE: &[&str] = &[
+            "copied", "saved", "created", "added", "removed", "imported", "exported", "moved", "applied", "uninstalled", "deleted",
+            "updated", "ready", "ran ",
+        ];
+        let words = format!("{} ", message.trim_end_matches('.').to_lowercase());
+        let has = |all: &[&str]| all.iter().any(|w| words.contains(w));
+        match () {
+            _ if has(WRONG) => Self::Danger,
+            _ if message.ends_with('…') => Self::Info,
+            _ if DONE.iter().any(|w| words.split_whitespace().any(|x| x == w.trim())) => Self::Success,
+            _ => Self::Info,
         }
     }
 }
@@ -475,19 +547,36 @@ mod tests {
     fn input_fills_fields() {
         let names = ["who", "what", "who"];
         let some = |v: &str| Some(v.to_string());
-        assert_eq!(Input::text("a").values(&names), [some("a"), None, None]);
-        assert!(Input::text("").is_empty() && Input::text("a").values(&[]).is_empty());
-        let ordered = Input { arguments: Some(Arguments::Ordered(vec!["a".into(), "b".into()])), ..Input::text("t") };
+        assert_eq!(LinkInput::text("a").values(&names), [some("a"), None, None]);
+        assert!(LinkInput::text("").is_empty() && LinkInput::text("a").values(&[]).is_empty());
+        let ordered = LinkInput { arguments: Some(Arguments::Ordered(vec!["a".into(), "b".into()])), ..LinkInput::text("t") };
         assert_eq!(ordered.values(&names), [some("a"), some("b"), None]);
         assert_eq!(ordered.values(&["one"]), [some("a")]);
         let given = BTreeMap::from([("who".to_string(), "x".to_string()), ("else".into(), "y".into())]);
-        let named = Input { arguments: Some(Arguments::Named(given)), ..Input::default() };
+        let named = LinkInput { arguments: Some(Arguments::Named(given)), ..LinkInput::default() };
         assert_eq!(named.values(&names), [some("x"), None, None]);
+    }
+
+    #[test]
+    fn tones() {
+        for (message, tone) in [
+            ("Link copied", Tone::Success),
+            ("Couldn't take the photo", Tone::Danger),
+            ("That file doesn’t exist any more.", Tone::Danger),
+            ("Uninstalling Sample…", Tone::Info),
+            ("No open windows", Tone::Info),
+            ("Moved to the Recycle Bin", Tone::Success),
+            ("The Recycle Bin is already empty", Tone::Info),
+        ] {
+            assert_eq!(Tone::of(message), tone, "{message}");
+        }
     }
 
     #[test]
     fn outcome_shape() {
         assert_eq!(serde_json::to_value(Outcome::Close).unwrap(), json!({ "kind": "close" }));
         assert_eq!(serde_json::to_value(Outcome::View("a".into())).unwrap(), json!({ "kind": "view", "value": "a" }));
+        let ask = Outcome::Ask { id: "a".into(), values: Values::from([("b".into(), "c".into())]) };
+        assert_eq!(serde_json::to_value(ask).unwrap(), json!({ "kind": "ask", "value": { "id": "a", "values": { "b": "c" } } }));
     }
 }

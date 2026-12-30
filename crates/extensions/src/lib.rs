@@ -14,7 +14,7 @@ pub mod storage;
 pub mod store;
 pub mod win;
 
-use niwcast_feature::{json, Command, Control, Feature, Field, HostRef, Input, Outcome, Result, Value};
+use niwcast_feature::{json, Command, Control, Feature, Field, HostRef, LinkInput, Outcome, Result, Value};
 use std::sync::Arc;
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
@@ -71,11 +71,11 @@ impl Feature for Extensions {
         Ok(Outcome::View("command".into()))
     }
 
-    fn takes(&self, id: &str, input: &Input) -> bool {
+    fn takes(&self, id: &str, input: &LinkInput) -> bool {
         !id.starts_with("cmd.") || self.launch(id).is_some_and(|l| l.command.from_link(input).is_some())
     }
 
-    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &LinkInput) -> Result<Option<Outcome>> {
         let Some(mut launch) = self.launch(id) else { return Ok(None) };
         launch.arguments = launch.command.from_link(input).ok_or("That link doesn't fit this command.")?;
         self.app.open(launch)?;

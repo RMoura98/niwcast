@@ -217,19 +217,19 @@ fn builds_an_extension_from_source() {
 
 #[test]
 fn a_link_fills_in_arguments() {
-    use niwcast_feature::{Arguments, Context, Input};
+    use niwcast_feature::{Arguments, Context, LinkInput};
     let b = Bench::ready("links");
-    let named = |pairs: &[(&str, &str)]| Input {
+    let named = |pairs: &[(&str, &str)]| LinkInput {
         arguments: Some(Arguments::Named(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())),
-        ..Input::default()
+        ..LinkInput::default()
     };
     let greet = "cmd.probe.greet";
     for (input, fits) in [
-        (Input::text("Ada"), true),
+        (LinkInput::text("Ada"), true),
         (named(&[("who", "Ada")]), true),
         (named(&[("nobody", "Ada")]), false),
-        (Input { arguments: Some(Arguments::Ordered(vec!["Ada".into()])), ..Input::default() }, false),
-        (Input { context: Some(Context::One(Default::default())), ..Input::default() }, false),
+        (LinkInput { arguments: Some(Arguments::Ordered(vec!["Ada".into()])), ..LinkInput::default() }, false),
+        (LinkInput { context: Some(Context::One(Default::default())), ..LinkInput::default() }, false),
     ] {
         assert_eq!(b.feature.takes(greet, &input), fits, "{input:?}");
         assert!(fits || b.feature.run_from_link(greet, &input).is_err());
@@ -238,7 +238,7 @@ fn a_link_fills_in_arguments() {
     b.feature.run_from_link(greet, &named(&[("who", "")])).unwrap();
     let state = b.call("state", json!({}));
     assert_eq!((&state["phase"], &state["given"]), (&json!("setup"), &json!({ "who": "" })));
-    b.feature.run_from_link(greet, &Input::text("Grace")).unwrap();
+    b.feature.run_from_link(greet, &LinkInput::text("Grace")).unwrap();
     b.finish(false);
     b.until("the message", |b| b.said("toast: Hello Grace"));
 }

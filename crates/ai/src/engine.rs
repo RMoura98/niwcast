@@ -21,7 +21,7 @@ use std::{
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, Weak,
+        Arc, Mutex, OnceLock, Weak,
     },
     thread,
     time::{Duration, Instant},
@@ -39,12 +39,14 @@ struct Live {
     dirty: bool,
 }
 
-#[derive(Default)]
-struct Reading {
-    plan: Option<Plan>,
-    error: Option<String>,
-    at: Option<Instant>,
-    busy: bool,
+#[derive(Clone, Default)]
+pub struct Reading {
+    pub plan: Option<Plan>,
+    pub error: Option<String>,
+    /// The account pays per use, so there is no plan to show.
+    pub no_limits: bool,
+    pub at: Option<Instant>,
+    pub busy: bool,
 }
 
 /// How one turn reaches its model.
@@ -70,6 +72,8 @@ pub struct Engine {
     apps: Mutex<BTreeMap<App, Status>>,
     plans: Mutex<BTreeMap<App, Reading>>,
     polling: AtomicBool,
+    /// Told after each reading, for the icon next to the clock.
+    pub on_usage: OnceLock<Box<dyn Fn() + Send + Sync>>,
     closed: AtomicBool,
 }
 
@@ -89,6 +93,7 @@ impl Engine {
             apps: Default::default(),
             plans: Default::default(),
             polling: AtomicBool::new(false),
+            on_usage: OnceLock::new(),
             closed: AtomicBool::new(false),
         })
     }
@@ -762,25 +767,28 @@ impl Engine {
         [App::Claude, App::Codex].into_iter().filter(|a| config.now.is_on(a.id())).collect()
     }
 
-    /// What is known now. Asks again on a thread when that is older than half a minute.
-    pub fn usage(&self) -> Value {
-        for app in self.plan_apps() {
-            self.read_plan(app);
-        }
+    /// What is known now, for each app that is on.
+    pub fn plans(&self) -> Vec<(App, Reading)> {
         let plans = lock(&self.plans);
-        let list: Vec<Value> = self
-            .plan_apps()
-            .into_iter()
-            .map(|a| {
-                let r = plans.get(&a);
-                json!({
-                    "id": a.id(), "title": plan_name(a), "plan": r.and_then(|r| r.plan.as_ref()).map(|p| p.view(now_ms())),
-                    "error": r.and_then(|r| r.error.clone()), "busy": r.is_none_or(|r| r.busy),
-                    "seconds": r.and_then(|r| r.at).map(|t| t.elapsed().as_secs()),
-                })
+        let unread = || Reading { busy: true, ..Default::default() };
+        self.plan_apps().into_iter().map(|a| (a, plans.get(&a).cloned().unwrap_or_else(unread))).collect()
+    }
+
+    /// Asks again on threads, unless the last answer is younger than half a minute.
+    pub fn read_plans(&self) {
+        self.plan_apps().into_iter().for_each(|a| self.read_plan(a));
+    }
+
+    /// For a page: what is known now, while newer readings are on their way.
+    pub fn usage(&self) -> Value {
+        self.read_plans();
+        let view = |(a, r): (App, Reading)| {
+            json!({
+                "id": a.id(), "title": plan_name(a), "plan": r.plan.map(|p| p.view(now_ms())), "error": r.error, "noLimits": r.no_limits, "busy": r.busy,
+                "seconds": r.at.map(|t| t.elapsed().as_secs()),
             })
-            .collect();
-        json!(list)
+        };
+        self.plans().into_iter().map(view).collect()
     }
 
     fn read_plan(&self, app: App) {
@@ -804,6 +812,7 @@ impl Engine {
                 match read {
                     Ok(plan) => {
                         alert = plan.as_ref().and_then(|p| usage::alert(plan_name(app), r.plan.as_ref(), p));
+                        r.no_limits = plan.is_none();
                         r.error = plan.is_none().then(|| "This account has no plan limits.".into());
                         r.plan = plan;
                     }
@@ -814,13 +823,20 @@ impl Engine {
             if let Some(text) = alert.filter(|_| me.prefs().usage_alerts) {
                 me.host.toast(&text);
             }
-            me.host.emit("usage", json!({}));
+            me.usage_changed();
         });
     }
 
-    /// Reads now and then while alerts are on and an app with a plan is too.
+    fn usage_changed(&self) {
+        self.host.emit("usage", json!({}));
+        if let Some(tell) = self.on_usage.get() {
+            tell();
+        }
+    }
+
+    /// Reads now and then while an app with a plan is on, for the alerts and for the icon.
     pub fn watch_plans(&self) {
-        if !self.prefs().usage_alerts || self.plan_apps().is_empty() || self.polling.swap(true, Ordering::SeqCst) {
+        if !self.prefs().watches_plans() || self.plan_apps().is_empty() || self.polling.swap(true, Ordering::SeqCst) {
             return;
         }
         let me = self.me.clone();
@@ -828,7 +844,7 @@ impl Engine {
             {
                 let Some(me) = me.upgrade() else { return };
                 let apps = me.plan_apps();
-                if me.closed.load(Ordering::SeqCst) || !me.prefs().usage_alerts || apps.is_empty() {
+                if me.closed.load(Ordering::SeqCst) || !me.prefs().watches_plans() || apps.is_empty() {
                     me.polling.store(false, Ordering::SeqCst);
                     return;
                 }
@@ -850,6 +866,10 @@ impl Engine {
         Ok(json!(said))
     }
 
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
     pub fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
         self.stop_all();
@@ -857,7 +877,7 @@ impl Engine {
     }
 }
 
-fn plan_name(app: App) -> &'static str {
+pub fn plan_name(app: App) -> &'static str {
     if app == App::Claude {
         "Claude"
     } else {

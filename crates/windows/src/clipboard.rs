@@ -12,7 +12,7 @@ use serde::Serialize;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
@@ -42,6 +42,8 @@ struct Shared {
     sequence: Mutex<Option<PasteSequence>>,
     /// Change number of the last copy the watcher has dealt with.
     seen: AtomicU32,
+    /// Restored entries wait a moment to be saved together.
+    saving: AtomicBool,
 }
 
 /// Cheap to clone; every clone is the same history.
@@ -149,8 +151,8 @@ impl ClipboardHistory {
             failed: HashMap::new(),
             recogniser: None,
         };
-        let (sequence, seen) = (Mutex::new(None), AtomicU32::new(0));
-        let this = Self(Arc::new(Shared { dir, state: Mutex::new(state), sequence, seen }));
+        let (sequence, seen, saving) = (Mutex::new(None), AtomicU32::new(0), AtomicBool::new(false));
+        let this = Self(Arc::new(Shared { dir, state: Mutex::new(state), sequence, seen, saving }));
         this.delete_stray_images();
         let _ = fs::remove_dir_all(this.shown_dir());
         Ok(this)
@@ -315,6 +317,27 @@ impl ClipboardHistory {
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         self.change(|h| h.remove(id))
+    }
+
+    /// Every text entry, for a backup. Pictures and files stay on this PC.
+    pub fn texts(&self) -> Vec<ClipItem> {
+        self.lock().history.items.iter().filter(|i| i.kind == ClipKind::Text).cloned().collect()
+    }
+
+    /// Puts back a text entry from a backup or another launcher. Times are milliseconds since 1970.
+    /// An old one that isn't pinned goes again if it is past the time history is kept.
+    pub fn restore(&self, id: &str, text: String, created_at: u64, pinned_at: Option<u64>) -> Result<(), String> {
+        self.lock().history.restore(id, text, created_at, pinned_at)?;
+        // Hundreds may come at once, and each save writes the whole file.
+        if !self.0.saving.swap(true, Ordering::SeqCst) {
+            let this = self.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                this.0.saving.store(false, Ordering::SeqCst);
+                let _ = this.change(|h| h.prune(now()));
+            });
+        }
+        Ok(())
     }
 
     /// Deletes everything except pinned entries.

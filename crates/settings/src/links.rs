@@ -1,6 +1,6 @@
 //! `niwcast://` links and which of them ask first.
 //! Ported from Tinycast (AGPL-3.0): Features/DeepLinks/Model/{DeepLink,DeepLinkInput,DeepLinkConsentPolicy}.swift
-use niwcast_feature::{json, Arguments, Context, Input, Value};
+use niwcast_feature::{json, Arguments, Context, LinkInput, Value};
 use std::collections::BTreeMap;
 use url::{form_urlencoded, Url};
 
@@ -20,7 +20,7 @@ pub enum Link {
     Settings(String),
     /// `niwcast://command/<area>/<id>?fallbackText=..&arguments=..&context=..`, with the key as `area:id`.
     /// `niwcast://note/<file name>` is one too.
-    Command { key: String, input: Input },
+    Command { key: String, input: LinkInput },
     /// `niwcast://chat/<id>`
     Chat(String),
     /// `niwcast://oauth?code=..`: a web page sends the browser back here after an extension's sign-in.
@@ -55,7 +55,7 @@ pub fn parse(raw: &str) -> Option<Link> {
             Some(Link::Command { key, input })
         }
         ("note", [name]) if !name.contains(['/', '\\']) && !matches!(name.as_str(), "." | "..") => {
-            Some(Link::Command { key: SHOW_NOTE.into(), input: Input::text(name) })
+            Some(Link::Command { key: SHOW_NOTE.into(), input: LinkInput::text(name) })
         }
         ("chat", [id]) if is_slug(id) => Some(Link::Chat(id.clone())),
         ("oauth", []) => Some(Link::SignIn),
@@ -64,8 +64,8 @@ pub fn parse(raw: &str) -> Option<Link> {
 }
 
 /// Also how many parameters were not for Niwcast. `None` when one is too long or can't be read.
-fn read_input(pairs: form_urlencoded::Parse) -> Option<(Input, usize)> {
-    let (mut input, mut others) = (Input::default(), 0);
+fn read_input(pairs: form_urlencoded::Parse) -> Option<(LinkInput, usize)> {
+    let (mut input, mut others) = (LinkInput::default(), 0);
     for (name, value) in pairs {
         if value.len() > LIMIT || value.contains('\0') {
             return None;
@@ -131,7 +131,7 @@ fn context_json(context: &Context) -> String {
 }
 
 /// `read_input` the other way round, always written the same way.
-fn query(input: &Input) -> String {
+fn query(input: &LinkInput) -> String {
     let mut query = form_urlencoded::Serializer::new(String::new());
     let all = [
         ("fallbackText", input.text.clone()),
@@ -159,7 +159,7 @@ pub fn url_for(key: &str) -> Option<String> {
     let mut url = Url::parse(&format!("{SCHEME}://command")).ok()?;
     url.path_segments_mut().ok()?.push(area).extend(id.split('/'));
     let text = url.to_string();
-    (parse(&text) == Some(Link::Command { key: key.into(), input: Input::default() })).then_some(text)
+    (parse(&text) == Some(Link::Command { key: key.into(), input: LinkInput::default() })).then_some(text)
 }
 
 /// Quitting from a web page helps nobody.
@@ -254,8 +254,8 @@ const TABS: &[&str] = &[
 
 /// Text a web page chose is one Enter away from running wherever it lands, so any input asks. A note's name is
 /// what the link points at, not text for it.
-pub fn asks_first(key: &str, input: &Input) -> bool {
-    if key == SHOW_NOTE && *input == Input::text(input.text.clone().unwrap_or_default()) {
+pub fn asks_first(key: &str, input: &LinkInput) -> bool {
+    if key == SHOW_NOTE && *input == LinkInput::text(input.text.clone().unwrap_or_default()) {
         return false;
     }
     !input.is_empty() || !(key.starts_with("windows-settings:") || SCREENS.iter().any(|(k, _)| *k == key))
@@ -269,19 +269,19 @@ pub fn turned_off(key: &str, is_off: impl Fn(&str, &str) -> bool) -> Option<&'st
 }
 
 /// What Always Allow remembers: the command with this exact input, so it never covers another.
-pub fn consent_key(key: &str, input: &Input) -> String {
+pub fn consent_key(key: &str, input: &LinkInput) -> String {
     let key: String = form_urlencoded::byte_serialize(key.as_bytes()).collect();
     if input.is_empty() { key } else { format!("{key}?{}", query(input)) }
 }
 
-pub fn consent_parts(consent: &str) -> (String, Input) {
+pub fn consent_parts(consent: &str) -> (String, LinkInput) {
     let (key, query) = consent.split_once('?').unwrap_or((consent, ""));
     let key = form_urlencoded::parse(format!("x={key}").as_bytes()).next().map_or(String::new(), |(_, v)| v.into_owned());
     (key, read_input(form_urlencoded::parse(query.as_bytes())).map(|(input, _)| input).unwrap_or_default())
 }
 
 /// The input as the person checks it. A long one is cut.
-pub fn summary(input: &Input) -> Value {
+pub fn summary(input: &LinkInput) -> Value {
     let all = [input.text.clone(), input.arguments.as_ref().map(arguments_json), input.context.as_ref().map(context_json)];
     let text = all.into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let short: String = text.chars().take(SUMMARY).collect();
@@ -292,7 +292,7 @@ pub fn summary(input: &Input) -> Value {
 mod tests {
     use super::*;
 
-    fn command(key: &str, input: Input) -> Option<Link> {
+    fn command(key: &str, input: LinkInput) -> Option<Link> {
         Some(Link::Command { key: key.into(), input })
     }
     fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -304,9 +304,9 @@ mod tests {
         assert_eq!(parse("niwcast://"), Some(Link::Panel(String::new())));
         assert_eq!(parse("niwcast://search?fallbackText=2%2B2"), Some(Link::Panel("2+2".into())));
         assert_eq!(parse("NIWCAST://settings/backup"), Some(Link::Settings("backup".into())));
-        assert_eq!(parse("niwcast://command/notes/create?text=a%20b"), command("notes:create", Input::text("a b")));
-        assert_eq!(parse("niwcast://command/notes/create?FALLBACKTEXT=&other=1"), command("notes:create", Input::default()));
-        assert_eq!(parse("niwcast://note/Ol%C3%A1%20%26%201.md"), command(SHOW_NOTE, Input::text("Olá & 1.md")));
+        assert_eq!(parse("niwcast://command/notes/create?text=a%20b"), command("notes:create", LinkInput::text("a b")));
+        assert_eq!(parse("niwcast://command/notes/create?FALLBACKTEXT=&other=1"), command("notes:create", LinkInput::default()));
+        assert_eq!(parse("niwcast://note/Ol%C3%A1%20%26%201.md"), command(SHOW_NOTE, LinkInput::text("Olá & 1.md")));
         assert_eq!(parse("niwcast://chat/a1-b2"), Some(Link::Chat("a1-b2".into())));
         for address in ["niwcast://oauth?code=a&state=b", "niwcast://oauth/?code=a&state=b", "niwcast://oauth?error=no&state=b"] {
             assert_eq!(parse(address), Some(Link::SignIn), "{address}");
@@ -326,12 +326,12 @@ mod tests {
         let named = Arguments::Named(map(&[("n", "5"), ("no", ""), ("q", "x y"), ("yes", "true")]));
         assert_eq!(
             with("arguments=%7B%22q%22%3A%22x%20y%22%2C%22n%22%3A5%2C%22yes%22%3Atrue%2C%22no%22%3Anull%7D"),
-            command("a:b", Input { arguments: Some(named), ..Input::default() })
+            command("a:b", LinkInput { arguments: Some(named), ..LinkInput::default() })
         );
         let ordered = Arguments::Ordered(vec!["50".into(), "b".into()]);
-        assert_eq!(with("Arguments=[50,%22b%22]"), command("a:b", Input { arguments: Some(ordered), ..Input::default() }));
+        assert_eq!(with("Arguments=[50,%22b%22]"), command("a:b", LinkInput { arguments: Some(ordered), ..LinkInput::default() }));
         let many = Context::Many(vec![map(&[("name", "A")]), map(&[])]);
-        assert_eq!(with("context=[{%22name%22:%22A%22},{}]"), command("a:b", Input { context: Some(many), ..Input::default() }));
+        assert_eq!(with("context=[{%22name%22:%22A%22},{}]"), command("a:b", LinkInput { context: Some(many), ..LinkInput::default() }));
         // Broken, nested, not a list or an object, or holding a null character: nothing runs.
         for bad in ["arguments={", "arguments=%22x%22", "arguments=[[1]]", "context={%22a%22:{}}", "context=[1]", "text=ok&context=x", "arguments=[%22%5Cu0000%22]"] {
             assert_eq!(with(bad), None, "{bad}");
@@ -349,7 +349,7 @@ mod tests {
     fn copied_links_always_read_back() {
         for key in ["notes:create", "app:C:\\Pro gram\\ü+?#%.lnk", "snippets:a/b", "quicklinks:link.a-1", "windows-settings:ms-settings:display"] {
             let link = url_for(key).unwrap();
-            assert_eq!(parse(&link), command(key, Input::default()), "{link}");
+            assert_eq!(parse(&link), command(key, LinkInput::default()), "{link}");
         }
         assert_eq!(url_for("niwcast:quit"), None);
         assert_eq!(url_for("nocolon"), None);
@@ -358,16 +358,16 @@ mod tests {
 
     #[test]
     fn only_screens_without_input_open_unasked() {
-        let none = Input::default();
+        let none = LinkInput::default();
         for quiet in ["niwcast:clipboard", "notes-snippets:notes.create", "windows-settings:ms-settings:display", "ai:quick-ai"] {
             assert!(!asks_first(quiet, &none), "{quiet}");
-            assert!(asks_first(quiet, &Input::text("x")), "{quiet} with text");
+            assert!(asks_first(quiet, &LinkInput::text("x")), "{quiet} with text");
         }
         for asks in ["niwcast:paste-next", "app:notepad", "files-system:sys.lock-screen", "quicklinks:link.a", "extensions:cmd.a.b", "dictation:dictate", "new:thing"] {
             assert!(asks_first(asks, &none), "{asks}");
         }
-        assert!(!asks_first(SHOW_NOTE, &Input::text("Plan.md")));
-        assert!(asks_first(SHOW_NOTE, &Input { context: Some(Context::One(map(&[]))), ..Input::text("Plan.md") }));
+        assert!(!asks_first(SHOW_NOTE, &LinkInput::text("Plan.md")));
+        assert!(asks_first(SHOW_NOTE, &LinkInput { context: Some(Context::One(map(&[]))), ..LinkInput::text("Plan.md") }));
     }
 
     #[test]
@@ -381,16 +381,16 @@ mod tests {
 
     #[test]
     fn consent_is_for_that_input_only() {
-        let input = Input {
+        let input = LinkInput {
             text: Some("a&b".into()),
             arguments: Some(Arguments::Named(map(&[("q", "x=1?")]))),
             context: Some(Context::Many(vec![map(&[("name", "é")])])),
         };
         let key = consent_key("snippets:what?", &input);
         assert_eq!(consent_parts(&key), ("snippets:what?".into(), input.clone()));
-        assert_ne!(key, consent_key("snippets:what?", &Input::default()));
-        assert_eq!(consent_parts(&consent_key("a:b", &Input::default())), ("a:b".into(), Input::default()));
+        assert_ne!(key, consent_key("snippets:what?", &LinkInput::default()));
+        assert_eq!(consent_parts(&consent_key("a:b", &LinkInput::default())), ("a:b".into(), LinkInput::default()));
         assert_eq!(summary(&input), "a&b · {\"q\":\"x=1?\"} · [{\"name\":\"é\"}]");
-        assert_eq!(summary(&Input::text("é".repeat(200))).as_str().unwrap().chars().count(), SUMMARY + 1);
+        assert_eq!(summary(&LinkInput::text("é".repeat(200))).as_str().unwrap().chars().count(), SUMMARY + 1);
     }
 }

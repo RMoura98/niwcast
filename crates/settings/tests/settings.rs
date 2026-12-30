@@ -1,6 +1,7 @@
 mod demo;
 use demo::{Demo, FakeSystem};
 use niwcast_feature::{json, testing::TestHost, Feature, Value};
+use niwcast_settings::shell::Shell as _;
 use niwcast_settings::{create_with, Settings};
 use std::{fs, path::PathBuf, sync::{atomic::{AtomicUsize, Ordering}, Arc}, time::Duration};
 
@@ -326,6 +327,9 @@ fn links_from_quicklinks_and_sign_in() {
 
     // The one-time code goes to the extensions area and nowhere else.
     b.settings.open_link("niwcast://oauth/?code=secret&state=s");
+    assert!(b.said("toast: Niwcast can’t open this link") && !b.said("ask: extensions"), "this version has no extensions");
+    b.shell.areas.lock().unwrap().push(niwcast_settings::shell::Area { id: "extensions".into(), ..Default::default() });
+    b.settings.open_link("niwcast://oauth/?code=secret&state=s");
     assert!(b.said("ask: extensions signInReturned") && !b.said("open_window: link") && !b.said("secret") && !b.ran("panel []"));
     b.settings.open_link("niwcast://chat/a-1");
     assert!(b.said("toast: “AI Chat” is turned off") && !b.said("ask: ai openChat"));
@@ -479,13 +483,51 @@ fn raycast_shortcuts_need_a_reading_chosen_by_the_person() {
     let report = ask(json!("windows"));
     assert_eq!(report["applied"], json!([["Shortcuts", 2]]));
     let notes = report["skipped"].to_string();
-    assert!(notes.contains("held by another program") && notes.contains("doesn't have: 1"), "{notes}");
+    assert!(notes.contains("held by another program") && notes.contains("doesn't have: Left Half"), "{notes}");
     let bound = b.bound();
     assert!(bound.contains(&"niwcast:panel=Alt+Shift+Space".into()), "the panel keeps a shortcut that works");
     assert!(notes.contains("Choose another shortcut"), "{notes}");
     assert!(bound.contains(&"niwcast:clipboard=Ctrl+Shift+V".into()) && bound.contains(&"app:notepad=Ctrl+Alt+N".into()));
     // "None of these" leaves everything as it is.
     assert!(ask(json!("none"))["skipped"].to_string().contains("couldn't be read"));
+}
+
+#[test]
+fn a_raycast_export_brings_its_items_over() {
+    let b = bench();
+    let file = b.dir.join("y.rayconfig");
+    fs::write(&file, demo::raycast_export(&demo::raycast_payload(), "pass")).unwrap();
+    b.system.picks.lock().unwrap().push(file);
+    b.ok("chooseRaycast", json!({}));
+    let ask = || b.ok("importRaycast", json!({ "passphrase": "pass", "categories": ["snippets", "quicklinks", "clipboard", "aliases", "favorites", "settings"], "reading": null }));
+    b.shell.import("niwcast", "favorites", "launcher", Some(&json!(["app:calculator"]))).unwrap();
+    let report = ask();
+    assert_eq!(report["applied"], json!([["Snippets", 1], ["Quicklinks", 2], ["Clipboard History", 2], ["Aliases", 1], ["Favorites", 2], ["Settings", 1]]));
+    let notes = report["skipped"].to_string();
+    assert!(notes.contains("isn't installed here: 1") && notes.contains("1 copied pictures") && notes.contains("doesn't have: Left Half"), "{notes}");
+    let items = |collection: &str| b.shell.items.lock().unwrap()[&format!("niwcast/{collection}")].clone();
+    assert_eq!(items("favorites")["launcher"], json!(["app:calculator", "app:notepad", "cmd:clipboard"]));
+    let clips = items("clipboard");
+    assert_eq!(clips.len(), 3);
+    assert!(clips.iter().filter(|(id, _)| id.starts_with("raycast-")).all(|(_, c)| c["createdAt"].as_u64().unwrap() > 0));
+    let links = b.shell.items.lock().unwrap()["quicklinks/quicklinks"].clone();
+    let with: Vec<&Value> = links.values().map(|l| &l["openWith"]).collect();
+    assert!(with.contains(&&json!("C:\\Apps\\Notepad.lnk")) && with.contains(&&Value::Null), "only an installed app is kept: {with:?}");
+    // Again adds nothing.
+    ask();
+    assert_eq!((items("clipboard").len(), items("favorites")["launcher"].as_array().unwrap().len()), (3, 3));
+}
+
+#[test]
+fn an_item_is_switched_off_or_deleted() {
+    let b = bench();
+    b.shell.import("niwcast", "custom-commands", "a", Some(&json!({ "name": "A", "isEnabled": true }))).unwrap();
+    let args = |on: Value| json!({ "area": "niwcast", "collection": "custom-commands", "key": "a", "on": on });
+    b.ok("setItem", args(json!(false)));
+    assert_eq!(b.ok("items", args(Value::Null)), json!({ "a": { "name": "A", "isEnabled": false } }));
+    b.ok("setItem", args(Value::Null));
+    assert_eq!(b.ok("items", args(Value::Null)), json!({}));
+    assert!(b.settings.call("setItem", args(json!(true))).is_err());
 }
 
 #[test]

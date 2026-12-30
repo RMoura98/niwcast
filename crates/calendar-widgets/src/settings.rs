@@ -27,6 +27,7 @@ pub struct Config {
     pub tray_hides_when_empty: bool,
     pub hide_current: String,
     pub show_widgets: bool,
+    pub hide_titles: bool,
     pub flight_number: String,
     pub clock: String,
     pub temperature: String,
@@ -65,6 +66,7 @@ impl Default for Config {
             tray_hides_when_empty: false,
             hide_current: "0".into(),
             show_widgets: true,
+            hide_titles: false,
             flight_number: String::new(),
             clock: "auto".into(),
             temperature: "auto".into(),
@@ -196,6 +198,7 @@ pub fn schema(browsers: &[(String, String)]) -> Vec<Field> {
             ],
         ),
         toggle("showWidgets", "Show Widgets", "Up to four cards above the results while the search is empty. Choose them with Manage Widgets."),
+        toggle("hideTitles", "Hide note and chat titles", "The Notes and AI Chat Sessions widgets then only show how many there are."),
         field("flightNumber", "Flight Number", "Tracks the nearest flight with this number, such as BA282.", Control::Text),
         field(
             "flightKey",
@@ -205,7 +208,7 @@ pub fn schema(browsers: &[(String, String)]) -> Vec<Field> {
         ),
         choice("clock", "Clock", "", &[("auto", "Same as Windows"), ("24", "24-hour"), ("12", "12-hour")]),
         choice("temperature", "Temperature", "", &[("auto", "Same as Windows"), ("c", "Celsius"), ("f", "Fahrenheit")]),
-        toggle("sampleData", "Use sample data", "Shows made-up meetings, weather and a flight, to try things out. Your own calendars are not read."),
+        toggle("sampleData", "Use sample data", "Shows made-up meetings, weather, notes, chats and limits, to try things out. Your own are not read."),
     ]
 }
 

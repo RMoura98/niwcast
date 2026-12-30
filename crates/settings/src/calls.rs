@@ -5,7 +5,7 @@ use crate::{
     library::{SETTINGS, SHORTCUTS},
     links, lock, now_ms,
     raycast,
-    shell::Area,
+    shell::{Area, InstalledApp},
     sync,
     system::Pick,
     Inner, PendingLink, AREA,
@@ -202,6 +202,20 @@ impl Inner {
                 self.shell.run(command, "")?;
             }
             "addToList" => return self.add_to_list(text(args, "area")?, text(args, "key")?, text(args, "kind")?),
+            "items" => {
+                let (area, collection) = (text(args, "area")?, text(args, "collection")?);
+                return serde_json::to_value(self.shell.export(area, collection)?).map_err(|e| e.to_string());
+            }
+            "setItem" => self.set_item(text(args, "area")?, text(args, "collection")?, text(args, "key")?, args["on"].as_bool())?,
+            "rows" => return serde_json::to_value(self.shell.rows(text(args, "area")?, text(args, "view")?)?).map_err(|e| e.to_string()),
+            "actOnRow" => self.shell.act(text(args, "area")?, text(args, "id")?, text(args, "action")?)?,
+            "showView" => self.shell.show_view(text(args, "area")?, text(args, "view")?),
+            "fallbacks" => return serde_json::to_value(self.shell.fallbacks()).map_err(|e| e.to_string()),
+            "setFallbacks" => {
+                let list = |name: &str| serde_json::from_value::<Vec<String>>(args[name].clone()).map_err(|_| format!("Missing {name}."));
+                self.shell.set_fallbacks(list("order")?, list("off")?)?;
+            }
+            "clearClipboard" => self.shell.clear_clipboard()?,
             "openPrivacy" => self.system.open_privacy(text(args, "page")?)?,
             "revealSettingsFile" => {
                 let folder = std::env::var_os("APPDATA").ok_or("The settings file can't be found.")?;
@@ -333,6 +347,23 @@ impl Inner {
         Ok(json!(new))
     }
 
+    /// Switches one item of a feature's own list on or off, or deletes it when `on` is missing.
+    fn set_item(&self, area: &str, collection: &str, key: &str, on: Option<bool>) -> Result {
+        let new = match on {
+            None => None,
+            Some(on) => {
+                let mut item = self.shell.export(area, collection)?.remove(key).ok_or("That is no longer here.")?;
+                let switch = ["isEnabled", "enabled"].into_iter().find(|k| item[k].is_boolean());
+                item[switch.ok_or("That can't be switched off.")?] = json!(on);
+                Some(item)
+            }
+        };
+        self.shell.import(area, collection, key, new.as_ref())?;
+        self.shell.items_changed(area);
+        self.ask_for_sync();
+        Ok(())
+    }
+
     fn set_sync_folder(&self, folder: String) -> Result {
         let _one = lock(&self.syncing);
         self.change_local(|l| l.sync.folder = folder)?;
@@ -406,7 +437,8 @@ impl Inner {
             }
         }
         let mut report = backup::Report::default();
-        let sources = self.sources();
+        let (sources, apps) = (self.sources(), self.shell.apps());
+        let mut unknown_programs = 0;
         for (id, title, items) in [
             ("snippets", "Snippets", &export.snippets),
             ("quicklinks", "Quicklinks", &export.quicklinks),
@@ -423,7 +455,17 @@ impl Inner {
             for item in items {
                 // The same item always gets the same key, so importing twice adds nothing.
                 let hash: String = Sha256::digest(item.to_string()).iter().take(12).map(|b| format!("{b:02x}")).collect();
-                match self.import(&source.id, &format!("raycast-{hash}"), Some(item)) {
+                let mut item = item.clone();
+                if id == "clipboard" && item["createdAt"].is_null() {
+                    item["createdAt"] = json!(now_ms());
+                }
+                if let Some(program) = item["openWith"].as_str() {
+                    // Only a program that Niwcast lists as an app, never any path the file names.
+                    let path = installed(&apps, program).and_then(|a| a.path.clone());
+                    unknown_programs += usize::from(path.is_none());
+                    item["openWith"] = json!(path);
+                }
+                match self.import(&source.id, &format!("raycast-{hash}"), Some(&item)) {
                     Ok(()) => done += 1,
                     Err(e) => drop(why.get_or_insert(e)),
                 }
@@ -433,17 +475,16 @@ impl Inner {
             }
             report.applied.push((title.into(), done));
         }
+        if unknown_programs > 0 {
+            report.skipped.push(format!("Quicklinks that open in the default app, because theirs isn't installed here: {unknown_programs}"));
+        }
         if chosen.contains("clipboard") && export.pictures > 0 {
             report.skipped.push(format!("{} copied pictures: the export doesn't contain them.", export.pictures));
         }
         if chosen.contains("aliases") && !export.aliases.is_empty() {
-            let apps = self.shell.apps();
             let mut done = 0;
             for (app, alias) in &export.aliases {
-                let same = |a: &&crate::shell::InstalledApp| {
-                    a.id.eq_ignore_ascii_case(app) || a.path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(app))
-                };
-                if let Some(found) = apps.iter().find(same) {
+                if let Some(found) = installed(&apps, app) {
                     self.import(SHORTCUTS, &format!("alias/app:{}", found.id), Some(&json!(alias)))?;
                     done += 1;
                 }
@@ -452,6 +493,9 @@ impl Inner {
                 report.skipped.push(format!("{} aliases for apps that aren't installed here.", export.aliases.len() - done));
             }
             report.applied.push(("Aliases".into(), done));
+        }
+        if chosen.contains("favorites") && !export.favorites.is_empty() {
+            self.import_raycast_favorites(&export.favorites, &apps, &mut report)?;
         }
         if chosen.contains("settings") {
             let mut done = 0;
@@ -476,7 +520,10 @@ impl Inner {
         }
         if shortcuts {
             let reading = reading.filter(|r| raycast::READINGS.contains(r));
-            self.import_raycast_shortcuts(&export, reading, &mut report)?;
+            self.import_raycast_shortcuts(&export, reading, &apps, &mut report)?;
+        }
+        if chosen.contains("shortcuts") && export.other_hyper {
+            report.skipped.push("Hyper Key: Raycast uses a key that Niwcast doesn't offer for it.".into());
         }
         if chosen.contains("shortcuts") && export.unread > 0 {
             report.skipped.push(format!("{} shortcuts that can't be read.", export.unread));
@@ -485,28 +532,54 @@ impl Inner {
         serde_json::to_value(report).map_err(|e| e.to_string())
     }
 
-    fn import_raycast_shortcuts(&self, export: &raycast::Export, reading: Option<&str>, report: &mut backup::Report) -> Result {
+    /// Adds to the end of the favorites there are.
+    fn import_raycast_favorites(&self, favorites: &[raycast::Target], apps: &[InstalledApp], report: &mut backup::Report) -> Result {
+        const FAVORITES: (&str, &str, &str) = ("niwcast", "favorites", "launcher");
+        let areas = self.shell.areas();
+        let mut all: Vec<String> = match self.shell.export(FAVORITES.0, FAVORITES.1) {
+            Ok(now) => now.get(FAVORITES.2).and_then(|ids| serde_json::from_value(ids.clone()).ok()).unwrap_or_default(),
+            Err(_) => {
+                report.skipped.push("Favorites: this part of Niwcast isn't available yet.".into());
+                return Ok(());
+            }
+        };
+        let (mut done, mut missing) = (0, vec![]);
+        for favorite in favorites {
+            let Some(command) = raycast_command(favorite, &areas, apps) else {
+                missing.push(raycast_name(favorite));
+                continue;
+            };
+            // Results are named a little differently from commands.
+            let row = match command.split_once(':') {
+                Some(("niwcast", id)) => format!("cmd:{id}"),
+                Some(("windows-settings", id)) => format!("win:{id}"),
+                Some((area, id)) if area != "app" => format!("f:{area}/{id}"),
+                _ => command,
+            };
+            done += 1;
+            if !all.contains(&row) {
+                all.push(row);
+            }
+        }
+        self.shell.import(FAVORITES.0, FAVORITES.1, FAVORITES.2, Some(&json!(all)))?;
+        if !missing.is_empty() {
+            report.skipped.push(format!("Favorites that Niwcast doesn't have: {}", some_of(&missing)));
+        }
+        report.applied.push(("Favorites".into(), done));
+        Ok(())
+    }
+
+    fn import_raycast_shortcuts(&self, export: &raycast::Export, reading: Option<&str>, apps: &[InstalledApp], report: &mut backup::Report) -> Result {
         let Some(reading) = reading else {
             report.skipped.push(format!("{} shortcuts: left out, because they couldn't be read for certain.", export.hotkeys.len()));
             return Ok(());
         };
-        let (areas, apps) = (self.shell.areas(), self.shell.apps());
-        let (mut done, mut missing) = (0, 0);
+        let areas = self.shell.areas();
+        let (mut done, mut missing) = (0, vec![]);
         for hotkey in &export.hotkeys {
-            let command = match &hotkey.target {
-                raycast::Target::Panel => Some(crate::PANEL.to_string()),
-                raycast::Target::App(app) => apps
-                    .iter()
-                    .find(|a| a.id.eq_ignore_ascii_case(app) || a.path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(app)))
-                    .map(|a| format!("app:{}", a.id)),
-                raycast::Target::Command(group, name) => raycast::titles(group, name).iter().find_map(|title| {
-                    areas.iter().find_map(|area| {
-                        area.commands.iter().find(|c| c.title.eq_ignore_ascii_case(title)).map(|c| format!("{}:{}", area.id, c.id))
-                    })
-                }),
-            };
+            let command = raycast_command(&hotkey.target, &areas, apps);
             let (Some(command), Some(chord)) = (command, hotkey.read(reading)) else {
-                missing += 1;
+                missing.push(raycast_name(&hotkey.target));
                 continue;
             };
             let text = chord.to_string();
@@ -527,12 +600,35 @@ impl Inner {
         if let Some((key, shift)) = export.hyper.filter(|_| lock(&self.prefs).hyper().is_none()) {
             self.import(SHORTCUTS, "hyper", Some(&json!({ "key": key, "quickPress": "none", "includesShift": shift })))?;
         }
-        if missing > 0 {
-            report.skipped.push(format!("Shortcuts for things Niwcast doesn't have: {missing}"));
+        if !missing.is_empty() {
+            report.skipped.push(format!("Shortcuts for things Niwcast doesn't have: {}", some_of(&missing)));
         }
         report.applied.push(("Shortcuts".into(), done));
         Ok(())
     }
+}
+
+fn installed<'a>(apps: &'a [InstalledApp], wanted: &str) -> Option<&'a InstalledApp> {
+    apps.iter().find(|a| a.id.eq_ignore_ascii_case(wanted) || a.path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(wanted)))
+}
+
+/// What a Raycast command is here, as `area:command`.
+fn raycast_command(target: &raycast::Target, areas: &[Area], apps: &[InstalledApp]) -> Option<String> {
+    match target {
+        raycast::Target::Panel => Some(crate::PANEL.to_string()),
+        raycast::Target::App(app) => installed(apps, app).map(|a| format!("app:{}", a.id)),
+        raycast::Target::Command(group, name) => raycast::titles(group, name).iter().find_map(|title| {
+            areas.iter().find_map(|area| {
+                area.commands.iter().find(|c| c.title.eq_ignore_ascii_case(title)).map(|c| format!("{}:{}", area.id, c.id))
+            })
+        }),
+    }
+}
+
+/// The first few names, and how many more there are.
+fn some_of(names: &[String]) -> String {
+    let shown = names[..names.len().min(6)].join(", ");
+    if names.len() > 6 { format!("{shown} +{}", names.len() - 6) } else { shown }
 }
 
 fn raycast_name(target: &raycast::Target) -> String {

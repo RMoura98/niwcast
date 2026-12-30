@@ -16,7 +16,7 @@ use niwcast_core::{
     quicklinks::QuicklinkLibrary,
     Engine, Fallback, Hit, Item,
 };
-use niwcast_feature::{Action, Outcome, Row, Value};
+use niwcast_feature::{Action, Input, Outcome, Row, Value, Values};
 use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
@@ -275,6 +275,59 @@ impl Results {
         None
     }
 
+    /// Favorites and pinned emoji, each in the person's order.
+    pub fn arranged(&self) -> [(&'static str, Vec<String>); 2] {
+        let engine = lock(&self.0.engine);
+        [("launcher", engine.favorites.ids().to_vec()), ("emoji", engine.emoji_pins.ids().to_vec())]
+    }
+
+    pub fn arrange(&self, which: &str, ids: Vec<String>) -> Result<(), String> {
+        {
+            let mut engine = lock(&self.0.engine);
+            match which {
+                "launcher" => engine.favorites = ids.into(),
+                "emoji" => engine.emoji_pins = ids.into(),
+                _ => return Err("That list isn't known.".into()),
+            }
+        }
+        self.0.save_memory();
+        Ok(())
+    }
+
+    /// What "Use … with" can offer, in the person's order.
+    pub fn all_fallbacks(&self, features: &Features) -> Vec<niwcast_settings::shell::Fallback> {
+        let row = |f: Fallback| {
+            let (id, on) = (f.id.clone(), f.is_enabled);
+            let shown = fallback_row(f, "");
+            niwcast_settings::shell::Fallback { id, title: shown.title, kind: shown.accessory, symbol: shown.symbol, on }
+        };
+        let mut engine = lock(&self.0.engine);
+        engine.builtin_fallbacks = builtins(features);
+        engine.all_fallbacks().into_iter().map(row).collect()
+    }
+
+    pub fn set_fallbacks(&self, order: Vec<String>, off: Vec<String>) {
+        {
+            let settings = &mut lock(&self.0.engine).fallback_settings;
+            // One that can't be offered right now keeps its choice.
+            settings.disabled.retain(|id| !order.contains(id));
+            settings.disabled.extend(off);
+            settings.order = order;
+        }
+        self.0.save_memory();
+    }
+
+    /// None while the history is off.
+    pub fn clipboard(&self) -> Option<ClipboardHistory> {
+        self.0.history()
+    }
+
+    /// The folders to look for apps in changed.
+    pub fn rescan(&self, app: &AppHandle) {
+        *lock(&self.0.scanned) = None;
+        self.scan(app);
+    }
+
     pub fn forget_ranking(&self) {
         lock(&self.0.engine).usage.reset_all();
         self.0.save_memory();
@@ -332,7 +385,9 @@ impl Results {
         let (shared, app) = (self.0.clone(), app.clone());
         std::thread::spawn(move || {
             let start = Instant::now();
-            let mut found = windows::installed_apps();
+            let folders = app.state::<App>().settings().app_folders;
+            let folders: Vec<String> = folders.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+            let mut found = windows::installed_apps_and(&folders);
             if let Some(names) = paths::sample_apps() {
                 found.retain(|a| names.contains(&a.name.to_lowercase()));
             }
@@ -425,8 +480,10 @@ impl Results {
             let rows = hits.into_iter().filter_map(|h| self.row(h, commands));
             rows.map(|r| Row { section: section.into(), ..r }).collect()
         };
-        let mut rows = named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites");
-        rows.extend(features.home_rows());
+        // A meeting about to start leads, so Enter joins it. The later ones follow the favorites.
+        let (mut rows, later): (Vec<Row>, Vec<Row>) = features.home_rows().into_iter().partition(|r| r.id.contains("/meeting-card:"));
+        rows.extend(named(favorites.into_iter().map(|f| f.hit).collect(), "Favorites"));
+        rows.extend(later);
         rows.extend(named(suggested, "Suggestions"));
         let shown: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
         let mut rest = named([hits, links].concat(), "");
@@ -438,6 +495,23 @@ impl Results {
         rest.sort_by_key(|r| SECTIONS.iter().position(|s| *s == r.section));
         rows.extend(rest);
         rows
+    }
+
+    /// One command's or quicklink's row, also when search would not list it.
+    pub fn row_by_id(&self, features: &Features, id: &str) -> Option<Row> {
+        let mut rows = vec![match id.strip_prefix("link:") {
+            Some(link) => {
+                let hit = lock(&self.0.engine).quicklink_row(link)?;
+                self.row(hit, &[])?
+            }
+            None => {
+                let commands = features.commands();
+                let (_, command) = commands.iter().find(|(known, _)| known == id)?;
+                feature_row(id, command, "Results")
+            }
+        }];
+        self.complete(features, "root", &mut rows);
+        rows.pop()
     }
 
     fn row(&self, hit: Hit, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
@@ -487,11 +561,12 @@ impl Results {
             Hit::Quicklink { id, name, icon, text, .. } => Row {
                 id: format!("link:{id}"),
                 title: name,
-                subtitle: text,
+                subtitle: text.clone(),
                 accessory: "Quicklink".into(),
                 section: "Results".into(),
                 symbol: icon.unwrap_or("link".into()),
                 actions: vec![act("link"), act("edit-link"), act("copy-link")],
+                inputs: link_inputs(&lock(&self.0.engine).quicklinks, &id, &text),
                 ..Row::default()
             },
             hit @ Hit::Emoji { .. } => emoji_row(hit, "Emoji", false)?,
@@ -700,7 +775,8 @@ impl Results {
         Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
     }
 
-    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
+    /// `learns` counts it towards the ranking.
+    pub fn run(&self, app: &AppHandle, id: &str, action: &str, query: &str, values: &Values, learns: bool) -> Result<Outcome, String> {
         let (kind, rest) = id.split_once(':').unwrap_or((id, ""));
         if let ("move-up" | "move-down", Some(key)) = (action, favorite_key(id)) {
             self.move_favorite(&app.state::<App>().features, key, action == "move-up");
@@ -717,13 +793,13 @@ impl Results {
         match (kind, action) {
             ("cmd", _) => {
                 let done = self.command(app, rest)?;
-                self.used(query, id);
+                self.used(query, id, learns);
                 Ok(done)
             }
             ("f", _) => {
-                let done = app.state::<App>().features.run(rest, action, query)?;
-                if action == "open" {
-                    self.used(query, id);
+                let done = app.state::<App>().features.run_with(rest, action, query, values)?;
+                if action == "open" && !matches!(done, Outcome::Ask { .. }) {
+                    self.used(query, id, learns);
                 }
                 Ok(done)
             }
@@ -737,16 +813,17 @@ impl Results {
                     _ => windows::launch(&found)?,
                 }
                 if matches!(action, "open" | "admin") {
-                    self.used(query, id);
+                    self.used(query, id, learns);
                 }
                 Ok(Outcome::Close)
             }
             ("win", _) => {
                 windows::open_settings_page(rest)?;
-                self.used(query, id);
+                self.used(query, id, learns);
                 Ok(Outcome::Close)
             }
-            ("link", _) => self.open_quicklink(rest, action, query),
+            ("link", _) if !values.is_empty() => self.open_link(rest, action, "", query, values, learns),
+            ("link", _) => self.open_quicklink(rest, action, query, learns),
             ("fallback", "configure") => Ok(Outcome::View("fallbacks".into())),
             ("fallback", _) if rest.starts_with("fallback:") => {
                 let features = &app.state::<App>().features;
@@ -760,7 +837,7 @@ impl Results {
                 }
             }
             ("choice", _) => self.change_fallback(rest, action),
-            ("fallback", _) => self.open_link(rest, "open", query, query),
+            ("fallback", _) => self.open_link(rest, "open", query, query, values, learns),
             ("web", _) => windows::open_url(rest).map(|_| Outcome::Close),
             ("color", _) => {
                 let formats = Color::parse(rest).ok_or("That colour is no longer available.")?.formats();
@@ -780,7 +857,7 @@ impl Results {
                     engine.emoji().get(rest).map(|e| e.with_tone(engine.skin_tone)).ok_or("That emoji is not known.")?
                 };
                 windows::set_clipboard_text(&text)?;
-                self.used("", rest);
+                self.used("", rest, learns);
                 match action {
                     "copy" => Ok(Outcome::Close),
                     "paste-keep" => self.paste_keeping_open(app),
@@ -823,7 +900,7 @@ impl Results {
         }
     }
 
-    fn open_quicklink(&self, id: &str, action: &str, query: &str) -> Result<Outcome, String> {
+    fn open_quicklink(&self, id: &str, action: &str, query: &str, learns: bool) -> Result<Outcome, String> {
         let text = {
             let engine = lock(&self.0.engine);
             let text = engine
@@ -836,14 +913,14 @@ impl Results {
                 .unwrap_or_default();
             text
         };
-        self.open_link(id, action, &text, query)
+        self.open_link(id, action, &text, query, &Values::new(), learns)
     }
 
     /// The quicklinks feature knows how: which values are missing, which program, and the selected text.
-    fn open_link(&self, id: &str, action: &str, text: &str, query: &str) -> Result<Outcome, String> {
-        let done = self.0.app.state::<App>().features.run(&format!("quicklinks/{id}"), action, text)?;
+    fn open_link(&self, id: &str, action: &str, text: &str, query: &str, values: &Values, learns: bool) -> Result<Outcome, String> {
+        let done = self.0.app.state::<App>().features.run_with(&format!("quicklinks/{id}"), action, text, values)?;
         if action == "open" && done == Outcome::Close {
-            self.used(query, id);
+            self.used(query, id, learns);
         }
         Ok(done)
     }
@@ -934,7 +1011,10 @@ impl Results {
         Ok(Outcome::Close)
     }
 
-    fn used(&self, query: &str, id: &str) {
+    fn used(&self, query: &str, id: &str, learns: bool) {
+        if !learns {
+            return;
+        }
         lock(&self.0.engine).record_use(query, id, now());
         self.0.save_memory();
     }
@@ -1064,8 +1144,20 @@ fn kind_section(row: &Row) -> &'static str {
     }
 }
 
+/// `text` was typed behind the alias and goes to the first field.
+fn link_inputs(links: &QuicklinkLibrary, id: &str, text: &str) -> Vec<Input> {
+    let arguments = links.get(id).map(|l| l.arguments()).unwrap_or_default();
+    let input = |(at, a): (usize, niwcast_core::Argument)| Input {
+        options: a.options.into_iter().map(|o| (o.clone(), o)).collect(),
+        is_optional: a.is_optional,
+        value: if at == 0 { text.into() } else { String::new() },
+        ..Input::new(a.name.clone(), a.name)
+    };
+    arguments.into_iter().enumerate().map(input).collect()
+}
+
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
-    let mut row = Row { subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
+    let mut row = Row { inputs: c.inputs.clone(), subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
     if !c.kind.is_empty() {
         row.accessory = c.kind.clone();
     }

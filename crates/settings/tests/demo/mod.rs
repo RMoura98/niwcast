@@ -1,6 +1,6 @@
 //! A stand-in app for tests and the preview: a few areas shaped like the real ones, all in memory.
 #![allow(dead_code)]
-use niwcast_feature::{json, Collection, Command, Control, Field, Input, Result, Value};
+use niwcast_feature::{json, Collection, Command, Control, Field, LinkInput, Result, Value};
 use niwcast_settings::{shell::{Area, InstalledApp, Shell}, system::{OnShortcut, Pick, Plan, System}};
 use std::{collections::{BTreeMap, BTreeSet, HashSet}, path::{Path, PathBuf}, sync::Mutex};
 
@@ -50,7 +50,10 @@ impl Demo {
             ], json!({ "webSearch": false })),
         ];
         areas[2].collections = vec![own("notes", "Notes", false), own("snippets", "Snippets", false)];
-        areas[1].collections = vec![own("clipboard", "Clipboard History", true), own("custom-commands", "Custom Commands", false)];
+        areas[1].collections = vec![own("favorites", "Favorites and Pinned Emoji", false), own("clipboard", "Clipboard History", true), own("custom-commands", "Custom Commands", false)];
+        let mut links = area("quicklinks", "Quicklinks", vec![Command::new("search", "Search Quicklinks", "link")], vec![], json!({}));
+        links.collections = vec![own("quicklinks", "Quicklinks", false)];
+        areas.insert(3, links);
         areas.insert(3, area("files-system", "Files and System", vec![
             Command::new("search-files", "Search Files", "search"), Command::new("import-scripts", "Import Raycast Scripts", "folder"),
             Command::new("lock", "Lock Screen", "lock"),
@@ -65,6 +68,8 @@ impl Demo {
         items.insert("notes-snippets/notes".to_string(), BTreeMap::from([("Ideas.md".to_string(), json!({ "text": "# Ideas" }))]));
         items.insert("notes-snippets/snippets".into(), BTreeMap::new());
         items.insert("niwcast/clipboard".into(), BTreeMap::from([("1".to_string(), json!({ "text": "hunter2" }))]));
+        items.insert("niwcast/favorites".into(), BTreeMap::new());
+        items.insert("quicklinks/quicklinks".into(), BTreeMap::new());
         items.insert("niwcast/custom-commands".into(), BTreeMap::new());
         Self { areas: Mutex::new(areas), items: Mutex::new(items), secrets: Mutex::default(), calls: Mutex::default() }
     }
@@ -115,10 +120,10 @@ impl Shell for Demo {
         self.note(format!("run {command} [{query}]"));
         Ok(())
     }
-    fn takes(&self, _: &str, input: &Input) -> bool {
+    fn takes(&self, _: &str, input: &LinkInput) -> bool {
         input.text.as_deref() != Some("refused")
     }
-    fn run_from_link(&self, command: &str, input: &Input) -> Result {
+    fn run_from_link(&self, command: &str, input: &LinkInput) -> Result {
         self.note(format!("run {command} with {}", input.text.as_deref().unwrap_or("values")));
         Ok(())
     }
@@ -224,7 +229,7 @@ pub fn raycast_export(payload: &Value, passphrase: &str) -> Vec<u8> {
     [b"RAYCFG3\n".as_slice(), &(header.len() as u32).to_le_bytes(), &header, &body].concat()
 }
 
-/// Alt+Space for the panel and Ctrl+Shift+V for the clipboard, numbered as Windows does.
+/// Alt+Space for the panel and Ctrl+Shift+V for the clipboard, numbered as Windows does, and one or two of everything else.
 pub fn raycast_payload() -> Value {
     let key = |code: u16, mods: &[&str]| json!({ "kind": { "type": "SingleStep", "shortcut": {
         "key": { "type": "LayoutIndependent", "code": code }, "modifiers": mods.iter().map(|m| json!({ "modifier": m })).collect::<Vec<_>>()
@@ -232,11 +237,31 @@ pub fn raycast_payload() -> Value {
     let command = |group: &str, name: &str, hotkey: Value| json!({
         "id": format!("c:r:{group}::-::{name}"), "extensionId": format!("e:r:{group}"), "windowsHotkey": hotkey
     });
-    json!({ "settings": { "general": { "globalHotkey": key(0x20, &["Alt"]) }, "commands": [
+    let clip = |kind: &str, content: &str, created: &str, pinned: bool| json!({
+        "createdAt": created, "pinned": pinned, "items": [{ "representations": [{ "mimeType": kind, "content": content }] }]
+    });
+    let mut payload = json!({ "settings": { "general": { "globalHotkey": key(0x20, &["Alt"]), "popToRootTimeout": 90 }, "commands": [
         command("clipboard-history", "history", key(0x56, &["Ctrl", "Shift"])),
         command("applications", "x::=::C:\\Apps\\Notepad.lnk", key(0x4E, &["Ctrl", "Alt"])),
         command("window-management", "leftHalf", key(0x25, &["Ctrl", "Alt"])),
-    ] } })
+    ] },
+    "snippets": { "snippets": [{ "title": "Greeting", "text": "Hello from Raycast", "keyword": "!hi" }] },
+    "quicklinks": {
+        "openWithPlatforms": [{ "id": "editor", "windows": "C:\\Apps\\Notepad.lnk" }],
+        "quicklinks": [
+            { "name": "Find a Book", "link": "https://books.example/?q={Query}", "openWith": "editor", "createdAt": "2026-01-02T03:04:05Z" },
+            { "name": "Team Page", "link": "https://team.example", "openWith": "C:\\Gone\\old.exe" },
+        ]
+    },
+    "clipboardHistory": { "clipboardEntries": [
+        clip("text/plain;charset=utf-8", "A made-up copy", "2026-12-29T10:00:00.250Z", true), clip("text/plain", "No date here", "", false),
+        clip("image/png", "C:\\x.png", "2026-12-29T10:00:00Z", false),
+    ] } });
+    for (i, order) in [(0, 1), (1, 0), (2, 2)] {
+        payload["settings"]["commands"][i]["favoriteOrder"] = json!(order);
+    }
+    payload["settings"]["commands"][1]["alias"] = json!("np");
+    payload
 }
 
 /// A release server on this PC, with a signed setup file. `tamper` changes the file after signing.

@@ -133,7 +133,7 @@ const SET_VOLUME: &str = "sys.set-volume";
 const VOLUME_RANGE: &str = "Choose a volume from 0 to 100.";
 
 /// `volume` by name, in order, or as the link's text.
-fn typed_volume(input: &Input) -> Option<String> {
+fn typed_volume(input: &LinkInput) -> Option<String> {
     input.values(&["volume"]).remove(0)
 }
 
@@ -257,11 +257,11 @@ impl Feature for FilesSystem {
         }
     }
 
-    fn takes(&self, id: &str, input: &Input) -> bool {
+    fn takes(&self, id: &str, input: &LinkInput) -> bool {
         id != SET_VOLUME || typed_volume(input).is_none_or(|v| volume_level(&v).is_some())
     }
 
-    fn run_from_link(&self, id: &str, input: &Input) -> Result<Option<Outcome>> {
+    fn run_from_link(&self, id: &str, input: &LinkInput) -> Result<Option<Outcome>> {
         let inner = &self.0;
         if id == SET_VOLUME {
             let Some(typed) = typed_volume(input) else { return Ok(None) };
@@ -625,6 +625,7 @@ impl Inner {
             highlights: query::highlights(text, name),
             actions,
             id: format!("file:{}", f.path),
+            ..Row::default()
         }
     }
 
@@ -1139,6 +1140,7 @@ impl Inner {
                     actions.push(Action::new("copy-name", "Copy Name", "Ctrl+Shift+C"));
                     actions
                 },
+                ..Row::default()
             })
             .collect()
     }

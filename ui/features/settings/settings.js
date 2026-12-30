@@ -34,6 +34,10 @@ async function act(method, args = {}, done = '') {
     return undefined;
   }
 }
+function busyTyping() {
+  const box = document.activeElement;
+  return Boolean(stopRecording.now || (box?.matches('#page input:not([type=checkbox])') && box.value !== box.defaultValue));
+}
 let shown = '';
 let waiting = false;
 async function refresh(force = false) {
@@ -42,8 +46,7 @@ async function refresh(force = false) {
   const text = JSON.stringify(next);
   if (!force && text === shown) return;
   // Someone is in the middle of typing or recording: wait until they're done.
-  const box = document.activeElement;
-  if (!force && (stopRecording.now || (box?.matches('#page input:not([type=checkbox])') && box.value !== box.defaultValue))) { waiting = true; return; }
+  if (!force && busyTyping()) { waiting = true; return; }
   waiting = false;
   shown = text;
   state = next;
@@ -51,6 +54,7 @@ async function refresh(force = false) {
   await niwcast.language.use(state.language);
   placed = place(state);
   draw();
+  await readLists();
 }
 // ---- Which page shows what
 
@@ -70,7 +74,7 @@ function place({ areas }) {
       if (page.closed) continue;
       for (const row of rowsOf(page)) {
         if (out.rows.has(row)) continue;
-        const fits = fields.filter((f) => !taken.has(f) && same(f.field.label, row[0]) && inArea(page, f.area));
+        const fits = fields.filter((f) => !taken.has(f) && [row[0], ...(row[4] || [])].some((t) => same(f.field.label, t)) && inArea(page, f.area));
         const hit = fits.find((f) => page.key?.test(f.field.key)) || (!sure || !page.key || fits.length === 1 ? fits[0] : null);
         if (hit) { out.rows.set(row, hit); taken.add(hit); }
       }
@@ -150,6 +154,8 @@ function missing([title, help, kind, , wanted], more = {}) {
   const command = kind.startsWith('button') && !more.closed && commandNamed(more.page, [title, ...(wanted || [])]);
   // What is there already, such as the providers, instead of the text for none.
   const about = command && state.areas.flatMap((a) => a.commands.map((c) => [`${a.id}:${c.id}`, c.subtitle])).find(([key]) => key === command)?.[1];
+  const [here, open] = BUTTONS[title] || [];
+  if (!more.closed && here?.()) return row(title, about ? raw(about) : help, button(kind.slice(7), () => doing(open), { label: title, key: `open/${title}` }), more);
   if (command) return row(title, about ? raw(about) : help, button(kind.slice(7), () => act('runCommand', { command }), { label: title, key: `run/${command}` }), more);
   if (kind.startsWith('list')) end = button('Add…', () => {}, { disabled: true, label: title });
   else if (kind === 'toggle') end = toggle(false, () => {}, { disabled: true, label: title });
@@ -201,7 +207,7 @@ function onDone(box, fn) {
 function fieldRow(f, more = {}) {
   const list = listKind(f, more.kind);
   if (list) return listRows(f, list, more.help || f.field.help, more);
-  return row(f.field.label, f.field.help || more.help, control(f), more);
+  return row(more.title || f.field.label, f.field.help || more.help, control(f), more);
 }
 
 // Dictation's own page API, so its downloads show here as they do in Tinycast.
@@ -235,19 +241,30 @@ async function enableDictation(on) {
 
 function shortcutDone(text, bad) { if (text) say(text, bad); return refresh(true); }
 function commandRow({ key, title, subtitle }, icon) {
+  const parts = commandParts({ key, title });
+  return row(title, [subtitle, parts.hidden && (state.shortcuts[key] ? 'Hidden from search · Shortcut still works' : 'Hidden from search')].filter(Boolean).map(tr).join(' · '),
+    [parts.alias, parts.recorder, parts.show], { tile: icon, problem: parts.problem });
+}
+function commandParts({ key, title }) {
   const alias = el('input', { type: 'text', class: 's-alias', placeholder: 'Alias', 'aria-label': `Alias for ${title}`, 'data-key': `alias/${key}`, spellcheck: false, autocomplete: 'off' });
   alias.defaultValue = state.aliases[key] || '';
   onDone(alias, () => act('setAlias', { command: key, text: alias.value }));
   const hidden = Boolean(state.hidden[key] ?? state.hidden.includes?.(key));
   const shortcut = state.shortcuts[key];
-  return row(title, [subtitle, hidden && (shortcut ? 'Hidden from search · Shortcut still works' : 'Hidden from search')].filter(Boolean).map(tr).join(' · '), [
-    alias,
-    recorder({ command: key, shortcut, label: title, key: `keys/${key}`, done: shortcutDone }),
-    check(!hidden, (on) => act('setHidden', { command: key, on: !on }), { label: `Show ${title} in search`, title: 'Show in search', key: `show/${key}` }),
-  ], { tile: icon, problem: shortcut?.problem });
+  return {
+    alias, hidden, problem: shortcut?.problem,
+    recorder: recorder({ command: key, shortcut, label: title, key: `keys/${key}`, done: shortcutDone }),
+    show: check(!hidden, (on) => act('setHidden', { command: key, on: !on }), { label: `Show ${title} in search`, title: 'Show in search', key: `show/${key}` }),
+  };
 }
 
+/** The page's commands, without those that a list on it shows already. */
+function commandsOn(page) {
+  const others = claimed(page);
+  return (placed.commands.get(page) || []).filter((c) => !others.has(c.key));
+}
 const CUSTOM = {
+  list: (r) => listGroup(r.list),
   panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone }), { problem: state.shortcuts[PANEL]?.problem, warn: state.shortcuts[PANEL]?.now })],
   launchAtLogin: () => row('Launch at login', '', toggle(state.launchAtLogin, (on) => act('setLaunchAtLogin', { on }), { label: 'Launch at login', key: 'login' })),
   language() {
@@ -296,7 +313,7 @@ const CUSTOM = {
   },
   links: () => (state.links.length ? state.links.map((l) => row(l.title, l.text, el('button', { type: 'button', class: 's-remove', 'aria-label': `Stop allowing ${l.title}`, onclick: () => act('removeLink', { key: l.key }) }, drawing('close'))))
     : [el('div', { class: 's-list' }, 'None. A link from another app or a web page asks before it runs a command.')]),
-  commands: (page) => (placed.commands.get(page) || []).map((c) => commandRow(c)),
+  commands: (page) => commandsOn(page).map((c) => commandRow(c)),
   apps() {
     if (!apps) return [el('div', { class: 's-list' }, 'Reading your apps…')];
     const find = el('input', { type: 'text', class: 's-filter', placeholder: 'Filter apps', 'aria-label': 'Filter apps', 'data-key': 'apps', spellcheck: false, autocomplete: 'off' });
@@ -382,7 +399,7 @@ const FULL = {
     const put = (set, id, on) => { if (on) set.add(id); else set.delete(id); };
     const b = draft.backup; const r = draft.raycast;
     const inFile = b.file ? Object.entries(b.file.categories).filter(([id]) => id !== 'shortcuts' || !b.file.categories.settings).sort(([x], [y]) => (y === 'settings') - (x === 'settings')).map(([id, c]) => ({ id, title: id === 'settings' ? 'Settings and Shortcuts' : c.title, help: `${c.count} ${c.count === 1 ? 'item' : 'items'}` })) : [];
-    const kinds = [['snippets', 'Snippets'], ['quicklinks', 'Quicklinks'], ['clipboard', 'Clipboard History'], ['shortcuts', 'Shortcuts'], ['aliases', 'App aliases'], ['settings', 'Settings']].map(([id, title]) => ({ id, title }));
+    const kinds = [['snippets', 'Snippets'], ['quicklinks', 'Quicklinks'], ['clipboard', 'Clipboard History'], ['shortcuts', 'Shortcuts'], ['aliases', 'App aliases'], ['favorites', 'Favorites'], ['settings', 'Settings']].map(([id, title]) => ({ id, title }));
     const pass = el('input', { type: 'password', placeholder: 'Export password', 'aria-label': 'Passphrase', 'data-key': 'passphrase', autocomplete: 'off', disabled: !r.file?.valid });
     pass.addEventListener('input', () => { r.passphrase = pass.value; document.querySelector('[data-key=rayimport]').disabled = !pass.value; });
     if (r.passphrase) pass.value = r.passphrase;
@@ -409,7 +426,7 @@ const FULL = {
         }), { disabled: Boolean(draft.busy) || !sources.some((x) => exporting(x.id)), key: 'export' })),
         ticks(sources, exporting, (id, on) => (sources.find((x) => x.id === id).sensitive ? put(draft.exportOn, id, on) : put(draft.exportOff, id, !on)), 'export'),
       ]),
-      group('Not Included', [el('ul', { class: 's-list' }, [['API keys and passwords', 'They stay encrypted on this PC.'], ['AI conversations', 'They stay on this PC.'], ['Links you allowed', 'Each PC asks for itself.'], ['Sync folder', 'Choose it on each PC.']].map(([t, why]) => el('li', {}, el('b', {}, t), raw(' · '), why)))]),
+      group('Not Included', [el('ul', { class: 's-list' }, [['API keys and passwords', 'They stay encrypted on this PC.'], ['Links you allowed', 'Each PC asks for itself.'], ['Sync folder', 'Choose it on each PC.']].map(([t, why]) => el('li', {}, el('b', {}, t), raw(' · '), why)))]),
       group('Import', [
         row('Backup File', b.file ? raw(b.file.name) : 'A .niwcast file exported from Niwcast.', button('Choose…', () => work('choose', async () => {
           const file = await ctx.call('chooseBackup');
@@ -421,7 +438,7 @@ const FULL = {
       group('Import from Raycast', [
         row('Raycast Export', !r.file ? 'A .rayconfig file from Raycast 2.0 or later.' : r.file.valid ? r.file.name : `${r.file.name} isn’t a Raycast export.`, button('Choose…', () => work('choose', async () => {
           const file = await ctx.call('chooseRaycast');
-          if (file) draft.raycast = { file, passphrase: '', on: new Set(['snippets', 'quicklinks', 'shortcuts', 'aliases', 'settings']) };
+          if (file) draft.raycast = { file, passphrase: '', on: new Set(['snippets', 'quicklinks', 'shortcuts', 'aliases', 'favorites', 'settings']) };
         }), { disabled: Boolean(draft.busy), key: 'chooseraycast', label: 'Choose a Raycast export' })),
         r.file?.valid ? ticks(kinds, (id) => r.on.has(id), (id, on) => put(r.on, id, on), 'raycast') : null,
         row('Passphrase', '', pass, { off: !r.file?.valid, why: 'Choose an export first.' }),
@@ -449,17 +466,18 @@ function drawPage(page) {
   if (FULL[page.custom]) return FULL[page.custom]();
   const parts = [];
   let grey = false;
-  const commands = placed.commands.get(page) || [];
+  const commands = commandsOn(page);
   if (page.banner) parts.push(el('div', { class: 's-banner', role: 'note' }, drawing('info'), el('div', {}, el('strong', {}, page.banner[0]), el('p', {}, page.banner[1]))));
   const why = page.closed ? 'Not done for now, because Windows already has this.' : LATER;
   page.groups.forEach((g, i) => {
     if (g.custom === 'commands' && !commands.length) return;
     if (g.custom === 'dictationModels' && !models.length) return;
-    const rows = g.custom ? CUSTOM[g.custom](page) : g.rows.map((r) => {
-      if (r.custom) return r.custom === 'microphone' && !microphoneBlocked ? null : CUSTOM[r.custom]();
-      const more = i === 0 && !g.title && page.id !== 'general' ? { tile: lead(page), lead: true } : {};
+    if (g.custom === 'list' && !listed[g.list]?.length && !(listed[g.list] && LISTS[g.list].none)) return;
+    const rows = g.custom ? CUSTOM[g.custom](g.list ? g : page) : g.rows.map((r, n) => {
+      if (r.custom) return r.custom === 'microphone' && !microphoneBlocked ? null : CUSTOM[r.custom](r);
+      const more = i === 0 && n === 0 && !g.title && page.id !== 'general' ? { tile: lead(page), lead: true } : {};
       const hit = placed.rows.get(r);
-      if (hit) return fieldRow(hit, { ...more, help: r[1], kind: r[2] });
+      if (hit) return fieldRow(hit, { ...more, title: r[0], help: r[1], kind: r[2] });
       const other = missing(r, { why, ...more, page, closed: page.closed });
       grey ||= other.classList.contains('off');
       return other;
@@ -493,6 +511,7 @@ function draw() {
   drawTabs();
   if (page.id === 'dictation' && fresh) { readModels(); readMicrophone(); }
   if (page.id === 'file-search' && fresh) readIndex();
+  if (fresh) readLists();
   if (page.id === 'applications' && !apps) {
     ctx.call('apps').then((list) => { apps = list.sort((a, b) => a.name.localeCompare(b.name)); if (tab === 'applications') draw(); }).catch((e) => say(message(e), true));
   }

@@ -1,5 +1,7 @@
 // Switch Windows. Ported from Tinycast (AGPL-3.0): Features/WindowSwitcher/UI/{WindowSwitchScreen,WindowSwitchList,WindowSwitchCoordinator}.swift.
 
+import { menus } from './menus.js';
+
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -121,4 +123,4 @@ const page = () => {
   };
 };
 
-export default { switch: page() };
+export default { switch: page(), menus };
