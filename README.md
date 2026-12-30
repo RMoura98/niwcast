@@ -80,7 +80,17 @@ A feature is marked as working once its main job has passed a test in the real a
 **Coming:** notes and snippets, file search and system commands, calendar and widgets, AI chat, dictation, and full
 settings with hotkeys and backup.
 
-**Also coming:** extensions, and a store to find them in.
+**In progress:** extensions, with a built-in store to find them.
+
+Tinycast is building the same for the Mac. From the "In progress" list on
+[its roadmap](https://tinycast.dev/roadmap/):
+
+> - Tinycast native extensions
+> - A built-in store with 50 native extensions at launch
+> - TinycastKit, the Swift SDK for building extensions
+
+That is Tinycast's plan for its own app, not a promise about Niwcast. We hope to support the same community extensions
+once they are available.
 
 Window management isn't planned for now, because Windows already has it built in.
 
