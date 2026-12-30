@@ -118,15 +118,22 @@ Part 'Title bar' {
         Click ($r.R - 66) ($r.T + 18); Check "the maximise button works, round $round" ([Win]::IsZoomed($h)); Shot "2-max-button-$round"
         $r = & $frame; Click ($r.R - 66) ($r.T + 18); Check "the restore button works, round $round" (-not [Win]::IsZoomed($h))
         if ($round -eq 1) {
-            $r = & $frame; [Win]::Drag($r.R - 1, $r.T + 300, $r.R - 101, $r.T + 300)
+            # Windows' own resize edges lie just outside what is drawn.
+            $r = & $frame; [Win]::Drag($r.R + 3, $r.T + 300, $r.R - 97, $r.T + 300)
             $n = & $frame; Check 'dragging the right edge resizes' ([Math]::Abs(($r.R - $n.R) - 100) -le 4) (Size $n)
-            $r = & $frame; [Win]::Drag($r.L + 300, $r.B - 1, $r.L + 300, $r.B - 61)
+            $r = & $frame; [Win]::Drag($r.L + 300, $r.B + 3, $r.L + 300, $r.B - 57)
             $n = & $frame; Check 'dragging the bottom edge resizes' ([Math]::Abs(($r.B - $n.B) - 60) -le 4) (Size $n)
         }
     }
     [Win]::Move(5, 5); Start-Sleep -Milliseconds 500; Shot '2-after-hover'
     Press Win Left; Start-Sleep 1; $r = & $frame; Shot '2-snapped'; Press Esc
     Check 'Win+Left snaps it to half the screen' ([Math]::Abs(($r.R - $r.L) - $area.Width / 2) -le 60 -and $r.L -le 2) (Size $r)
+    # The snap suggestions beside it would take the mouse.
+    Press Esc; [void][Win]::SetForegroundWindow($h); Start-Sleep 1
+    $r = & $frame; [Win]::Drag($r.R + 3, $r.T + 300, $r.R + 63, $r.T + 300); $n = & $frame
+    Check 'a snapped window resizes by its edge' ([Math]::Abs(($n.R - $r.R) - 60) -le 4) (Size $n)
+    [Win]::Drag($n.L + 420, $n.T + 14, $n.L + 520, $n.T + 114); $n = & $frame; Shot '2-pulled-out'
+    Check 'dragging the bar pulls it out again' ($n.T -gt 60) (Size $n)
     $r = & $frame; Click ($r.R - 110) ($r.T + 18); Check 'the minimise button works' ([Win]::IsIconic($h))
     [void][Win]::ShowWindow($h, 9); [void][Win]::SetForegroundWindow($h); Start-Sleep 1
     $r = & $frame; [Win]::Move($r.R - 22, $r.T + 18); Start-Sleep -Milliseconds 400; Shot '2-close-hover'

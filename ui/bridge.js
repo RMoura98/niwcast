@@ -21,7 +21,7 @@
     close: () => window.__TAURI__.window.getCurrentWindow().close(),
   });
   const icon = (path) => `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="${path}"/></svg>`;
-  const SHAPES = { minimize: 'M0 5h10', maximize: 'M.5.5h9v9h-9z', restore: 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2', close: 'M0 0l10 10M10 0L0 10' };
+  const SHAPES = { minimize: 'M0 5.5h10', maximize: 'M.5.5h9v9h-9z', restore: 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2', close: 'M0 0l10 10M10 0L0 10' };
   /** Niwcast's own title bar. It sits beside the body, so a page's layout never meets it. */
   function drawBar({ title, resizable }) {
     const own = window.__TAURI__.window.getCurrentWindow();
