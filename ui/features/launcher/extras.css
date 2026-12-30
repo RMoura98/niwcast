@@ -20,3 +20,4 @@
 :root[data-theme=light] .x-buttons .danger { color: #b91c1c; }
 .x-buttons button:hover { box-shadow: inset 0 0 0 40px rgb(var(--ink) / .07); }
 .x-buttons button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.x-card > svg { width: 26px; height: 26px; margin: 2px 4px 8px; color: var(--dim); }

@@ -111,7 +111,11 @@ pub trait Host: Send + Sync {
     /// Events and counts only: never what someone typed, copied, said or stored.
     fn log(&self, message: &str);
     /// A short message on screen that disappears by itself. Works with the panel closed.
+    /// Its mark is guessed from the words. Say which one with `toast_as` where that goes wrong.
     fn toast(&self, message: &str);
+    fn toast_as(&self, _tone: Tone, message: &str) {
+        self.toast(message);
+    }
 
     /// Another feature's `call`, for showing its data. An error if that area is missing or did not start,
     /// so work without it. Don't hold a lock while asking: the other area may ask back.
@@ -254,6 +258,34 @@ pub enum Outcome {
     Refresh,
     /// Stays open and shows this at the bottom.
     Status(String),
+}
+
+/// The mark beside a message: a tick, an exclamation mark or an i.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tone {
+    Success,
+    Danger,
+    Info,
+}
+
+impl Tone {
+    /// For messages that don't say: what went wrong reads "couldn't", what worked ends a verb in the past.
+    pub fn of(message: &str) -> Self {
+        const WRONG: &[&str] = &["n't ", "n’t ", "cannot ", "could not ", "failed", "went wrong", "no longer", " not found"];
+        const DONE: &[&str] = &[
+            "copied", "saved", "created", "added", "removed", "imported", "exported", "moved", "applied", "uninstalled", "deleted",
+            "updated", "ready", "ran ",
+        ];
+        let words = format!("{} ", message.trim_end_matches('.').to_lowercase());
+        let has = |all: &[&str]| all.iter().any(|w| words.contains(w));
+        match () {
+            _ if has(WRONG) => Self::Danger,
+            _ if message.ends_with('…') => Self::Info,
+            _ if DONE.iter().any(|w| words.split_whitespace().any(|x| x == w.trim())) => Self::Success,
+            _ => Self::Info,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -433,6 +465,21 @@ mod tests {
     fn action_keys() {
         assert_eq!(Action::new("c", "Copy", "Ctrl+Shift+C").keys, ["Ctrl", "Shift", "C"]);
         assert!(Action::new("c", "Copy", "").keys.is_empty());
+    }
+
+    #[test]
+    fn tones() {
+        for (message, tone) in [
+            ("Link copied", Tone::Success),
+            ("Couldn't take the photo", Tone::Danger),
+            ("That file doesn’t exist any more.", Tone::Danger),
+            ("Uninstalling Sample…", Tone::Info),
+            ("No open windows", Tone::Info),
+            ("Moved to the Recycle Bin", Tone::Success),
+            ("The Recycle Bin is already empty", Tone::Info),
+        ] {
+            assert_eq!(Tone::of(message), tone, "{message}");
+        }
     }
 
     #[test]
