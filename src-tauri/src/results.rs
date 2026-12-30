@@ -43,6 +43,8 @@ const EMOJI_COLUMNS: usize = 8;
 pub fn act(id: &str) -> Action {
     let (label, keys) = match id {
         "launch" => return Action::new("open", "Open Application", "Enter"),
+        "command" => return Action::new("open", "Run Command", "Enter"),
+        "link" => return Action::new("open", "Open Quicklink", "Enter"),
         "answer" => return Action::new("copy", "Copy Answer", "Enter"),
         "unpin" => return Action::new("pin", "Unpin Entry", "Ctrl+."),
         "favorite" => ("Add to Favorites", "Ctrl+."),
@@ -74,7 +76,7 @@ struct Command {
 const COMMANDS: &[Command] = &[
     Command { id: "cmd:clipboard", title: "Clipboard History", keywords: &["paste", "copied"] },
     Command { id: "cmd:paste-next", title: "Paste Sequentially", keywords: &["clipboard", "queue"] },
-    Command { id: "cmd:emoji", title: "Search Emoji", keywords: &["symbols", "smileys"] },
+    Command { id: "cmd:emoji", title: "Search Emoji & Symbols", keywords: &["symbols", "smileys"] },
     Command { id: "cmd:quicklinks", title: "Edit Quicklinks", keywords: &["links", "bookmarks"] },
     Command { id: "cmd:settings", title: "Niwcast Settings", keywords: &["preferences", "hotkey", "shortcut"] },
     Command { id: "cmd:log", title: "Show Log", keywords: &["debug"] },
@@ -211,7 +213,11 @@ impl Results {
     /// Call just before the panel takes focus.
     pub fn opening(&self, app: &AppHandle) {
         self.0.before.store(windows::focused_window(), Ordering::SeqCst);
-        lock(&self.0.engine).settings.clock = region::clock();
+        let region = region::read();
+        {
+            let settings = &mut lock(&self.0.engine).settings;
+            (settings.clock, settings.format, settings.region) = (region.clock, region.format, region.currency);
+        }
         self.reload_quicklinks(app);
         self.scan(app);
     }
@@ -319,7 +325,7 @@ impl Results {
                 accessory: "Quicklink".into(),
                 section: heading.clone(),
                 symbol: "link".into(),
-                actions: vec![act("open")],
+                actions: vec![act("link")],
                 ..Row::default()
             }));
         }
@@ -377,7 +383,7 @@ impl Results {
                 accessory: "Quicklink".into(),
                 section: "Results".into(),
                 symbol: "link".into(),
-                actions: vec![act("open")],
+                actions: vec![act("link")],
                 ..Row::default()
             },
             hit @ Hit::Emoji { .. } => emoji_row(hit, "Emoji", false)?,
@@ -422,7 +428,9 @@ impl Results {
                 RateStatus::Updated { .. } | RateStatus::Saved { .. } => None,
             };
         }
-        let row = Row { subtitle: result.expression, section, symbol: "chart".into(), ..Row::default() };
+        let badges = [result.source_badge, result.target_badge];
+        let badges = if badges.iter().any(Option::is_some) { badges.map(Option::unwrap_or_default).to_vec() } else { vec![] };
+        let row = Row { subtitle: result.expression, section, symbol: "chart".into(), badges, ..Row::default() };
         match result.answer {
             Answer::Value { display, copy_text } => {
                 Row { id: format!("calc:{copy_text}"), title: display, actions: vec![act("answer")], ..row }
@@ -512,7 +520,11 @@ impl Results {
             return Ok(Outcome::Refresh);
         }
         match (kind, action) {
-            ("cmd", _) => self.command(app, rest),
+            ("cmd", _) => {
+                let done = self.command(app, rest)?;
+                self.used(query, id);
+                Ok(done)
+            }
             ("f", _) => {
                 let done = app.state::<App>().features.run(rest, action, query)?;
                 if action == "open" {
@@ -762,7 +774,7 @@ fn command_row(id: &str, title: &str, section: &str) -> Row {
         accessory: "Command".into(),
         section: section.into(),
         symbol: symbol(id).into(),
-        actions: vec![act("open")],
+        actions: vec![act("command")],
         ..Row::default()
     }
 }

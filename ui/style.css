@@ -44,6 +44,13 @@ h2:first-child { padding-top: 4px; }
 .icon img[src^="data:image/png"]:only-child { border-radius: 4px; }
 /* Plain grey tiles, as in Tinycast: only apps, pictures and copied colours bring colour. */
 .icon svg { color: rgb(var(--ink) / .85); width: 22px; height: 22px; padding: 4px; border-radius: 6px; background: rgb(var(--ink) / .09); }
+/* Colours and tiles from Tinycast (AGPL-3.0): Tinycast/DesignSystem/IconTileFace.generated.swift */
+.tile { --top: #a9a9af; --low: #77777d; }
+.blue { --top: #4aa3ff; --low: #0b6bf5; } .indigo { --top: #8583ff; --low: #5451e0; } .orange { --top: #ffad42; --low: #ff8600; }
+.red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; }
+.icon.tile svg { color: color-mix(in srgb, var(--top) 60%, var(--low)); stroke-width: 1.9; background: linear-gradient(#202020, #0e0e0e); box-shadow: 0 0 0 .5px rgb(255 255 255 / .18); }
+[data-theme=light] .graphite { --top: #55555b; --low: #1f1f22; }
+[data-theme=light] .icon.tile svg { color: #fbfbfe; background: linear-gradient(var(--top), var(--low)); box-shadow: none; }
 /* The squares behind show through a colour that is partly see-through. */
 .swatch { display: block; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line);
   background: linear-gradient(var(--sample), var(--sample)), repeating-conic-gradient(rgb(0 0 0 / .22) 0 25%, rgb(255 255 255 / .22) 0 50%) 0 0 / 10px 10px; }
@@ -53,9 +60,13 @@ h2:first-child { padding-top: 4px; }
 .subtitle { flex: 1 1 0; color: var(--faint); font-weight: 400; min-width: 0; }
 .accessory { margin-left: auto; color: var(--dim); font-weight: 400; white-space: nowrap; }
 
-.card { display: grid; grid-template-columns: 1fr 1px 1fr; align-items: center; height: 92px; border-radius: 10px; background: var(--hover); text-align: center; }
+.card { display: grid; grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr); align-items: center; height: 92px; border-radius: 10px; background: var(--hover); text-align: center; }
 .card[aria-selected=true] { background: var(--select); }
-.card i { height: 60%; background: var(--line); }
+.card i { position: relative; height: 60%; background: var(--line); }
+.card i svg { position: absolute; top: 50%; left: -13px; width: 26px; height: 26px; padding: 5px; margin-top: -13px; color: var(--dim); background: var(--raised); border-radius: 50%; }
+.card.error i svg { display: none; }
+.card small { display: block; font: 500 11px/16px Inter, "Segoe UI", sans-serif; color: var(--dim); }
+.card .small { font-size: 16px; } .card .tiny { font-size: 12px; }
 .card div { padding: 0 16px; font-size: 22px; line-height: 30px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* minmax(0) keeps a wide glyph from stretching its column past the window. */

@@ -155,6 +155,7 @@ impl Feature for FilesSystem {
             .map(|f| {
                 let (folder, name) = split_path(&f.path);
                 Row {
+                    badges: vec![],
                     title: name.into(),
                     subtitle: abbreviate(folder, self.0.files.home()),
                     accessory: if f.is_dir { "Folder" } else { "File" }.into(),
@@ -770,6 +771,7 @@ impl Inner {
         apps.iter()
             .filter(|a| matches(text, &a.name))
             .map(|a| Row {
+                badges: vec![],
                 id: format!("app:{}", a.id),
                 title: a.name.clone(),
                 subtitle: a.publisher.clone(),
