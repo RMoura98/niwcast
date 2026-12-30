@@ -1,0 +1,69 @@
+//! Windows features for Niwcast. See README.md for the interface.
+//!
+//! Parts are ported from Tinycast (https://github.com/abue-ammar/tinycast, commit a54689df),
+//! Copyright (C) 2026 Abue Ammar, AGPL-3.0. Each ported file names its source.
+
+mod apps;
+mod classify;
+mod clipboard;
+mod history;
+
+#[cfg(windows)]
+mod win;
+#[cfg(not(windows))]
+#[path = "stub.rs"]
+mod win;
+
+pub use apps::{App, AppKind};
+pub use classify::TextForm;
+pub use clipboard::{ClipboardHistory, ClipboardWatcher};
+pub use history::{ClipFilter, ClipItem, ClipKind, DEFAULT_IGNORED_APPS, DEFAULT_RETENTION_DAYS};
+
+/// Every launchable app, sorted by name. Takes a moment, so call it off the UI thread.
+pub fn installed_apps() -> Vec<App> {
+    apps::finish(win::apps::scan())
+}
+
+/// The app's icon as a PNG, about `size` pixels square.
+pub fn icon_png(app: &App, size: u32) -> Option<Vec<u8>> {
+    win::apps::icon_png(app, size)
+}
+
+/// Starts the app, or does what Windows does when its Start menu entry is clicked.
+pub fn launch(app: &App) -> Result<(), String> {
+    win::apps::launch(app, false)
+}
+
+/// Starts a desktop app as administrator. Windows shows its own prompt.
+pub fn launch_as_admin(app: &App) -> Result<(), String> {
+    if app.kind == AppKind::Store {
+        return Err("Store apps can't be run as administrator".into());
+    }
+    win::apps::launch(app, true)
+}
+
+/// Opens an http or https address in the default browser. Anything else is refused.
+pub fn open_url(url: &str) -> Result<(), String> {
+    let lower = url.trim().to_ascii_lowercase();
+    let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"));
+    if rest.is_none_or(str::is_empty) || url.contains('\0') {
+        return Err("only http and https addresses can be opened".into());
+    }
+    win::apps::open(url.trim())
+}
+
+/// Puts text on the clipboard. It enters clipboard history like any other copy.
+pub fn set_clipboard_text(text: &str) -> Result<(), String> {
+    win::clip::write(&win::clip::Payload::Text(text.to_owned()), false)
+}
+
+/// The window that has focus. Take it just before showing the launcher, then pass it to `paste_into`.
+pub fn focused_window() -> isize {
+    win::paste::focused_window()
+}
+
+/// Gives focus back to `window` and presses Ctrl+V there. Hide the launcher first.
+/// Blocks for about a tenth of a second.
+pub fn paste_into(window: isize) -> Result<(), String> {
+    win::paste::paste_into(window)
+}
