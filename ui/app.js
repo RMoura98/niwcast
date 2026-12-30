@@ -97,6 +97,15 @@ const TINTS = [
   [/\/notes\./, 'yellow'], [/\/(define$|snippet)/, 'brown'],
   [/\/(cmd\.|create-command|search-commands|command-output|import-scripts)/, 'graphite'],
   [/^f:navigation\//, 'graphite'],
+  // Tinycast/Features/SystemActions/Model/SystemAction.swift, tint(for:)
+  [/\/sys\.(lock-screen|toggle-system-appearance)$/, 'graphite'],
+  [/\/sys\.(sleep|hibernate|sleep-displays)$/, 'indigo'],
+  [/\/sys\.restart$/, 'orange'],
+  [/\/sys\.show-screen-saver$/, 'cyan'],
+  [/\/sys\.(play-pause|next-track|previous-track)$/, 'pink'],
+  [/\/sys\.(log-out|open-trash|eject-all-disks)$/, 'gray'],
+  [/\/sys\.(show-desktop|toggle-hidden-files|hide-all-apps-except-frontmost|unhide-all-hidden-apps|toggle-bluetooth)$/, 'blue'],
+  [/\/sys\./, 'red'],
   [/^(cmd|win|f):/, 'gray'],
 ];
 function icon(row) {
@@ -130,7 +139,7 @@ function title(row) {
 }
 
 // A meeting about to start leads the empty search as a card of its own.
-const SOON = 'Next Meeting';
+const isMeeting = (row) => row.id.includes('/meeting-card:');
 // Rows are drawn a screenful or two at a time: the emoji view has over 2,000.
 const CHUNK = 120;
 let drawn = 0, section = null, home = null;
@@ -140,7 +149,7 @@ function drawMore(upTo = drawn + CHUNK) {
     const row = rows[drawn];
     if (row.section !== section) {
       section = row.section;
-      if (section && section !== SOON) {
+      if (section && !isMeeting(row)) {
         const heading = el('h2', '', section);
         if (view === 'emoji') heading.append(el('small', '', String(rows.filter((r) => r.section === section).length)));
         // The rates and the fallbacks have a button at the end of their heading, as in Tinycast.
@@ -162,6 +171,12 @@ function drawMore(upTo = drawn + CHUNK) {
     home.append(drawRow(row, drawn));
   }
 }
+/** The calendar's colour beside a meeting. */
+function bar(color) {
+  const node = el('i', 'bar');
+  node.style.background = color;
+  return node;
+}
 function drawRow(row, i) {
   let node;
   if (row.id.startsWith('calc')) {
@@ -179,15 +194,10 @@ function drawRow(row, i) {
   } else if (row.id.startsWith('color:')) {
     node = el('div', 'card color');
     node.append(swatch(row.symbol, 'swatch large'), el('i'), el('div', '', row.title));
-  } else if (row.section === SOON) {
-    // `badges` holds the calendar's colour as `color:#…`.
+  } else if (isMeeting(row)) {
     node = el('div', 'meeting');
-    const words = el('div'), under = el('small'), color = row.badges?.find((b) => b.startsWith('color:'));
-    if (color) {
-      const dot = el('i');
-      dot.style.setProperty('--sample', color.slice('color:'.length));
-      under.append(dot);
-    }
+    const words = el('div'), under = el('small');
+    if (row.color) under.append(bar(row.color));
     under.append(el('span', '', row.subtitle));
     words.append(title(row), under);
     node.append(drawing(SHAPES[row.symbol] ? row.symbol : 'calendar'), words);
@@ -199,7 +209,7 @@ function drawRow(row, i) {
     node.title = row.title;
   } else {
     node = el('div', 'row');
-    node.append(icon(row), title(row), el('span', 'subtitle', row.subtitle), el('span', 'accessory', row.accessory));
+    node.append(icon(row), ...(row.color ? [bar(row.color)] : []), title(row), el('span', 'subtitle', row.subtitle), el('span', 'accessory', row.accessory));
     if (row.alias) node.querySelector('.subtitle').before(el('span', 'alias', row.alias));
     if (row.hotkey) {
       const keys = el('span', 'keys');
@@ -226,7 +236,11 @@ function drawRow(row, i) {
 
 // Ctrl and a digit opens the first ten favorites, or pastes the first ten pinned entries.
 const NUMBERED = ['Favorites', 'Pinned'];
-const digitOf = (i) => (view !== 'emoji' && i < 10 && NUMBERED.includes(rows[i].section) ? String((i + 1) % 10) : '');
+const digitOf = (i) => {
+  if (view === 'emoji' || !NUMBERED.includes(rows[i].section)) return '';
+  const n = i - rows.findIndex((r) => NUMBERED.includes(r.section)); // A meeting may come before them.
+  return n < 10 ? String((n + 1) % 10) : '';
+};
 
 function draw() {
   const list = $('list');
@@ -495,7 +509,7 @@ const askAi = () => act('open', $('query').value.trim() ? 'f:ai/ask' : 'f:ai/qui
 // Nothing else says where Tab goes.
 const drawHint = () => { $('ask-ai').hidden = view !== 'root' || slim || !!inputs || !info.asksAi; };
 
-const cap = (key) => ({ Enter: '↵', ArrowUp: '↑', ArrowDown: '↓' }[key] ?? key);
+const cap = (key) => ({ Enter: '↵', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[key] ?? key);
 const actionsNow = () => custom || stripFocus
   ? (custom ?? stripFocus).actions.map((a, i) => (i || !custom || !inputs ? a : { ...a, run: () => { if (!askMissing()) a.run(); } }))
   : (rows[selected]?.actions ?? []).map((a) => ({ ...a, run: () => act(a.id) }));
@@ -576,14 +590,14 @@ function guard(work) {
 function context(area, onActions) {
   const base = niwcast.feature(area), stops = [];
   // Pages may write keys as `Ctrl+N` too.
-  const listed = (actions) => onActions(actions.map((a) => (typeof a.keys === 'string' ? { ...a, keys: a.keys.split('+').filter(Boolean) } : a)));
+  const listed = (actions, { title } = {}) => onActions(actions.map((a) => (typeof a.keys === 'string' ? { ...a, keys: a.keys.split('+').filter(Boolean) } : a)), title);
   return {
     ...base,
     on(event, fn) { stops.push(base.on(event, fn)); },
     close: () => invoke('hide'),
     back: leave,
     open: (name) => go(`${area}/${name}`),
-    showActions: () => toggleMenu('actions'),
+    showActions: () => { closeMenu(); toggleMenu('actions'); },
     /** Asks over the panel, as `await ctx.confirm({ title, text, yes, danger, symbol })`. True for yes. */
     confirm: (question) => new Promise((answer) => niwcast.extras.confirm(question, answer)),
     setQuery(text) { $('query').value = text; return search(); },
@@ -601,7 +615,7 @@ function openCustom(name) {
   drawInputs();
   $('list').replaceChildren(root);
   $('list').classList.add('custom');
-  const ctx = context(area, (actions) => { if (custom?.ctx === ctx) { custom.actions = actions; footer(); } });
+  const ctx = context(area, (actions, heading) => { if (custom?.ctx === ctx) { Object.assign(custom, { actions, heading }); footer(); } });
   custom = { view, ctx, actions: [] };
   ctx.filter = (options, id, pick) => {
     if (custom?.ctx !== ctx) return;
@@ -635,10 +649,10 @@ function drawStrips() {
   if (!wanted) return dropStrips();
   if (strips.length) return;
   for (const [area, home] of homes) {
-    const root = el('div', `f-${area}`), ctx = context(area, (actions) => { strip.actions = actions; footer(); });
+    const root = el('div', `f-${area}`), ctx = context(area, (actions, heading) => { Object.assign(strip, { actions, heading }); footer(); });
     const strip = { home, ctx, root, actions: [] };
     /** Gives this strip the keyboard, for a click on one of its cards. */
-    ctx.take = () => { if (!strips.includes(strip)) return; stripFocus = strip; unselect(); };
+    ctx.focus = () => { if (!strips.includes(strip)) return; stripFocus = strip; unselect(); };
     strips.push(strip);
     if (guard(() => home.mount(root, ctx)) === false) { ctx.release(); strips.pop(); } else $('strips').append(root);
   }
@@ -717,7 +731,7 @@ function toggleMenu(kind) {
     ? { kind, all: filters().map(([id, label, symbol], i, [first]) => ({ label, symbol, on: id === filter, divider: i === 1 && first[0] === 'all', run: () => setFilter(id) })) }
     : kind === 'app'
     ? { kind, heading: `Niwcast v${info.version}`, all: grouped(APP_MENU()) }
-    : { kind, heading: custom || stripFocus ? 'Actions' : rows[selected].title, all: grouped(actions.map((a) => ({ id: a.id, label: a.label, symbol: a.id, keys: a.keys, divider: a.divider, destructive: DESTRUCTIVE.test(a.id), run: () => { closeMenu(); a.run(); } }))) };
+    : { kind, heading: custom || stripFocus ? (custom ?? stripFocus).heading ?? 'Actions' : rows[selected].title, all: grouped(actions.map((a) => ({ id: a.id, label: a.label, symbol: SHAPES[a.symbol] ? a.symbol : a.id, keys: a.keys, divider: a.divider, destructive: DESTRUCTIVE.test(a.id), run: () => { closeMenu(); a.run(); } }))) };
   $('menu').className = { app: 'left', actions: 'right', filter: 'top', choice: 'top choice' }[kind];
   $('menu').style.left = field ? `${Math.max(8, Math.min(field.getBoundingClientRect().left, innerWidth - 228))}px` : '';
   (field || $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind])).setAttribute('aria-expanded', 'true');
