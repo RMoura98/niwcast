@@ -261,15 +261,12 @@ impl Results {
         Ok(Outcome::Close)
     }
 
-    /// Asks first, in the page that Uninstall Application uses. When it isn't clear which entry is meant, that page's list opens.
+    /// Opens a question, and only a yes there starts anything.
     fn uninstall(&self, features: &Features, row: &str) -> Result<Outcome, String> {
         let gone = "That app is no longer installed.";
         let app = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(row).cloned().ok_or(gone)?;
-        let found = features.call("files-system", "installedApp", json!({ "id": app.id, "name": app.name, "path": app.path }))?;
-        match found.as_str() {
-            Some(id) => features.run(&format!("files-system/app:{id}"), "open", ""),
-            None => Ok(Outcome::View("files-system/uninstall".into())),
-        }
+        features.call("files-system", "uninstallApp", json!({ "target": app.shell_target, "path": app.path, "name": app.name }))?;
+        Ok(Outcome::View("files-system/confirm".into()))
     }
 
     /// Pastes what is on the clipboard and comes back, so several can go over one after another.
