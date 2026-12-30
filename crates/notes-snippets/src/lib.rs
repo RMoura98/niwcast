@@ -6,7 +6,7 @@
 // Off Windows only the tests use some of this.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-mod dates;
+pub mod dates;
 mod dictionary;
 mod feature;
 mod files;
