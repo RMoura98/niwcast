@@ -139,6 +139,25 @@ impl History {
         (true, self.prune(now))
     }
 
+    /// Puts back an entry from a backup or another launcher, where its time says it belongs.
+    pub fn restore(&mut self, id: &str, text: String, created_at: u64, pinned_at: Option<u64>) -> Result<(), String> {
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err("that entry can't be read".into());
+        }
+        if text.trim().is_empty() || text.chars().count() > MAX_TEXT_CHARS {
+            return Err("an entry is empty or too long".into());
+        }
+        if self.get(id).is_some_and(|i| i.kind != ClipKind::Text) {
+            return Err("that entry is a picture here".into());
+        }
+        self.items.retain(|i| i.id != id);
+        let form = Some(classify(&text));
+        let item = ClipItem { id: id.into(), kind: ClipKind::Text, text, form, size: None, created_at, pinned_at, source_app: None };
+        let at = self.items.partition_point(|i| i.created_at > created_at);
+        self.items.insert(at, item);
+        Ok(())
+    }
+
     pub fn prune(&mut self, now: u64) -> Vec<String> {
         let cutoff = self.retention_days.map_or(0, |d| now.saturating_sub(u64::from(d) * DAY_MS));
         let mut unpinned = 0;
@@ -302,6 +321,20 @@ mod tests {
             text(&mut h, &n.to_string(), 91 * DAY_MS);
         }
         assert_eq!(h.items.len(), MAX_ITEMS);
+    }
+
+    #[test]
+    fn a_restored_entry_goes_where_its_time_says() {
+        let mut h = History::new(vec![]);
+        text(&mut h, "old", 10);
+        text(&mut h, "new", 30);
+        h.restore("raycast-1", "between".into(), 20, None).unwrap();
+        h.restore("raycast-1", "between".into(), 20, Some(20)).unwrap();
+        assert_eq!(texts(&h.items), ["new", "between", "old"]);
+        assert_eq!(texts(&h.search("", ClipFilter::All, None))[0], "between");
+        for (id, words) in [("../x", "a"), ("", "a"), ("ok", " ")] {
+            assert!(h.restore(id, words.into(), 1, None).is_err());
+        }
     }
 
     #[test]
