@@ -16,6 +16,7 @@ use niwcast_core::{
     Context, Engine, Hit, Item, LocalTime,
 };
 use niwcast_feature::{Action, Outcome, Row};
+use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
 use std::{
     collections::{HashMap, HashSet},
@@ -645,7 +646,24 @@ impl Results {
         Ok(Outcome::Close)
     }
 
-    /// For `{clipboard}` in a quicklink, newest first.
+    /// Snippets borrow the clipboard to paste, and what they put there is kept out of the history.
+    pub fn lend_clipboard(&self, app: &AppHandle) {
+        let (pausing, reading) = (app.clone(), app.clone());
+        connect_clipboard(ClipboardLink {
+            borrowing: Box::new(move |on| {
+                if let Some(history) = &pausing.state::<App>().results.0.clipboard {
+                    history.set_paused(on);
+                }
+            }),
+            recent: Box::new(move |count| {
+                let mut texts = reading.state::<App>().results.recent_text();
+                texts.truncate(count);
+                texts
+            }),
+        });
+    }
+
+    /// For `{clipboard}` in a quicklink or a snippet, newest first.
     fn recent_text(&self) -> Vec<String> {
         let Some(history) = &self.0.clipboard else { return vec![] };
         let mut items = history.search("", ClipFilter::All);

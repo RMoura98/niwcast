@@ -1,0 +1,806 @@
+//! Joins everything to the app: commands, views, settings and the calls from `ui/`.
+//! What happens when a snippet is used follows Tinycast (AGPL-3.0): Tinycast/Features/Snippets/UI/SnippetCoordinator.swift
+#[cfg(windows)]
+use crate::win::listen::{Heard, Listener};
+use crate::{
+    dates, dictionary,
+    notes::Notes,
+    snippets::{Library, Snippet, Stored},
+    template::{self, Argument, Context, Source},
+    text::{clipboard_texts, Insert, Target, TextBridge, TextError, Typed},
+    NOTES_TITLE,
+};
+use niwcast_feature::*;
+use serde::{de::DeserializeOwned, Deserialize};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, Weak},
+};
+
+pub const ID: &str = "notes-snippets";
+/// `{clipboard offset=…}` can reach this far back.
+const CLIPS: usize = 50;
+
+pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
+    let inner = Arc::new_cyclic(|this| Inner {
+        this: this.clone(),
+        settings: Mutex::new(Settings::from(&host.settings())),
+        library: Mutex::default(),
+        library_problem: Mutex::default(),
+        listener: Mutex::default(),
+        pending: Mutex::default(),
+        draft: Mutex::default(),
+        current: Mutex::new(std::fs::read_to_string(host.data_dir().join("current-note.txt")).unwrap_or_default()),
+        term: Mutex::default(),
+        host,
+    });
+    // Set before anything can be saved. Reading the folder and hooking the keyboard can wait until the app is up.
+    lock(&inner.library).folder = inner.folder(&lock(&inner.settings).snippets_folder, "Snippets");
+    let later = inner.clone();
+    std::thread::spawn(move || {
+        later.reload();
+        later.listen();
+        later.host.commands_changed();
+    });
+    Ok(Box::new(NotesSnippets(inner)))
+}
+
+struct NotesSnippets(Arc<Inner>);
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Settings {
+    notes_enabled: bool,
+    notes_renders_markdown: bool,
+    notes_shows_formatting_bar: bool,
+    notes_folder: String,
+    snippets_enabled: bool,
+    snippets_show_in_launcher: bool,
+    snippet_default_action: String,
+    snippets_folder: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            notes_enabled: true,
+            notes_renders_markdown: true,
+            notes_shows_formatting_bar: true,
+            notes_folder: String::new(),
+            // Turning this on is also agreeing to keywords being watched for.
+            snippets_enabled: false,
+            snippets_show_in_launcher: true,
+            snippet_default_action: "paste".into(),
+            snippets_folder: String::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// One bad value in a file edited by hand must not reset the others.
+    fn from(value: &Value) -> Self {
+        let d = Self::default();
+        let flag = |key: &str, or: bool| value[key].as_bool().unwrap_or(or);
+        let text = |key: &str| value[key].as_str().unwrap_or_default().trim().to_owned();
+        Self {
+            notes_enabled: flag("notesEnabled", d.notes_enabled),
+            notes_renders_markdown: flag("notesRendersMarkdown", d.notes_renders_markdown),
+            notes_shows_formatting_bar: flag("notesShowsFormattingBar", d.notes_shows_formatting_bar),
+            notes_folder: text("notesFolder"),
+            snippets_enabled: flag("snippetsEnabled", d.snippets_enabled),
+            snippets_show_in_launcher: flag("snippetsShowInLauncher", d.snippets_show_in_launcher),
+            snippet_default_action: if text("snippetDefaultAction") == "copy" { "copy" } else { "paste" }.into(),
+            snippets_folder: text("snippetsFolder"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    Paste,
+    Copy,
+}
+
+/// The clipboard, selection and time as they were when the snippet was asked for.
+#[derive(Clone)]
+struct Moment {
+    clipboard: Vec<String>,
+    selection: String,
+    now: dates::Moment,
+}
+
+/// A snippet waiting for its arguments.
+struct Pending {
+    snippet: Stored,
+    arguments: Vec<Argument>,
+    moment: Moment,
+    how: How,
+    target: Option<Target>,
+    /// The keyword to replace, and its length.
+    typed: Option<(String, usize)>,
+}
+
+struct Inner {
+    this: Weak<Inner>,
+    host: HostRef,
+    settings: Mutex<Settings>,
+    library: Mutex<Library>,
+    /// Why the folder couldn't be read.
+    library_problem: Mutex<Option<String>>,
+    #[cfg(windows)]
+    listener: Mutex<Option<Listener>>,
+    #[cfg(not(windows))]
+    listener: Mutex<Option<()>>,
+    pending: Mutex<Option<Pending>>,
+    /// What the snippet editor opens with.
+    draft: Mutex<Value>,
+    /// The note in the notes window.
+    current: Mutex<String>,
+    /// What the dictionary opens with.
+    term: Mutex<String>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn read<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
+    serde_json::from_value(args[key].clone()).map_err(|_| format!("Missing or wrong value: {key}."))
+}
+
+fn json_of(value: impl serde::Serialize) -> Result<Value> {
+    serde_json::to_value(value).map_err(|e| e.to_string())
+}
+
+fn open_folder(path: &Path) -> Result {
+    std::fs::create_dir_all(path).map_err(|e| format!("Couldn't open the folder: {e}"))?;
+    let program = if cfg!(windows) { "explorer.exe" } else { "true" };
+    std::process::Command::new(program).arg(path).spawn().map(drop).map_err(|e| format!("Couldn't open the folder: {e}"))
+}
+
+impl Inner {
+    fn folder(&self, chosen: &str, name: &str) -> PathBuf {
+        let chosen = Path::new(chosen);
+        if chosen.is_absolute() { chosen.into() } else { self.host.data_dir().join(name) }
+    }
+
+    fn notes(&self) -> Notes {
+        Notes { folder: self.folder(&lock(&self.settings).notes_folder, "Notes") }
+    }
+
+    /// Reads the snippet files again, so ones changed in another program count too.
+    fn reload(&self) {
+        let folder = self.folder(&lock(&self.settings).snippets_folder, "Snippets");
+        // Locked while reading, so a save at the same moment isn't undone.
+        let mut library = lock(&self.library);
+        let loaded = Library::load(folder.clone());
+        let changed;
+        (*library, *lock(&self.library_problem)) = match loaded {
+            Ok(new) => {
+                changed = new.snippets != library.snippets;
+                (new, None)
+            }
+            Err(e) => {
+                changed = !library.snippets.is_empty();
+                (Library { folder, ..Library::default() }, Some(e))
+            }
+        };
+        drop(library);
+        if changed {
+            self.snippets_changed();
+        }
+    }
+
+    fn snippets_changed(&self) {
+        #[cfg(windows)]
+        if let Some(listener) = &*lock(&self.listener) {
+            listener.set_keywords(self.keywords());
+        }
+        self.host.commands_changed();
+        self.host.emit("snippets-changed", json!({}));
+    }
+
+    #[cfg(windows)]
+    fn keywords(&self) -> Vec<(String, String)> {
+        let library = lock(&self.library);
+        let enabled = library.snippets.iter().filter(|s| s.snippet.enabled);
+        enabled.filter_map(|s| Some((s.id.clone(), s.snippet.keyword.clone()?))).collect()
+    }
+
+    /// Watches typing only while snippets are on.
+    #[cfg(windows)]
+    fn listen(&self) {
+        let wanted = lock(&self.settings).snippets_enabled;
+        let mut listener = lock(&self.listener);
+        if !wanted {
+            *listener = None;
+        } else if listener.is_none() {
+            let this = self.this.clone();
+            let started = Listener::start(move |heard| {
+                if let Some(this) = this.upgrade() {
+                    this.heard(heard);
+                }
+            });
+            match started {
+                Ok(new) => {
+                    new.set_keywords(self.keywords());
+                    *listener = Some(new);
+                    self.host.log("snippet keywords on");
+                }
+                Err(e) => {
+                    self.host.log(&format!("snippet keywords failed to start: {e}"));
+                    self.host.toast("Snippet keywords couldn't start. Restart Niwcast to try again.");
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn listen(&self) {
+        let _ = (&self.this, lock(&self.listener));
+    }
+
+    #[cfg(windows)]
+    fn heard(&self, heard: Heard) {
+        let Ok(snippet) = lock(&self.library).get(&heard.found.snippet).cloned() else { return };
+        // A keyword just typed leaves nothing selected.
+        let moment = self.moment(String::new());
+        let typed = Some((heard.found.keyword.clone(), heard.found.length));
+        let result = self.finish(Pending {
+            snippet,
+            arguments: vec![],
+            moment,
+            how: How::Paste,
+            target: Some(heard.target.clone()),
+            typed,
+        }, &HashMap::new(), &|| heard.is_latest());
+        match result {
+            Ok(None) => self.host.log("snippet keyword expanded"),
+            Ok(Some(pending)) => {
+                *lock(&self.pending) = Some(pending);
+                self.host.show_view("arguments");
+            }
+            Err(e) => {
+                self.host.log(&format!("snippet keyword not expanded: {e}"));
+                if !matches!(e, TextError::Cancelled | TextError::PasswordField | TextError::FocusMoved) {
+                    self.host.toast(&e.to_string());
+                }
+            }
+        }
+    }
+
+    fn moment(&self, selection: String) -> Moment {
+        Moment { clipboard: clipboard_texts(CLIPS), selection, now: dates::now() }
+    }
+
+    /// Expands and delivers. Gives the snippet back if it still needs arguments.
+    fn finish(
+        &self,
+        mut p: Pending,
+        arguments: &HashMap<String, String>,
+        still_wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Option<Pending>, TextError> {
+        let expansion = {
+            let library = lock(&self.library);
+            let all: Vec<Source> = library.snippets.iter().map(Stored::source).collect();
+            let context = Context {
+                clipboard: p.moment.clipboard.clone(),
+                selection: p.moment.selection.clone(),
+                now: p.moment.now,
+                locales: &dates::System,
+                uuid: &|| uuid::Uuid::new_v4().to_string(),
+            };
+            template::expand(&p.snippet.source(), &all, &context, arguments)
+        };
+        if !expansion.missing.is_empty() {
+            p.arguments = expansion.missing;
+            return Ok(Some(p));
+        }
+        let name = &p.snippet.snippet.name;
+        let done = match (p.how, &p.target) {
+            (How::Copy, _) => {
+                self.host.copy_text(&expansion.text).map_err(TextError::Failed)?;
+                format!("Copied {name}")
+            }
+            (How::Paste, None) => return Err(TextError::Failed("there is no text field to paste into".into())),
+            (How::Paste, Some(target)) => {
+                let insert = Insert { text: expansion.text, caret_from_end: expansion.caret_from_end };
+                let typed = p.typed.as_ref().map(|(keyword, length)| Typed { keyword, length: *length, still_wanted });
+                TextBridge.deliver(target, &insert, typed.as_ref())?;
+                format!("Inserted {name}")
+            }
+        };
+        if p.snippet.snippet.show_confirmation {
+            self.host.toast(&done);
+        }
+        Ok(None)
+    }
+
+    /// Someone picked a snippet in the launcher or pressed its hotkey.
+    fn use_snippet(&self, id: &str, how: How) -> Result<Outcome> {
+        let snippet = lock(&self.library).get(id)?.clone();
+        let reads_selection = {
+            let library = lock(&self.library);
+            let all: Vec<Source> = library.snippets.iter().map(Stored::source).collect();
+            template::reads_selection(&snippet.source(), &all)
+        };
+        let target = TextBridge.target_from(self.host.target_window());
+        if how == How::Paste && target.is_none() {
+            return Err("Click into a text field first, then use the snippet.".into());
+        }
+        // Reading the selection needs the other window in front.
+        let selection = match &target {
+            Some(target) if reads_selection => {
+                self.host.hide_panel();
+                // Without a selection the snippet still works, so a program that won't say isn't a failure.
+                TextBridge.read_selection(target, true).ok().flatten().unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        let pending = Pending { snippet, arguments: vec![], moment: self.moment(selection), how, target, typed: None };
+        self.deliver(pending, &HashMap::new())
+    }
+
+    fn deliver(&self, pending: Pending, arguments: &HashMap<String, String>) -> Result<Outcome> {
+        // Ask first, so the panel doesn't close and open again.
+        let needs_more = {
+            let library = lock(&self.library);
+            let all: Vec<Source> = library.snippets.iter().map(Stored::source).collect();
+            let context = Context {
+                clipboard: vec![],
+                selection: String::new(),
+                now: pending.moment.now,
+                locales: &dates::English,
+                uuid: &String::new,
+            };
+            !template::expand(&pending.snippet.source(), &all, &context, arguments).missing.is_empty()
+        };
+        if !needs_more && pending.how == How::Paste {
+            self.host.hide_panel();
+        }
+        match self.finish(pending, arguments, &|| true) {
+            Ok(None) => {}
+            Ok(Some(pending)) => {
+                *lock(&self.pending) = Some(pending);
+                self.host.show_view("arguments");
+                return Ok(Outcome::View("arguments".into()));
+            }
+            // The panel is closed by now, so an error shown there would go unseen.
+            Err(e) => self.host.toast(&e.to_string()),
+        }
+        Ok(Outcome::Close)
+    }
+
+    fn set_current(&self, id: &str) {
+        let mut current = lock(&self.current);
+        if *current != id {
+            *current = id.into();
+            let _ = std::fs::write(self.host.data_dir().join("current-note.txt"), id);
+        }
+    }
+
+    fn show_note(&self, id: Option<&str>) -> Result<Outcome> {
+        if let Some(id) = id {
+            self.set_current(id);
+        }
+        self.host.open_window(Window {
+            name: "notes".into(),
+            page: "notes.html".into(),
+            title: NOTES_TITLE.into(),
+            width: 480.0,
+            height: 460.0,
+            always_on_top: true,
+            ..Window::default()
+        })?;
+        // If the window was open already, it has to be told.
+        self.host.emit("note-selected", json!({ "id": id }));
+        Ok(Outcome::Close)
+    }
+
+    /// The note to show: the last one, or the newest, or none.
+    fn note(&self, id: Option<String>) -> Result<Value> {
+        let notes = self.notes();
+        let list = notes.list()?;
+        let wanted = id.unwrap_or_else(|| lock(&self.current).clone());
+        let Some(note) = list.iter().find(|n| n.id == wanted).or(list.first()) else { return Ok(Value::Null) };
+        self.set_current(&note.id);
+        Ok(json!({ "id": note.id, "title": note.title, "text": notes.read(&note.id)? }))
+    }
+
+    fn edit(&self, id: Option<&str>, text: &str) -> Result {
+        *lock(&self.draft) = match id {
+            Some(id) => json_of(lock(&self.library).get(id)?)?,
+            None => json!({ "name": "", "text": text, "keyword": null, "enabled": true, "showConfirmation": false }),
+        };
+        Ok(())
+    }
+
+    fn change_library<T>(&self, change: impl FnOnce(&mut Library) -> Result<T>) -> Result<T> {
+        let result = change(&mut lock(&self.library));
+        self.snippets_changed();
+        result
+    }
+}
+
+impl Feature for NotesSnippets {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        let settings = lock(&self.0.settings).clone();
+        let mut commands = vec![];
+        if settings.notes_enabled {
+            commands.extend([
+                Command::new("notes.show", "Show Notes", "text").keywords(["memo", "markdown"]),
+                Command::new("notes.create", "Create Note", "text").keywords(["new note"]),
+                Command::new("notes.search", "Search Notes", "text").keywords(["find note"]),
+            ]);
+        }
+        // There even while snippets are off: the view says what turning them on means, and offers to.
+        commands.extend([
+            Command::new("snippets.search", "Search Snippets", "text").keywords(["template", "text expansion"]),
+            Command::new("snippets.create", "Create Snippet", "text").keywords(["new snippet"]),
+            Command::new("define", "Define Word", "text").keywords(["dictionary", "thesaurus", "synonym", "meaning"]),
+        ]);
+        if settings.snippets_enabled && settings.snippets_show_in_launcher {
+            let library = lock(&self.0.library);
+            commands.extend(library.snippets.iter().filter(|s| s.snippet.enabled).map(|s| Command {
+                subtitle: s.snippet.keyword.clone().unwrap_or_default(),
+                ..Command::new(s.command(), &s.snippet.name, "text").keywords(s.snippet.keyword.clone())
+            }));
+        }
+        commands
+    }
+
+    fn search(&self, query: &str) -> Vec<Row> {
+        let term = ["define ", "def "].iter().find_map(|p| {
+            query.get(..p.len()).filter(|start| start.eq_ignore_ascii_case(p)).map(|_| query[p.len()..].trim())
+        });
+        let Some(term) = term.filter(|t| !t.is_empty()) else { return vec![] };
+        vec![Row {
+            id: format!("define:{term}"),
+            title: format!("Define “{term}”"),
+            accessory: "Dictionary".into(),
+            section: "Dictionary".into(),
+            symbol: "text".into(),
+            ..Row::default()
+        }]
+    }
+
+    fn rows(&self, view: &str, query: &str) -> Result<Vec<Row>> {
+        if view != "notes" {
+            return Ok(vec![]);
+        }
+        let notes = self.0.notes();
+        let found = if query.trim().is_empty() { notes.list()? } else { notes.search(query)? };
+        Ok(found
+            .into_iter()
+            .map(|note| Row {
+                id: format!("note:{}", note.id),
+                title: note.title,
+                section: "Notes".into(),
+                symbol: "text".into(),
+                actions: vec![
+                    Action::new("open", "Open Note", ""),
+                    Action::new("copy", "Copy Note", "Ctrl+Shift+C"),
+                    Action::new("create", "Create Note", "Ctrl+N"),
+                    Action::new("folder", "Open Notes Folder", "Ctrl+Shift+O"),
+                    Action::new("delete", "Move to Recycle Bin", "Ctrl+Shift+Delete"),
+                ],
+                ..Row::default()
+            })
+            .collect())
+    }
+
+    fn run(&self, id: &str, action: &str, _query: &str) -> Result<Outcome> {
+        let it = &self.0;
+        if let Some(term) = id.strip_prefix("define:") {
+            *lock(&it.term) = term.into();
+            return Ok(Outcome::View("define".into()));
+        }
+        if (id.starts_with("note:") || id.starts_with("notes.")) && !lock(&it.settings).notes_enabled {
+            return Err("Notes are turned off in Settings.".into());
+        }
+        if let Some(note) = id.strip_prefix("note:") {
+            return match action {
+                "copy" => it.host.copy_text(&it.notes().read(note)?).map(|_| Outcome::Status("Copied".into())),
+                "create" => it.show_note(Some(&it.notes().create("")?)),
+                "folder" => open_folder(&it.notes().folder).map(|_| Outcome::Close),
+                "delete" => {
+                    it.notes().delete(note)?;
+                    it.host.emit("note-deleted", json!({ "id": note }));
+                    Ok(Outcome::Refresh)
+                }
+                _ => it.show_note(Some(note)),
+            };
+        }
+        if id.starts_with("snippet.") {
+            if !lock(&it.settings).snippets_enabled {
+                return Err("Snippets are turned off in Settings.".into());
+            }
+            let snippet = lock(&it.library).snippets.iter().find(|s| s.command() == id).map(|s| s.id.clone());
+            // Like Tinycast: the launcher and hotkeys always paste. The default action is for the snippet browser.
+            return it.use_snippet(&snippet.ok_or("That snippet no longer exists.")?, How::Paste);
+        }
+        match id {
+            "notes.show" => it.show_note(None),
+            "notes.create" => it.show_note(Some(&it.notes().create("")?)),
+            "notes.search" => Ok(Outcome::View("notes".into())),
+            "snippets.search" => Ok(Outcome::View("snippets".into())),
+            "snippets.create" => {
+                // Starts from the selected text when a hotkey ran this, with the other program still in front.
+                let front = TextBridge.target().filter(|t| t.window == it.host.target_window());
+                let text = front.and_then(|t| TextBridge.read_selection(&t, false).ok().flatten()).unwrap_or_default();
+                it.edit(None, &text)?;
+                Ok(Outcome::View("snippet-editor".into()))
+            }
+            "define" => {
+                lock(&it.term).clear();
+                Ok(Outcome::View("define".into()))
+            }
+            _ => Err("That no longer exists.".into()),
+        }
+    }
+
+    fn call(&self, method: &str, args: Value) -> Result<Value> {
+        let it = &self.0;
+        let id = || read::<String>(&args, "id");
+        match method {
+            "notes.settings" => {
+                let s = lock(&it.settings).clone();
+                Ok(json!({ "rendersMarkdown": s.notes_renders_markdown, "showsFormattingBar": s.notes_shows_formatting_bar }))
+            }
+            "notes.list" => {
+                let query: String = read(&args, "query")?;
+                let notes = it.notes();
+                json_of(if query.trim().is_empty() { notes.list()? } else { notes.search(&query)? })
+            }
+            "notes.open" => it.note(read(&args, "id")?),
+            "notes.create" => it.note(Some(it.notes().create("")?)),
+            "notes.save" => {
+                let (id, text) = (id()?, read::<String>(&args, "text")?);
+                it.notes().save(&id, &text)?;
+                Ok(json!({ "title": crate::notes::title(&id, &text) }))
+            }
+            "notes.rename" => {
+                let new = it.notes().rename(&id()?, &read::<String>(&args, "title")?)?;
+                it.set_current(&new);
+                Ok(json!(new))
+            }
+            "notes.delete" => it.notes().delete(&id()?).map(|_| Value::Null),
+            "notes.folder" => open_folder(&it.notes().folder).map(|_| Value::Null),
+            "notes.link" => it.host.open_url(&read::<String>(&args, "url")?).map(|_| Value::Null),
+
+            "snippets.list" => {
+                it.reload();
+                let settings = lock(&it.settings).clone();
+                let library = lock(&it.library);
+                let problems: Vec<&String> = library.problems.iter().collect();
+                let problem = lock(&it.library_problem).clone();
+                Ok(json!({
+                    "enabled": settings.snippets_enabled,
+                    "defaultAction": settings.snippet_default_action,
+                    "snippets": library.snippets,
+                    "problems": problem.iter().chain(problems).collect::<Vec<_>>(),
+                }))
+            }
+            "snippets.enable" => {
+                let mut settings = it.host.settings();
+                settings["snippetsEnabled"] = true.into();
+                it.host.save_settings(settings)?;
+                Ok(Value::Null)
+            }
+            "snippets.use" => {
+                let how = if read::<String>(&args, "how")? == "copy" { How::Copy } else { How::Paste };
+                json_of(it.use_snippet(&id()?, how)?)
+            }
+            "snippets.edit" => it.edit(read::<Option<String>>(&args, "id")?.as_deref(), "").map(|_| Value::Null),
+            "snippets.draft" => Ok(lock(&it.draft).clone()),
+            "snippets.save" => {
+                let snippet: Snippet = read(&args, "snippet")?;
+                let at = read::<Option<String>>(&args, "id")?.zip(read::<Option<String>>(&args, "revision")?);
+                let at = at.as_ref().map(|(id, revision)| (id.as_str(), revision.as_str()));
+                json_of(it.change_library(|l| l.save(snippet, at))?)
+            }
+            "snippets.pin" => {
+                let id = id()?;
+                let stored = it.change_library(|l| {
+                    let old = l.get(&id)?.clone();
+                    let snippet = Snippet { pinned: !old.snippet.pinned, ..old.snippet };
+                    l.save(snippet, Some((&old.id, &old.revision)))
+                })?;
+                json_of(stored)
+            }
+            "snippets.delete" => it.change_library(|l| l.delete(&id()?)).map(|_| Value::Null),
+            "snippets.folder" => {
+                let folder = lock(&it.library).folder.clone();
+                open_folder(&folder).map(|_| Value::Null)
+            }
+            // `[{ name, text, keyword }]`, for an import from Raycast. Keywords stay off until snippets are turned on.
+            "snippets.import" => {
+                it.reload();
+                let snippets: Vec<Snippet> = read(&args, "snippets")?;
+                Ok(json!(it.change_library(|l| l.import(snippets))?))
+            }
+
+            "arguments.get" => Ok(lock(&it.pending).as_ref().map_or(Value::Null, |p| {
+                json!({ "name": p.snippet.snippet.name, "arguments": p.arguments, "copies": p.how == How::Copy })
+            })),
+            "arguments.submit" => {
+                let values: HashMap<String, String> = read(&args, "values")?;
+                let pending = lock(&it.pending).take().ok_or("That snippet is no longer waiting.")?;
+                json_of(it.deliver(pending, &values)?)
+            }
+            "arguments.cancel" => {
+                lock(&it.pending).take();
+                Ok(Value::Null)
+            }
+
+            "define.start" => Ok(json!(std::mem::take(&mut *lock(&it.term)))),
+            "define" => {
+                let term: String = read(&args, "term")?;
+                let entries = dictionary::look_up(&term);
+                let suggestions = if entries.is_empty() { dictionary::suggest(&term, 8) } else { vec![] };
+                Ok(json!({ "entries": entries, "suggestions": suggestions }))
+            }
+            "copy" => it.host.copy_text(&read::<String>(&args, "text")?).map(|_| Value::Null),
+            _ => Err(format!("Unknown call {method}.")),
+        }
+    }
+
+    fn default_settings(&self) -> Value {
+        let d = Settings::default();
+        json!({
+            "notesEnabled": d.notes_enabled,
+            "notesRendersMarkdown": d.notes_renders_markdown,
+            "notesShowsFormattingBar": d.notes_shows_formatting_bar,
+            "notesFolder": "",
+            "snippetsEnabled": d.snippets_enabled,
+            "snippetsShowInLauncher": d.snippets_show_in_launcher,
+            "snippetDefaultAction": d.snippet_default_action,
+            "snippetsFolder": "",
+        })
+    }
+
+    /// Titles and order follow Tinycast's Notes and Snippets settings.
+    fn settings_schema(&self) -> Vec<Field> {
+        let field = |key: &str, label: &str, help: &str, control| Field {
+            key: key.into(),
+            label: label.into(),
+            help: help.into(),
+            control,
+        };
+        let actions = vec![("paste".into(), "Paste".into()), ("copy".into(), "Copy to Clipboard".into())];
+        vec![
+            field("notesEnabled", "Enable Notes", "Plain Markdown in a floating editor.", Control::Toggle),
+            field("notesRendersMarkdown", "Render Markdown", "Formats as you type.", Control::Toggle),
+            field("notesShowsFormattingBar", "Show Formatting Bar", "", Control::Toggle),
+            field("notesFolder", "Notes Folder", "Empty uses Niwcast's own folder. Existing notes aren't moved.", Control::Folder),
+            field(
+                "snippetsEnabled",
+                "Enable snippets",
+                "Expand templates from the launcher or by keyword. To notice keywords, Niwcast watches what you type. \
+                 It keeps only the last few characters, in memory, and never saves or sends them. \
+                 It stays off in password fields that Windows reports.",
+                Control::Toggle,
+            ),
+            field("snippetsShowInLauncher", "Show in launcher", "", Control::Toggle),
+            field(
+                "snippetDefaultAction",
+                "Default action",
+                "Enter does this in Search Snippets. Ctrl+Enter does the other.",
+                Control::Choice { options: actions },
+            ),
+            field("snippetsFolder", "Snippets Folder", "Empty uses Niwcast's own folder. Existing snippets aren't moved.", Control::Folder),
+        ]
+    }
+
+    fn settings_changed(&self, settings: &Value) {
+        let new = Settings::from(settings);
+        let old = std::mem::replace(&mut *lock(&self.0.settings), new.clone());
+        if new == old {
+            return;
+        }
+        if new.snippets_folder != old.snippets_folder {
+            self.0.reload();
+        }
+        self.0.listen();
+        if !new.notes_enabled {
+            self.0.host.close_window("notes");
+        }
+        self.0.host.commands_changed();
+        self.0.host.emit("settings-changed", json!({}));
+    }
+
+    fn stop(&self) {
+        *lock(&self.0.listener) = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use niwcast_feature::testing::TestHost;
+
+    fn feature() -> (Arc<TestHost>, Box<dyn Feature>) {
+        let host = TestHost::new(crate::files::test_folder(), json!({ "snippetsEnabled": false, "notesFolder": 3 }));
+        let feature = create(host.clone()).unwrap();
+        (host, feature)
+    }
+
+    #[test]
+    fn notes_from_command_to_file() {
+        let (host, f) = feature();
+        assert_eq!(f.run("notes.create", "open", "").unwrap(), Outcome::Close);
+        assert!(host.calls.lock().unwrap().iter().any(|c| c == "open_window: notes"));
+        let note = f.call("notes.open", json!({ "id": null })).unwrap();
+        assert_eq!(note["title"], "Untitled");
+        let saved = f.call("notes.save", json!({ "id": note["id"], "text": "# Groceries\nPão" })).unwrap();
+        assert_eq!(saved["title"], "Groceries");
+        let rows = f.rows("notes", "pao").unwrap();
+        assert_eq!((rows[0].title.as_str(), rows[0].id.as_str()), ("Groceries", "note:Untitled.md"));
+        assert_eq!(f.call("notes.rename", json!({ "id": "Untitled.md", "title": "Food" })).unwrap(), "Food.md");
+        assert_eq!(f.call("notes.open", json!({ "id": null })).unwrap()["title"], "Food");
+        assert_eq!(f.run("note:Food.md", "delete", "").unwrap(), Outcome::Refresh);
+        assert_eq!(f.call("notes.open", json!({ "id": "Food.md" })).unwrap(), Value::Null);
+
+        f.settings_changed(&json!({ "notesEnabled": false }));
+        assert!(f.commands().iter().all(|c| !c.id.starts_with("notes.")));
+        assert!(f.run("notes.create", "open", "").is_err());
+        std::fs::remove_dir_all(&host.dir).unwrap();
+    }
+
+    #[test]
+    fn snippets_from_editor_to_copy() {
+        let (host, f) = feature();
+        f.call("snippets.edit", json!({ "id": null })).unwrap();
+        assert_eq!(f.call("snippets.draft", json!({})).unwrap()["enabled"], true);
+        let save = |name: &str, text: &str| {
+            f.call("snippets.save", json!({ "snippet": { "name": name, "text": text, "keyword": " ;k " }, "id": null, "revision": null })).unwrap()
+        };
+        let greeting = save("Greeting", "Hi {argument name=\"Who\"}!");
+        assert_eq!(greeting["keyword"], ";k");
+        assert!(!f.commands().iter().any(|c| c.title == "Greeting"));
+        f.settings_changed(&json!({ "snippetsEnabled": true }));
+        let command = f.commands().into_iter().find(|c| c.title == "Greeting").unwrap();
+        assert!(command.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'));
+        assert!(f.run(&command.id, "open", "").unwrap_err().contains("text field"));
+
+        // It asks for the argument, then copies.
+        let copy = |id: &Value| f.call("snippets.use", json!({ "id": id, "how": "copy" })).unwrap();
+        assert_eq!(copy(&greeting["id"])["value"], "arguments");
+        assert_eq!(f.call("arguments.get", json!({})).unwrap()["arguments"][0]["name"], "Who");
+        f.call("arguments.submit", json!({ "values": { "Who": "Ana" } })).unwrap();
+        assert!(host.calls.lock().unwrap().contains(&"copy_text: Hi Ana!".into()));
+        assert!(f.call("arguments.submit", json!({ "values": {} })).is_err());
+
+        let pinned = f.call("snippets.pin", json!({ "id": greeting["id"] })).unwrap();
+        assert_eq!(pinned["pinned"], true);
+        let added = f.call("snippets.import", json!({ "snippets": [{ "name": "R", "text": "r" }, { "name": "R", "text": "r" }] }));
+        assert_eq!(added.unwrap(), 1);
+        assert_eq!(f.call("snippets.list", json!({})).unwrap()["snippets"].as_array().unwrap().len(), 2);
+        f.call("snippets.delete", json!({ "id": greeting["id"] })).unwrap();
+        assert!(f.call("snippets.use", json!({ "id": greeting["id"], "how": "copy" })).is_err());
+        assert!(f.call("snippets.save", json!({ "snippet": 3 })).is_err() && f.call("nope", json!(null)).is_err());
+        // Nothing typed, stored or copied reaches the log.
+        assert!(!host.calls.lock().unwrap().iter().any(|c| c.starts_with("log:") && c.contains("Ana")));
+        std::fs::remove_dir_all(&host.dir).unwrap();
+    }
+
+    #[test]
+    fn dictionary_and_settings() {
+        let (host, f) = feature();
+        assert!(f.search("defin").is_empty() && f.search("dé").is_empty() && f.search("define ").is_empty());
+        let row = &f.search("Define mango")[0];
+        assert_eq!(f.run(&row.id, "open", "").unwrap(), Outcome::View("define".into()));
+        assert_eq!(f.call("define.start", json!({})).unwrap(), "mango");
+        assert!(!f.call("define", json!({ "term": "mango" })).unwrap()["entries"].as_array().unwrap().is_empty());
+        let defaults = f.default_settings();
+        assert_eq!(f.settings_schema().len(), defaults.as_object().unwrap().len());
+        assert!(f.settings_schema().iter().all(|s| defaults.get(&s.key).is_some()));
+        assert_eq!(Settings::from(&defaults), Settings::default());
+        std::fs::remove_dir_all(&host.dir).unwrap();
+    }
+}

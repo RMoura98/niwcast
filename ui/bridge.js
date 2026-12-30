@@ -14,5 +14,16 @@
     icon: (name) => window.niwcast.drawing(name),
     close: () => window.__TAURI__.window.getCurrentWindow().close(),
   });
+  // A feature's own window follows the panel's light or dark look.
+  if (window.__TAURI__.window?.getCurrentWindow().label.startsWith('f-')) {
+    const light = matchMedia('(prefers-color-scheme: light)');
+    const look = async () => {
+      const { appearance } = await invoke('info');
+      document.documentElement.dataset.theme = appearance === 'system' ? (light.matches ? 'light' : 'dark') : appearance;
+    };
+    light.addEventListener('change', look);
+    listen('look-changed', look);
+    look();
+  }
   window.niwcast = { ...window.niwcast, feature };
 })();

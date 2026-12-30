@@ -413,7 +413,7 @@ const APP_MENU = () => [
 ];
 function about() {
   closeMenu();
-  status(`Niwcast ${info.version}. AGPL-3.0, based in part on Tinycast.`);
+  status(`Niwcast ${info.version}. AGPL-3.0, based in part on Tinycast. Dictionary: Open English WordNet (CC BY 4.0). Editor: CodeMirror.`);
 }
 function toggleMenu(kind) {
   if (slim) setSlim(false);
@@ -441,7 +441,7 @@ function closeMenu() {
   $('menu-button').removeAttribute('aria-expanded');
   $('actions-button').removeAttribute('aria-expanded');
   $('filter').removeAttribute('aria-expanded');
-  $('query').focus();
+  focusField();
 }
 function drawMenu() {
   const q = $('menu-query').value.trim().toLowerCase();
@@ -586,7 +586,14 @@ document.addEventListener('mousedown', (e) => {
   if (!custom && !e.target.closest('input, #preview pre, #preview code')) e.preventDefault(); // Typing always goes to the search field.
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
-window.addEventListener('focus', () => { (menu ? $('menu-query') : $('query')).focus(); drawStrips(); });
+// A view that hides the search field keeps the focus in its own fields.
+let inView = null;
+document.addEventListener('focusin', (e) => { if (e.target.closest('#list.custom')) inView = e.target; });
+function focusField() {
+  if (!$('query').hidden) return $('query').focus();
+  if (inView?.isConnected) inView.focus();
+}
+window.addEventListener('focus', () => { menu ? $('menu-query').focus() : focusField(); drawStrips(); });
 
 $('back').append(drawing('back'));
 $('glass').append(drawing('search'));

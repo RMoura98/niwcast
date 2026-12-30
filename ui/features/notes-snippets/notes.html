@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Niwcast Notes</title>
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="style.css">
+<script src="../../icons.js" defer></script>
+<script src="../../bridge.js" defer></script>
+<script type="module" src="notes.js"></script>
+<body class="f-notes-snippets notes">
+  <div class="bar" data-tauri-drag-region>
+    <button id="title" title="Rename (F2)"></button>
+    <input id="rename" aria-label="Note title" maxlength="150" hidden>
+    <span class="space" data-tauri-drag-region></span>
+    <button id="create" title="Create Note (Ctrl+N)"></button>
+    <button id="browse" title="Browse Notes (Ctrl+P)"></button>
+    <button id="folder" title="Open Notes Folder (Ctrl+O)"></button>
+    <button id="close" title="Close (Esc)"></button>
+  </div>
+  <main id="editor"></main>
+  <div id="none" class="empty" hidden><p>No Notes</p><button id="create-first">Create Note</button></div>
+  <p id="error" role="alert" hidden></p>
+  <div class="foot"><span id="count"></span><div id="format" role="toolbar" aria-label="Formatting"></div></div>
+  <div id="headings" role="menu" hidden></div>
+  <div id="switcher" role="dialog" aria-label="Browse Notes" hidden>
+    <input id="find" placeholder="Search notes…" aria-label="Search notes" role="combobox" aria-controls="found" aria-expanded="true">
+    <div id="found" role="listbox" aria-label="Notes"></div>
+  </div>
+</body>
+</html>

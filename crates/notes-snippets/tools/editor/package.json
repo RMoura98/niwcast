@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "esbuild entry.js --bundle --minify --format=esm --target=chrome120 --legal-comments=none --outfile=codemirror.js" },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2", "@codemirror/search": "6.7.3", "@codemirror/state": "6.7.6", "@codemirror/view": "6.44.5"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
