@@ -45,16 +45,12 @@ not made or endorsed by Tinycast's authors.
 
 ## Install
 
-There is no download yet. To build it on Windows 11, with [Rust](https://rustup.rs) (MSVC) and the Visual Studio C++
-Build Tools:
+**The download is coming with the first release.** It will be one setup file for Windows 11: open it and you're done, no
+admin rights needed. Installing with winget comes after that.
 
-```powershell
-git clone https://github.com/RMoura98/niwcast
-cd niwcast
-powershell -ExecutionPolicy Bypass -File run.ps1
-```
+Can't wait? [Build it from source](docs/development.md#build-from-source).
 
-Then press **Alt+Space**. If another app, such as Raycast, already uses it, press **Alt+Shift+Space**.
+Once it runs, press **Alt+Space**. If another app, such as Raycast, already uses it, press **Alt+Shift+Space**.
 
 **Extensions?** Not in the first version. Tinycast is building them for the Mac, and we hope to support the same
 community extensions once they are available. From [its roadmap](https://tinycast.dev/roadmap/):
