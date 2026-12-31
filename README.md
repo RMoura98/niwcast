@@ -61,12 +61,10 @@ community extensions once they are available. From [its roadmap](https://tinycas
 
 ## Support
 
-Niwcast is free and stays free. If it earns a place on your PC, consider sponsoring its development, and Tinycast's too.
-Thank you!
+Niwcast is free and stays free. If it earns a place on your PC, consider sponsoring its development. Thank you!
 
 <p align="center">
   <a href="https://github.com/sponsors/RMoura98"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/SUPPORT-NIWCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;logoColor=60A5FA&amp;valueColor=60A5FA" /><img alt="Sponsor Niwcast on GitHub" src="https://shieldcn.dev/badge/SUPPORT-NIWCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Heart&amp;logoColor=2563EB&amp;valueColor=2563EB" /></picture></a>
-  <a href="https://tinycast.dev/support"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/SUPPORT-TINYCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;logoColor=A78BFA&amp;valueColor=A78BFA" /><img alt="Support Tinycast" src="https://shieldcn.dev/badge/SUPPORT-TINYCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Heart&amp;logoColor=7C3AED&amp;valueColor=7C3AED" /></picture></a>
 </p>
 
 ## License
