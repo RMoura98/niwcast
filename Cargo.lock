@@ -2772,7 +2772,6 @@ dependencies = [
  "niwcast-calendar-widgets",
  "niwcast-core",
  "niwcast-dictation",
- "niwcast-extensions",
  "niwcast-feature",
  "niwcast-files-system",
  "niwcast-navigation",
@@ -2782,6 +2781,7 @@ dependencies = [
  "niwcast-windows",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sys-locale",
  "tauri",
  "tauri-build",
@@ -2986,6 +2986,7 @@ dependencies = [
 name = "niwcast-windows"
 version = "0.1.0"
 dependencies = [
+ "niwcast-core",
  "png",
  "serde",
  "serde_json",

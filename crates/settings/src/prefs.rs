@@ -105,6 +105,11 @@ pub struct Local {
     /// Links the person chose Always Allow for.
     pub allowed_links: BTreeSet<String>,
     pub sync: SyncChoice,
+    /// When a look for updates last ended, in milliseconds since 1970, and whether it failed.
+    pub update_checked: u64,
+    pub update_failed: bool,
+    /// The version that ran last.
+    pub version: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -112,6 +117,8 @@ pub struct Local {
 pub struct SyncChoice {
     pub enabled: bool,
     pub folder: String,
+    /// What the other PCs call this one. Empty for its name in Windows.
+    pub name: String,
     /// Categories turned off here, and private ones turned on here.
     pub off: BTreeSet<String>,
     pub opted_in: BTreeSet<String>,

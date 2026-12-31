@@ -18,7 +18,7 @@ use niwcast_feature::HostRef;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock, Weak,
@@ -69,6 +69,10 @@ pub struct Engine {
     shown: Mutex<HashMap<String, String>>,
     /// The chat a surface shows next, with an unsent line for it.
     next: Mutex<HashMap<String, (String, String)>>,
+    /// Text and files a chat has waiting to be sent. In memory only.
+    unsent: Mutex<HashMap<String, (String, Vec<Blob>)>>,
+    /// Chats being given a name now.
+    naming: Mutex<HashSet<String>>,
     apps: Mutex<BTreeMap<App, Status>>,
     plans: Mutex<BTreeMap<App, Reading>>,
     polling: AtomicBool,
@@ -90,6 +94,8 @@ impl Engine {
             history: Mutex::new(None),
             shown: Default::default(),
             next: Default::default(),
+            unsent: Default::default(),
+            naming: Default::default(),
             apps: Default::default(),
             plans: Default::default(),
             polling: AtomicBool::new(false),
@@ -116,6 +122,7 @@ impl Engine {
             self.stop_all();
             lock(&self.chats).clear();
             lock(&self.shown).clear();
+            lock(&self.unsent).clear();
             *lock(&self.history) = None;
             lock(&self.plans).clear();
         } else {
@@ -314,18 +321,20 @@ impl Engine {
         let resident = lock(&self.shown).get(surface).cloned().filter(|r| chats.contains_key(r));
         let (next, draft) = lock(&self.next).remove(surface).unzip();
         // Without a chat, the draft is for whichever one this surface shows.
-        let next = next.filter(|id: &String| !id.is_empty());
+        let joins = next.as_ref().is_some_and(String::is_empty);
+        let next = next.filter(|id| !id.is_empty());
         let wanted = match id.map(String::from).or(next) {
             Some(id) => Some(id),
             None if new => None,
             None => {
-                let streaming = resident.clone().filter(|r| chats[r].turn.is_some());
+                // Unsent work stays where it is, and so does a reply on its way.
+                let busy = resident.clone().filter(|r| chats[r].turn.is_some() || lock(&self.unsent).contains_key(r));
                 let last = resident.map(|r| (r.clone(), chats[&r].session.updated)).or_else(|| self.history(|h| Ok(h.latest())).ok()?);
                 let after = prefs.new_after();
                 let elsewhere: Vec<String> = lock(&self.shown).iter().filter(|(k, _)| *k != surface).map(|(_, v)| v.clone()).collect();
                 // One place at a time: a chat the other surface has is not taken from it.
                 let last = last.filter(|l| !elsewhere.contains(&l.0));
-                streaming.or(last.filter(|l| resumes(prefs.opens_to == "recent", after, Some(l.1), now_ms())).map(|l| l.0))
+                busy.or(last.filter(|l| resumes(prefs.opens_to == "recent", after, Some(l.1), now_ms())).map(|l| l.0))
             }
         };
         let id = match wanted {
@@ -342,8 +351,44 @@ impl Engine {
         drop(shown);
         chats.retain(|i, l| kept.contains(i) || l.turn.is_some());
         let mut view = self.view(&chats[&id]);
-        view["draft"] = json!(draft);
+        let mut unsent = lock(&self.unsent);
+        unsent.retain(|i, _| chats.contains_key(i) || self.history(|h| Ok(h.item(i).is_some())).unwrap_or(false));
+        let (text, files) = unsent.get(&id).cloned().unwrap_or_default();
+        let (draft, text) = (draft.filter(|d| !d.is_empty()), Some(text).filter(|t| !t.is_empty()));
+        view["draft"] = json!(match (text, draft) {
+            // A link's text never takes the place of what the person typed.
+            (Some(text), Some(draft)) if joins => Some(format!("{text}\n{draft}")),
+            (text, draft) => draft.or(text),
+        });
+        view["unsent"] = json!(files);
         Ok(view)
+    }
+
+    /// Keeps what a chat has waiting, for when its page is gone. What is left out stays as it was.
+    pub fn keep_unsent(&self, id: &str, text: Option<&str>, files: Option<Vec<Blob>>) {
+        if !lock(&self.chats).contains_key(id) {
+            return;
+        }
+        let mut unsent = lock(&self.unsent);
+        let (mut old_text, mut old_files) = unsent.remove(id).unwrap_or_default();
+        if let Some(t) = text.filter(|t| t.len() <= MAX_QUESTION) {
+            old_text = t.into();
+        }
+        if let Some(f) = files.filter(|f| f.len() <= MAX_ATTACHMENTS && f.iter().map(Blob::size).sum::<usize>() <= MAX_ATTACHED_BYTES) {
+            old_files = f;
+        }
+        if !old_text.trim().is_empty() || !old_files.is_empty() {
+            unsent.insert(id.into(), (old_text, old_files));
+        }
+    }
+
+    /// A chat to look at, without opening it.
+    pub fn peek(&self, id: &str) -> Result<Value, String> {
+        if let Some(l) = lock(&self.chats).get(id) {
+            return Ok(self.view(l));
+        }
+        let session = self.history(|h| h.load(id))?.ok_or("That chat is gone.")?;
+        Ok(self.view(&Live { session, turn: None, generation: 0, dirty: false }))
     }
 
     pub fn next(&self, surface: &str, id: &str, draft: &str) {
@@ -386,7 +431,9 @@ impl Engine {
     pub fn leave(&self, surface: &str) {
         let mut chats = lock(&self.chats);
         let mut shown = lock(&self.shown);
-        shown.remove(surface);
+        if shown.get(surface).is_none_or(|id| !lock(&self.unsent).contains_key(id)) {
+            shown.remove(surface);
+        }
         chats.retain(|i, l| l.turn.is_some() || shown.values().any(|s| s == i));
     }
 
@@ -396,7 +443,7 @@ impl Engine {
         json!({
             "id": s.id, "title": item.as_ref().map_or(s.title(), |i| i.title.clone()), "saved": item.is_some(),
             "pinned": item.is_some_and(|i| i.pinned), "streaming": l.turn.is_some(),
-            "entries": s.entries.iter().map(Entry::view).collect::<Vec<_>>(), "scope": s.scope, "preset": s.preset,
+            "entries": s.entries.iter().map(Entry::view).collect::<Vec<_>>(), "scope": s.scope, "preset": s.preset, "context": s.context(),
             "model": self.model_view(s.model.as_ref()),
         })
     }
@@ -436,11 +483,19 @@ impl Engine {
         if !lock(&self.config).now.reaches(&s) {
             return Err("That model is no longer set up.".into());
         }
-        self.with(id, |l| {
-            l.session.model = Some(s);
+        let view = self.with(id, |l| {
+            l.session.model = Some(s.clone());
             self.save(l);
             Ok(self.view(l))
-        })
+        })?;
+        // The next new chat starts with it too.
+        let new = Prefs { default_model: s.key(), default_effort: s.effort.unwrap_or_default(), ..self.prefs() };
+        if new != self.prefs() {
+            if let Err(e) = self.host.save_settings(json!(new)) {
+                self.host.toast(&e);
+            }
+        }
+        Ok(view)
     }
 
     pub fn set_scope(&self, id: &str, scope: Scope) -> Result<Value, String> {
@@ -479,7 +534,7 @@ impl Engine {
         if text.len() > MAX_QUESTION {
             return Err("That message is too long. Attach it as a file or shorten it.".into());
         }
-        self.with(id, |l| {
+        let (view, session) = self.with(id, |l| {
             if l.turn.is_some() {
                 return Err("Wait for the reply, or stop it first.".into());
             }
@@ -491,8 +546,12 @@ impl Engine {
             l.session.model = Some(model.clone());
             l.session.entries.push(question);
             self.begin(l, model);
-            Ok(self.view(l))
-        })
+            lock(&self.unsent).remove(id);
+            Ok((self.view(l), l.session.clone()))
+        })?;
+        // While the answer is written, so the list has a name before it ends.
+        self.name(session);
+        Ok(view)
     }
 
     /// Answers the last question again.
@@ -603,6 +662,10 @@ impl Engine {
         drop(chats);
         self.host.emit("chat", json!({ "id": id, "entry": entry, "streaming": false }));
         self.host.emit("chats", json!({}));
+        if ok && session.model.as_ref().is_some_and(|m| m.route == App::Claude.id()) && self.prefs().watches_plans() {
+            // Claude says nothing about its limits during a chat.
+            self.read_plan(App::Claude, true);
+        }
         if ok {
             self.name(session);
         }
@@ -621,10 +684,13 @@ impl Engine {
         ids.iter().for_each(|id| self.stop(id));
     }
 
-    /// Names a chat after its first answer, with the model that gave it.
+    /// Names a chat after its first question, with the model it asks. Tried again after an answer if that failed.
     fn name(&self, session: Session) {
         let named = self.history(|h| Ok(h.item(&session.id).is_none_or(|i| i.named))).unwrap_or(true);
         let (Some(about), Some(model), false) = (session.title_request(), session.model.clone(), named) else { return };
+        if !lock(&self.naming).insert(session.id.clone()) {
+            return;
+        }
         let me = self.me.clone();
         thread::spawn(move || {
             let Some(me) = me.upgrade() else { return };
@@ -643,6 +709,7 @@ impl Engine {
                 });
                 done.ok().map(|_| text)
             };
+            lock(&me.naming).remove(&session.id);
             let Some(title) = raw.as_deref().and_then(clean_title) else { return };
             if me.history(|h| h.set_generated(&session.id, &title)).is_ok() {
                 me.host.emit("chats", json!({}));
@@ -677,6 +744,7 @@ impl Engine {
             if let Some(cancel) = chats.remove(id).and_then(|l| l.turn) {
                 cancel.cancel();
             }
+            lock(&self.unsent).remove(id);
             self.history(|h| h.delete(id))?;
         }
         self.mcp.forget_chat(id);
@@ -716,25 +784,15 @@ impl Engine {
     pub fn copy(&self, id: &str) -> Result<Value, String> {
         self.host.copy_text(&self.markdown(id)?.0).map(|_| Value::Null)
     }
-    /// Writes the chat into `folder` under a name that is still free.
-    pub fn export(&self, id: &str, folder: &Path) -> Result<Value, String> {
-        use std::io::Write;
+    /// Writes the chat where `pick` says, given a name to suggest. Nothing happens if it picks no place.
+    pub fn export(&self, id: &str, pick: impl FnOnce(&str) -> Result<Option<PathBuf>, String>) -> Result<Value, String> {
         let (text, title) = self.markdown(id)?;
         let safe: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
         let safe = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-        let base = format!("Chat {}", clip(&safe, 80)).trim_end_matches(['.', ' ']).to_string();
-        for n in 1..1000 {
-            let name = if n == 1 { format!("{base}.md") } else { format!("{base} ({n}).md") };
-            match std::fs::File::options().write(true).create_new(true).open(folder.join(&name)) {
-                Ok(mut f) => {
-                    f.write_all(text.as_bytes()).map_err(|_| "Niwcast couldn't write the file.")?;
-                    return Ok(json!(name));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(_) => break,
-            }
-        }
-        Err("Niwcast couldn't write to your Downloads folder.".into())
+        let name = format!("{}.md", format!("Chat {}", clip(&safe, 80)).trim_end_matches(['.', ' ']));
+        let Some(path) = pick(&name)? else { return Ok(Value::Null) };
+        std::fs::write(&path, text).map_err(|_| "Niwcast couldn't write the file.")?;
+        Ok(json!(path.file_name().map(|n| n.to_string_lossy())))
     }
 
     // Backup
@@ -776,7 +834,7 @@ impl Engine {
 
     /// Asks again on threads, unless the last answer is younger than half a minute.
     pub fn read_plans(&self) {
-        self.plan_apps().into_iter().for_each(|a| self.read_plan(a));
+        self.plan_apps().into_iter().for_each(|a| self.read_plan(a, false));
     }
 
     /// For a page: what is known now, while newer readings are on their way.
@@ -791,11 +849,11 @@ impl Engine {
         self.plans().into_iter().map(view).collect()
     }
 
-    fn read_plan(&self, app: App) {
+    fn read_plan(&self, app: App, now: bool) {
         {
             let mut plans = lock(&self.plans);
             let r = plans.entry(app).or_default();
-            if r.busy || r.at.is_some_and(|t| t.elapsed() < POLL_GAP) {
+            if r.busy || !now && r.at.is_some_and(|t| t.elapsed() < POLL_GAP) {
                 return;
             }
             r.busy = true;
@@ -848,7 +906,7 @@ impl Engine {
                     me.polling.store(false, Ordering::SeqCst);
                     return;
                 }
-                apps.into_iter().for_each(|a| me.read_plan(a));
+                apps.into_iter().for_each(|a| me.read_plan(a, false));
             }
             thread::sleep(POLL);
         });
@@ -862,7 +920,7 @@ impl Engine {
         if let Some(r) = lock(&self.plans).get_mut(&App::Codex) {
             r.at = None;
         }
-        self.read_plan(App::Codex);
+        self.read_plan(App::Codex, false);
         Ok(json!(said))
     }
 

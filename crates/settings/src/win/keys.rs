@@ -4,6 +4,7 @@ use crate::{
     chord::{Binding, Chord},
     system::{OnShortcut, Plan},
     tap::{Decision, HyperState, Taps},
+    HYPER_KEY,
 };
 use niwcast_feature::Result;
 use std::{
@@ -95,6 +96,8 @@ struct State {
     /// `RegisterHotKey` ids are indexes here.
     registered: Vec<String>,
     hook: Option<HHOOK>,
+    /// Only while a click would turn a tap into something else.
+    mouse: Option<HHOOK>,
     desktop: Option<HWINEVENTHOOK>,
     doorbell: bool,
     ringing: VecDeque<String>,
@@ -123,6 +126,7 @@ fn listen(inbox: Receiver<Ask>, ready: Sender<u32>, fires: Sender<String>) {
                 paused: false,
                 registered: vec![],
                 hook: None,
+                mouse: None,
                 desktop: None,
                 doorbell: false,
                 ringing: VecDeque::new(),
@@ -218,6 +222,7 @@ impl State {
             }
             if self.hook.is_none() {
                 failed.extend(lone.into_iter().cloned());
+                failed.extend(self.plan.hyper.map(|_| HYPER_KEY.to_string()));
             }
         }
         failed
@@ -252,6 +257,7 @@ impl State {
         if let Some(hyper) = self.plan.hyper {
             send(&self.hyper.reset(hyper));
         }
+        self.watch_mouse();
     }
 
     fn hotkey(&mut self, id: i32) {
@@ -282,8 +288,36 @@ impl State {
         });
     }
 
+    fn clicked(&mut self) {
+        self.taps.interrupt();
+        self.hyper.interrupt();
+        self.stop_timer();
+        self.watch_mouse();
+    }
+
+    fn watch_mouse(&mut self) {
+        let wanted = self.hook.is_some() && (self.taps.is_pending() || self.hyper.is_pending());
+        // SAFETY: as for the keyboard hook. Each handle is freed once, on this thread.
+        unsafe {
+            if !wanted {
+                if let Some(mouse) = self.mouse.take() {
+                    let _ = UnhookWindowsHookEx(mouse);
+                }
+            } else if self.mouse.is_none() {
+                let module = GetModuleHandleW(None).map(HINSTANCE::from).ok();
+                self.mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), module, 0).ok();
+            }
+        }
+    }
+
     /// Returns whether to swallow the key.
     fn key(&mut self, vk: u16, down: bool) -> bool {
+        let swallow = self.take_key(vk, down);
+        self.watch_mouse();
+        swallow
+    }
+
+    fn take_key(&mut self, vk: u16, down: bool) -> bool {
         if let Some(hyper) = self.plan.hyper {
             let bindings = if self.paused { &[][..] } else { &self.plan.bindings[..] };
             let bound = |c: Chord| bindings.iter().any(|(_, b)| *b == Binding::Combo(c));
@@ -334,6 +368,7 @@ impl State {
             // SAFETY: as above.
             self.timer = unsafe { SetTimer(None, 0, at.saturating_sub(now()).max(10) as u32, None) };
         }
+        self.watch_mouse();
     }
 }
 
@@ -383,6 +418,14 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                 return LRESULT(1);
             }
         }
+    }
+    // SAFETY: passes the event on unchanged.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && matches!(wparam.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN) {
+        with_state(State::clicked);
     }
     // SAFETY: passes the event on unchanged.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }

@@ -1,6 +1,7 @@
 //! What a copied text is: a colour, a link, an email address or plain text.
 //! Ported from Tinycast's `Features/Clipboard/Model/ClipboardFilter.swift` (AGPL-3.0).
 
+use niwcast_core::color::Color;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +32,7 @@ pub(crate) fn classify(text: &str) -> TextForm {
         return TextForm::Plain;
     }
     // Before the whitespace check: `rgb(255, 87, 51)` is one value written with spaces.
-    if is_color(token) {
+    if Color::parse(token).is_some() {
         return TextForm::Color;
     }
     if token.contains(char::is_whitespace) {
@@ -73,33 +74,6 @@ fn top_level_label(host: &str) -> Option<&str> {
         .then_some(tld)
 }
 
-/// Colours follow Tinycast's `Features/Clipboard/Model/ColorValue.swift`.
-fn is_color(token: &str) -> bool {
-    let is_hex = |t: &str| t.bytes().all(|b| b.is_ascii_hexdigit());
-    if let Some(hex) = token.strip_prefix('#') {
-        return matches!(hex.len(), 3 | 4 | 6 | 8) && is_hex(hex);
-    }
-    // Without the `#` it needs a letter, or every six-digit number would be a colour.
-    if token.len() == 6 && is_hex(token) {
-        return token.contains(|c: char| c.is_ascii_alphabetic());
-    }
-    if token.len() > 64 {
-        return false;
-    }
-    let lower = token.to_ascii_lowercase();
-    let Some((name, args)) = lower.strip_suffix(')').and_then(|t| t.split_once('(')) else {
-        return false;
-    };
-    if !["rgb", "rgba", "hsl", "hsla"].contains(&name) {
-        return false;
-    }
-    let parts: Vec<&str> = args.split([',', '/', ' ']).filter(|p| !p.is_empty()).collect();
-    let number = |p: &&str| {
-        p.trim_end_matches('%').trim_end_matches("deg").parse::<f64>().is_ok_and(f64::is_finite)
-    };
-    matches!(parts.len(), 3 | 4) && parts.iter().all(number)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{classify, TextForm::*};
@@ -110,6 +84,9 @@ mod tests {
             ("#ff5733", Color),
             ("rgb(255, 87, 51)", Color),
             ("hsl(120deg 50% 50% / 0.5)", Color),
+            ("oklch(62.8% 0.258 29.2deg)", Color),
+            // No browser takes these without the percent signs, and there would be nothing to draw.
+            ("hsl(120, 100, 50)", Plain),
             ("#hello", Plain),
             ("#12345", Plain),
             ("FF5733", Color),

@@ -54,11 +54,14 @@ In `host.data_dir()`: `files.index` (file names only, rebuilt if damaged) and `c
 - Sound and video play only in formats the page knows (mp3, m4a, aac, wav, flac, ogg, opus, mp4, m4v, mov, webm, some mkv).
 - PDFs with a password show a still picture. Only the first 300 pages are shown.
 - Searching inside files. Only names are searched, as in Tinycast.
-- Typing arguments beside the search field. They have a small form instead.
 - Finding leftovers before uninstalling. Windows programs bring their own uninstaller, so Niwcast looks afterwards.
 - Leftovers in the registry. Only folders are looked for, and they go to the Recycle Bin.
-- macOS, zsh and AppleScript scripts from Raycast. They are counted and skipped.
-- Arguments for Command Prompt commands. It can't take them safely; PowerShell can.
+- zsh and AppleScript scripts from Raycast. The import names each one it can't use and says why. PowerShell, Python, Node, Ruby, PHP and batch
+  scripts run, and Bash ones if Git for Windows is installed (not through WSL, whose Bash doesn't know `C:\`).
+- Arguments for Command Prompt commands and batch files. They can't take them safely; PowerShell can.
+- A real terminal for commands (ConPTY). The output window draws colours and redraws progress bars, but programs that check for a terminal
+  print plain text, and some print everything at the end.
+- A command hidden from search asks for its values in a form, since it has no row to ask on.
 
 ## 4. Checks on the PC
 **Never answer yes** to Restart, Shut Down, Log Out, Empty Recycle Bin, Quit All Applications or an uninstall. Open the question, take the
@@ -88,6 +91,15 @@ picture, press Esc.
     that is part of Windows: the first two ask about the right program (press Esc), and the last says that no uninstaller was found.
 16. Settings, File Search: Indexed Items shows the number of files. With Notepad in front before, the paste action reads "Paste File to Notepad".
 
+17. A custom command `Proof colours` with Show output: `foreach ($i in 1..5) { Write-Host -NoNewline "`r$i of 5"; Start-Sleep 1 }; "`n$([char]27)[32mgreen"`.
+    One line counts up, then a green one follows. While it runs, start a second command without Show output: the window stays on the first, and Stop works.
+18. Give `Proof` a required and an optional argument, and a hotkey. In the main search both fields show beside the search box. Its hotkey opens
+    the search on that row. Turn off Show in launcher in Settings: the hotkey still works. Delete the command: the hotkey is free again.
+19. In the editor, Choose… beside Run In: the panel hides behind the dialog and comes back with everything that was typed.
+20. A command `nosuchalias` without Show output fails with code 127 and offers Edit Command….
+21. Only with Python or Git for Windows installed: import a folder holding a Python and a Bash script that print their arguments. Try an empty
+    optional value, and one with spaces and quotes. This is the first run of these in Windows PowerShell 5.1.
+
 Changes something for a moment, so ask Ascend before trying: Lock Screen, Sleep, Hibernate, Sleep Displays, Show Screen Saver, Toggle System
 Appearance, Toggle Hidden Files, Toggle Bluetooth, Eject All Disks, media keys, Show Desktop, the two Minimize/Restore commands.
 
@@ -95,7 +107,7 @@ Appearance, Toggle Hidden Files, Toggle Bluetooth, Eject All Disks, media keys, 
 
 | | |
 |---|---|
-| Tested on Linux | 34 tests: index, search, ignore rules, confirmation, custom commands, favorites, failure messages, leftovers rules, backup. Scripts ran in real PowerShell 7.4 |
+| Tested on Linux | 39 tests: index, search, ignore rules, confirmation, custom commands, favorites, failure messages, leftovers rules, backup. Scripts ran in real PowerShell 7.4, which also passed values to another program the way 5.1 does |
 | Tested under Wine 9 | the same tests plus the Windows ones for watching a folder and listing programs. Copying a file to the clipboard also worked. The tests that run PowerShell, the one for subfolders and the one for PDFs skip themselves there |
 | Tested in Chromium | every view inside the app's own page, and the three windows, with pretend answers instead of the Rust side |
 | Not tried on real Windows | everything |

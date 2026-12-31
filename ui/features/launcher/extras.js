@@ -6,7 +6,7 @@
 // app.js calls `row` for each row it draws, `selected` when the selection moves, and `act` before it runs an action.
 (() => {
 Object.assign(SHAPES, {
-  'paste-keep': SHAPES.window, 'delete-all': SHAPES.trash, uninstall: SHAPES.trash, 'quick-look': SHAPES.eye, 'copy-deeplink': SHAPES.link,
+  'paste-keep': SHAPES.window, 'new-window': SHAPES.window, 'delete-all': SHAPES.trash, uninstall: SHAPES.trash, 'quick-look': SHAPES.eye, 'copy-deeplink': SHAPES.link,
   'reset-ranking': 'M3.5 9a5.5 5.5 0 1 0 2-4.2M3.5 2.5V6H7', 'restart-app': SHAPES.refresh, 'quit-app': SHAPES.quit, 'force-quit-app': SHAPES.close,
   hide: 'M1.5 9s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5M11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0M3 15 15 3',
   'move-up': 'M9 15V3.5M4.5 8 9 3.5 13.5 8', 'move-down': 'M9 3v11.5M4.5 10 9 14.5l4.5-4.5',
@@ -115,7 +115,27 @@ function closeLook() {
   looks = looks.then(() => tool('close-look')).catch(() => {});
 }
 niwcast.feature('files-system').on('quick-look-closed', () => { looking = false; });
-listen('panel-hidden', () => { close(); closeLook(); });
+listen('panel-hidden', () => { close(); closeLook(); $('preview').querySelectorAll('audio, video').forEach((player) => player.pause()); });
+
+// A copied file shows what is in it, as in Search Files: a video, a sound, the pages of a PDF or the start of a text.
+const isFile = (row) => row?.id.startsWith('clip:') && row.symbol !== 'image' && row.actions.some((a) => a.id === 'copy-path');
+const files = niwcast.feature('files-system');
+let drawer = null;
+import('../files-system/preview.js').then((all) => { drawer = all; });
+const plain = preview;
+preview = async () => {
+  const row = rows[selected], next = view === 'clipboard' && !custom ? row?.id ?? null : null;
+  const file = !!next && isFile(row), isNew = next !== previewed;
+  if (isNew) {
+    drawer?.release($('preview')); // A sound would play on.
+    $('preview').classList.toggle('x-file', file);
+  }
+  const drawn = plain(), ticket = detailTicket;
+  if (!isNew || !file || !drawer) return drawn;
+  const [shown] = await Promise.all([tool('preview', row.id).catch(() => null), drawn]); // None when it is gone.
+  if (ticket !== detailTicket || !(shown?.media || shown?.pages || shown?.text != null || shown?.image)) return;
+  $('preview').querySelector('.stage')?.replaceWith(drawer.stage(shown, shown.path, files));
+};
 
 function drag(node, row) {
   node.draggable = true;
@@ -165,6 +185,17 @@ async function movePin(row, action) {
   if (at >= 0) select(at);
 }
 
+/** The selection stays with what was pinned, wherever the list puts it. */
+async function pin(row) {
+  const at = selected, slot = row.id.startsWith('emoji:') && row.section === 'Pinned';
+  await invoke('run', { id: row.id, action: 'pin', query: $('query').value });
+  await search(true);
+  // Unpinned in Pinned itself, it leaves its place to a neighbour. Elsewhere the grid only shifts.
+  const to = slot ? Math.max(0, rows[at]?.section === 'Pinned' ? at : at - 1)
+    : rows.findIndex((r) => r.id === row.id && (row.id.startsWith('clip:') || r.section === row.section));
+  if (rows[to]) select(to);
+}
+
 const style = el('link');
 style.rel = 'stylesheet';
 style.href = 'features/launcher/extras.css';
@@ -172,6 +203,7 @@ document.head.append(style);
 niwcast.extras = {
   row(node, row) {
     if (row.id.startsWith('clip:')) drag(node, row);
+    if (row.id.startsWith('app:')) drag(node, row);
     if (row.id.startsWith('app:') && row.actions.some((a) => a.id === 'quit-app')) {
       node.querySelector('.icon')?.classList.add('running');
       node.setAttribute('aria-description', 'Running');
@@ -187,6 +219,7 @@ niwcast.extras = {
   },
   /** True when it is dealt with here. */
   act(row, action) {
+    if (action === 'pin' && /^(clip|emoji):/.test(row.id)) { pin(row).catch(failed); return true; }
     const mine = row.id.startsWith('clip:')
       ? { edit: () => edit(row), 'delete-all': deleteAll, 'quick-look': () => look(row, true), 'paste-keep': () => pasteKeeping(row) }[action]
       : row.id.startsWith('emoji:')
@@ -197,5 +230,6 @@ niwcast.extras = {
     return true;
   },
 };
+previewed = null;
 if (rows.length && !custom) draw(); // Rows that were quicker than this file.
 })();

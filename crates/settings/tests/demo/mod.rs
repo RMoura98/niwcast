@@ -305,5 +305,5 @@ pub fn release_server(version: &str, tamper: bool) -> niwcast_settings::updates:
             }
         }
     });
-    Source { feed: format!("{base}releases"), downloads: base, key: key.verifying_key() }
+    Source { feed: format!("{base}releases"), downloads: base, key: key.verifying_key(), first_look: Default::default() }
 }

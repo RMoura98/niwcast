@@ -39,7 +39,13 @@ const STAND_IN_KEY: &str = "niwcast:panel-stand-in";
 /// How soon the panel's own keys work again after the other program lets them go.
 const RETRY_EVERY: Duration = Duration::from_secs(5);
 const SYNC_EVERY: Duration = Duration::from_secs(60);
-const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Tinycast's times: docs/features/updates.md
+const CHECK_EVERY: u64 = 12 * 60 * 60 * 1000;
+const CHECK_AGAIN: u64 = 2 * 60 * 60 * 1000;
+/// Comes with the entry that starts Niwcast with Windows, so it can stay in the background then.
+pub const AT_LOGIN: &str = "--at-login";
+/// Among the commands [`System::apply`] couldn't listen for: the Hyper Key itself.
+pub(crate) const HYPER_KEY: &str = "niwcast:hyper-key";
 /// If the settings window disappears while recording, shortcuts come back by themselves.
 const RECORDING_LIMIT: Duration = Duration::from_secs(30);
 
@@ -70,6 +76,8 @@ pub(crate) struct Inner {
     standing_in: AtomicBool,
     /// Every shortcut is let go while one is recorded.
     paused: AtomicBool,
+    /// Windows refused what the Hyper Key needs.
+    hyper_blocked: AtomicBool,
     recording: AtomicU64,
     page: Mutex<Page>,
     sync: Mutex<SyncState>,
@@ -154,6 +162,7 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>, sour
         failures: Mutex::default(),
         standing_in: AtomicBool::new(false),
         paused: AtomicBool::new(false),
+        hyper_blocked: AtomicBool::new(false),
         recording: AtomicU64::new(0),
         page: Mutex::default(),
         sync: Mutex::default(),
@@ -178,7 +187,7 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>, sour
 }
 
 fn sync_loop(weak: Weak<Inner>) {
-    let mut checked: Option<std::time::Instant> = None;
+    let started = std::time::Instant::now();
     let mut synced = std::time::Instant::now();
     loop {
         let Some(inner) = weak.upgrade() else { return };
@@ -204,8 +213,7 @@ fn sync_loop(weak: Weak<Inner>) {
                 inner.sync_now();
             }
         }
-        if checked.is_none_or(|at| at.elapsed() > CHECK_EVERY) && inner.source.is_some() && lock(&inner.prefs).checks_for_updates {
-            checked = Some(std::time::Instant::now());
+        if inner.source.as_ref().is_some_and(|s| started.elapsed() >= s.first_look) && lock(&inner.prefs).checks_for_updates && inner.check_is_due() {
             inner.check_updates(true);
         }
     }
@@ -216,12 +224,19 @@ impl Settings {
     pub fn started(&self) {
         self.0.apply();
         self.0.tell_stand_in();
+        {
+            let _no_sync = lock(&self.0.syncing);
+            if let Err(e) = sync::clean_kept(&self.0.host.data_dir(), &sync::private_sources(&*self.0)) {
+                self.0.host.log(&format!("sync: {e}"));
+            }
+        }
         if let Err(e) = self.0.system.register_links() {
             self.0.host.log(&format!("links: {e}"));
         }
         if !lock(&self.0.local).onboarded {
             self.0.show_welcome();
         }
+        self.0.tell_update();
         self.0.ask_for_sync();
     }
 
@@ -281,6 +296,22 @@ impl Settings {
         if let Err(e) = done {
             self.0.host.log(&format!("a deleted command keeps its shortcut: {e}"));
         }
+    }
+
+    /// Whether the welcome guide was shown.
+    pub fn is_onboarded(&self) -> bool {
+        lock(&self.0.local).onboarded
+    }
+
+    /// Whether there is a place to look for updates.
+    pub fn has_updates(&self) -> bool {
+        self.0.source.is_some()
+    }
+
+    /// Shows the About page and looks for a newer version. May block: not on the UI thread.
+    pub fn look_for_updates(&self) {
+        self.0.show_settings("about");
+        self.0.check_updates(false);
     }
 
     /// Opens Settings on a page, such as `general` or `backup`.
@@ -394,7 +425,7 @@ impl Inner {
         let mut all: Vec<(String, String)> = self.all_shortcuts().into_iter().collect();
         all.sort_by_key(|(command, _)| command != PANEL);
         for (command, text) in all {
-            if command != PANEL && !command.starts_with("app:") && !known.contains(&command) {
+            if command != PANEL && (self.shell.is_off(&command) || !command.starts_with("app:") && !known.contains(&command)) {
                 continue;
             }
             match Binding::parse(&text, prefs.hyper_mods()) {
@@ -425,6 +456,7 @@ impl Inner {
                 plan.bindings.extend(stand_in.filter(|_| wanted).map(|keys| (STAND_IN_KEY.to_string(), keys)));
                 failed = self.system.apply(plan.clone());
             }
+            self.hyper_blocked.store(held(&failed, HYPER_KEY), Ordering::SeqCst);
             let works = wanted && !held(&failed, STAND_IN_KEY);
             self.standing_in.store(works, Ordering::SeqCst);
             for command in failed {
@@ -704,7 +736,12 @@ impl Inner {
             std::mem::replace(&mut *update, Update::Checking)
         };
         self.host.emit("changed", json!({}));
-        let next = match updates::check(source, env!("CARGO_PKG_VERSION")) {
+        let found = updates::check(source, env!("CARGO_PKG_VERSION"));
+        let failed = found.is_err();
+        if let Err(e) = self.change_local(|l| (l.update_checked, l.update_failed) = (now_ms(), failed)) {
+            self.host.log(&format!("updates: {e}"));
+        }
+        let next = match found {
             Ok(Some(release)) => {
                 let version = release.version.to_string();
                 if quietly && !matches!(&before, Update::Available { version: v, .. } if *v == version) {
@@ -717,6 +754,28 @@ impl Inner {
             Err(message) => Update::Failed { message },
         };
         self.set_update(next);
+    }
+
+    fn check_is_due(&self) -> bool {
+        let (at, failed) = { let local = lock(&self.local); (local.update_checked, local.update_failed) };
+        let (now, wait) = (now_ms(), if failed { CHECK_AGAIN } else { CHECK_EVERY });
+        // A clock that was set back must not stop the looks.
+        at > now || now - at >= wait
+    }
+
+    /// Says so once after a newer version was installed.
+    fn tell_update(&self) {
+        let now = env!("CARGO_PKG_VERSION");
+        let before = lock(&self.local).version.clone();
+        if before == now {
+            return;
+        }
+        if !before.is_empty() {
+            self.host.toast(&format!("Updated to Niwcast {now}"));
+        }
+        if let Err(e) = self.change_local(|l| l.version = now.into()) {
+            self.host.log(&format!("version: {e}"));
+        }
     }
 
     pub(crate) fn download_update(self: &Arc<Self>) -> Result {
@@ -789,6 +848,14 @@ impl Inner {
         let chosen = self.synced_sources(&choice);
         let sync = self.syncer(&choice);
         let result = sync.run(&chosen);
+        if sync.was_removed() {
+            // Another PC took this one out. Its data stays, and turning sync on again makes it a new PC.
+            sync::forget(&self.host.data_dir());
+            if let Err(e) = self.change_local(|l| l.sync.enabled = false) {
+                self.host.log(&format!("sync: {e}"));
+            }
+            self.host.toast("Sync was turned off for this PC from another one.");
+        }
         let mut state = lock(&self.sync);
         match result {
             Ok(outcome) => {
@@ -811,7 +878,7 @@ impl Inner {
             store: self,
             root: PathBuf::from(&choice.folder),
             local: self.host.data_dir(),
-            device_name: self.system.device_name(),
+            device_name: if choice.name.is_empty() { self.system.device_name() } else { choice.name.clone() },
             now: now_ms(),
         }
     }
@@ -849,10 +916,7 @@ impl Feature for Settings {
         match id {
             "open" => self.0.show_settings("general"),
             "about" => self.0.show_settings("about"),
-            "updates" => {
-                self.0.show_settings("about");
-                self.0.check_updates(false);
-            }
+            "updates" => self.look_for_updates(),
             "export" | "import" | "raycast" => self.0.show_settings("backup"),
             "welcome" => {
                 self.0.host.hide_panel();

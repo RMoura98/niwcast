@@ -7,8 +7,10 @@ mod apps;
 mod classify;
 mod clipboard;
 mod history;
+mod markup;
 mod programs;
 mod sequence;
+mod settings_names;
 mod settings_pages;
 
 #[cfg(windows)]
@@ -26,8 +28,9 @@ pub use programs::OpenWindow;
 pub use settings_pages::SettingsPage;
 
 /// Pages of the Windows Settings app that exist on this version of Windows, in display order.
-pub fn settings_pages() -> Vec<SettingsPage> {
-    settings_pages::available(win::system::build(), win::system::has_battery())
+/// `language` is the one Windows shows, such as `pt-BR`, so that its own names find the pages too.
+pub fn settings_pages(language: &str) -> Vec<SettingsPage> {
+    settings_pages::available(win::system::build(), win::system::has_battery(), language)
 }
 
 /// Opens a page by its id. Unknown ids are refused.
@@ -82,9 +85,24 @@ pub fn open_target(target: &str) -> Result<(), String> {
     win::apps::open(target.trim())
 }
 
+/// What File Explorer shows for a file: a small picture of what is in it, or its icon.
+pub fn file_png(path: &str, size: u32) -> Option<Vec<u8>> {
+    win::apps::file_png(path, size)
+}
+
 /// Puts text on the clipboard. It enters clipboard history like any other copy.
 pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     win::clip::write(&win::clip::Payload::Text(text.to_owned()), false)
+}
+
+/// Puts text on the clipboard without recording it, for what the launcher itself hands over, such as an emoji.
+pub fn set_clipboard_text_unrecorded(text: &str) -> Result<(), String> {
+    win::clip::write(&win::clip::Payload::Text(text.to_owned()), true)
+}
+
+/// Grows with every copy, in any program.
+pub fn clipboard_change() -> u32 {
+    win::clip::change_number()
 }
 
 /// Rounds the corners of a window without a title bar. Windows 11 only; Windows 10 leaves them square.
@@ -135,6 +153,17 @@ pub fn program_name(path: &str) -> Option<String> {
     win::programs::description(path)
 }
 
+/// Brings an open program to the front, out of the taskbar and from another desktop if need be.
+/// Only works while Niwcast has the keyboard or has just been called by a shortcut.
+pub fn bring_forward(window: &OpenWindow) -> Result<(), String> {
+    win::programs::bring_forward(window)
+}
+
+/// Puts a window away into the taskbar.
+pub fn minimize(window: &OpenWindow) -> Result<(), String> {
+    win::programs::minimize(window)
+}
+
 /// Quits a program the way its close button does, so it can still ask to save.
 pub fn close_windows(windows: &[OpenWindow]) -> Result<(), String> {
     win::programs::close(windows)
@@ -152,6 +181,8 @@ pub fn force_quit(windows: &[OpenWindow]) -> Result<(), String> {
 
 /// What `drag_out` carries.
 pub enum Dragged {
+    /// By its `shell_target`. Gives a shortcut wherever it lands, and leaves the app where it is.
+    App(String),
     File(String),
     Text(String),
     /// Browsers take it as an address, and everything else as text.

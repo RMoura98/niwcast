@@ -63,6 +63,12 @@ const SHAPES = {
   volume: 'M3 7v4h2.5L9 14V4L5.5 7zM11.5 6.5a3.5 3.5 0 0 1 0 5',
   moon: 'M14 11A6 6 0 0 1 7 4a6 6 0 1 0 7 7',
   window: 'M2.5 4h13v10h-13zM2.5 7h13', minimize: 'M2.5 4h13v10h-13zM6 11h6',
+  display: 'M2.5 3h13v9h-13zM9 12v3M6 15h6', screensaver: 'M2.5 4h13v10h-13zM5 6.5h8v5H5z', desktop: 'M2.5 3h9v7.500h-9zM6.5 13.5v1.500h9V7H14',
+  logout: 'M8 3H3.5v12H8M7 9h8M12 6l3 3-3 3', eject: 'M9 3.5l5.5 7h-11zM3.5 14h11', next: 'M4.5 4l7 5-7 5zM13.5 4v10', previous: 'M13.5 4l-7 5 7 5zM4.5 4v10',
+  speaker: 'M5 7v4h2.500L11 14V4L7.5 7z', 'volume-low': 'M4 7v4h2.500L10 14V4L6.5 7zM12.5 7.500a2.5 2.5 0 0 1 0 3', 'volume-high': 'M2 7v4h2.500L8 14V4L4.5 7zM10.5 7a3 3 0 0 1 0 4M13 5a6 6 0 0 1 0 8',
+  louder: 'M2 7v4h2.500L8 14V4L4.5 7zM10.5 9h5M13 6.500v5', quieter: 'M2 7v4h2.500L8 14V4L4.5 7zM10.5 9h5', contrast: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 2v14M12 3v12M14.5 5v8',
+  eyeoff: 'M1.5 9s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5M11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0M3.5 15l11-12', bluetooth: 'M5 5.500l8 7L9 16V2l4 3.5-8 7',
+  'trash-empty': 'M3.5 5h11M7 5V3h4v2M5 5l.7 10h6.600L13 5M7.5 8.500l3 3M10.5 8.500l-3 3',
 };
 Object.assign(SHAPES, { admin: SHAPES.shield, paste: SHAPES.clipboard, 'copy-path': SHAPES.copy, plain: SHAPES.text, 'copy-text': SHAPES.document, 'open-file': SHAPES.open, favorite: SHAPES.star, 'copy-calculation': SHAPES.copy, expression: SHAPES.copy, 'put-answer': SHAPES.search, 'refresh-rates': SHAPES.refresh, configure: SHAPES.settings, 'delete-all': SHAPES.trash,
   'move-up': 'M9 14.5v-11M4.5 8 9 3.5 13.5 8', 'move-down': 'M9 3.5v11M4.5 10 9 14.5 13.5 10', delete: SHAPES.trash, pin: 'M9 11v4.5M6 3h6l-1 4 2 4H5l2-4z', quicklinks: SHAPES.link });

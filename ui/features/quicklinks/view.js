@@ -24,7 +24,7 @@ const mute = (e) => { if (e.ctrlKey && /^[rpfgjuosnhtw]$/i.test(e.key)) e.preven
 const search = {
   placeholder: 'Search quicklinks...',
   mount(root, ctx) {
-    Object.assign(this, { root, ctx, text: '', data: null, selected: null, asking: null });
+    Object.assign(this, { root, ctx, text: '', data: null, selected: null });
     this.rows = el('div', { className: 'list' });
     this.rows.setAttribute('role', 'listbox');
     this.detail = el('div', { className: 'detail' });
@@ -45,7 +45,7 @@ const search = {
   },
   query(text) {
     if (text === this.text) return;
-    Object.assign(this, { text, selected: null, asking: null });
+    Object.assign(this, { text, selected: null });
     this.draw();
   },
   matches() {
@@ -54,7 +54,6 @@ const search = {
   },
   draw() {
     if (!this.root || !this.data) return;
-    if (this.asking) return;
     const { ctx } = this;
     this.found = this.data.enabled ? this.matches() : [];
     if (!this.found.some((l) => l.id === this.selected)) this.selected = this.found[0]?.id ?? null;
@@ -130,40 +129,25 @@ const search = {
     } catch (e) { ctx.status(message(e), true); }
   },
   /** The chosen program is gone. */
-  offer({ id, values, program }) {
+  async offer({ id, values, program }) {
     const l = this.data.links.find((one) => one.id === id);
     if (!l) return;
-    this.confirm(l, `Couldn’t open “${l.name}”`, `${program} isn’t installed any more.`, 'Open with Default', 'open',
-      () => this.follow(this.ctx.call('open', { id, values, defaultApp: true })));
+    const sure = await this.ctx.confirm({ title: `Couldn’t open “${l.name}”`, text: `${program} isn’t installed any more.`, yes: 'Open with Default', symbol: 'open' });
+    if (sure) await this.follow(this.ctx.call('open', { id, values, defaultApp: true }));
   },
-  remove(l) {
-    if (!this.data.confirmsDelete) return this.act(l, 'delete');
-    this.confirm(l, `Delete “${l.name}”?`, 'Its shortcut, favorite slot and learned ranking go with it.', 'Delete', 'delete', () => this.act(l, 'delete'));
-  },
-  confirm(l, title, text, yes, id, run) {
-    const { ctx } = this;
-    this.asking = l;
-    ctx.inputs('', []);
-    const done = (sure) => { this.asking = null; if (sure) run(); this.draw(); };
-    const cancel = el('button', { type: 'button', textContent: 'Cancel', onclick: () => done(false) });
-    const sure = el('button', { type: 'button', className: id === 'delete' ? 'danger' : '', textContent: yes, onclick: () => done(true) });
-    this.cancel = () => done(false);
-    this.root.replaceChildren(el('div', { className: 'ask' }, el('h1', { textContent: title }),
-      el('p', { textContent: text }), el('div', { className: 'buttons' }, cancel, sure)));
-    ctx.actions([action(id, id === 'delete' ? 'Delete Quicklink' : yes, '', () => done(true)), action('close', 'Cancel', '', () => done(false))]);
-  },
-  back() {
-    if (this.asking) { this.cancel(); return true; }
-    return false;
+  async remove(l) {
+    const sure = !this.data.confirmsDelete || await this.ctx.confirm({
+      title: `Delete “${l.name}”?`, text: 'Its shortcut, favorite slot and learned ranking go with it.', yes: 'Delete', danger: true, symbol: 'delete',
+    });
+    if (sure) await this.act(l, 'delete');
   },
   key(e) {
     mute(e);
-    if (this.asking) return e.key !== 'Enter' && !e.ctrlKey && !e.altKey;
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key], n = this.found?.length;
     if (!step || e.ctrlKey || e.altKey || e.shiftKey) return false;
     if (!n) return true;
     const at = this.found.findIndex((l) => l.id === this.selected);
-    this.selected = this.found[Math.abs(step) === 1 ? (at + step + n) % n : Math.max(0, Math.min(n - 1, at + step))].id;
+    this.selected = this.found[Math.max(0, Math.min(n - 1, at + step))].id;
     this.select();
     return true;
   },
