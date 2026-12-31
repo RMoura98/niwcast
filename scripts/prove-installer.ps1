@@ -33,7 +33,7 @@ Check 'is in the list of installed apps' (Test-Path $uninstall) "version $((Get-
 # From here the installed app runs with test data, so the person's files stay as they are.
 $env:NIWCAST_DATA = Join-Path $root 'logs\installer-data'
 New-Item -ItemType Directory -Force $env:NIWCAST_DATA | Out-Null
-$app = Start-Process $exe -PassThru; Start-Sleep -Seconds 4
+$app = Start-Process $exe '--at-login' -PassThru; Start-Sleep -Seconds 4
 Check 'the installed app starts' (-not $app.HasExited)
 $env:NIWCAST_DATA = $null
 Check 'does not start with Windows until asked' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).Niwcast)
