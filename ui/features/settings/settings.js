@@ -255,6 +255,8 @@ function commandRow({ key, title, subtitle, symbol }, off) {
   return row(title, [subtitle, parts.hidden && (state.shortcuts[key] ? 'Hidden from search · Shortcut still works' : 'Hidden from search')].filter(Boolean).map(tr).join(' · '),
     [parts.alias, parts.recorder, parts.show], { tile: icon, problem: parts.problem });
 }
+/** The app itself says "Deeplink copied", because the toast also shows over other windows. No link quits the app. */
+const linkCopier = (command) => (command === 'niwcast:quit' ? null : () => ctx.call('copyLink', { command }).catch((e) => say(message(e), true)));
 function commandParts({ key, title }) {
   const alias = el('input', { type: 'text', class: 's-alias', placeholder: 'Alias', 'aria-label': `Alias for ${title}`, 'data-key': `alias/${key}`, spellcheck: false, autocomplete: 'off' });
   alias.defaultValue = state.aliases[key] || '';
@@ -263,7 +265,7 @@ function commandParts({ key, title }) {
   const shortcut = state.shortcuts[key];
   return {
     alias, hidden, problem: shortcut?.problem,
-    recorder: recorder({ command: key, shortcut, label: title, key: `keys/${key}`, done: shortcutDone }),
+    recorder: recorder({ command: key, shortcut, label: title, key: `keys/${key}`, done: shortcutDone, copyLink: linkCopier(key) }),
     show: check(!hidden, (on) => act('setHidden', { command: key, on: !on }), { label: `Show ${title} in search`, title: 'Show in search', key: `show/${key}` }),
   };
 }
@@ -275,7 +277,7 @@ function commandsOn(page) {
 }
 const CUSTOM = {
   list: (r) => listGroup(r.list),
-  panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone }), { problem: state.shortcuts[PANEL]?.problem, warn: state.shortcuts[PANEL]?.now })],
+  panelShortcut: () => [row('Show Launcher', '', recorder({ command: PANEL, shortcut: state.shortcuts[PANEL], label: 'Show Launcher', key: 'panel', clearable: false, done: shortcutDone, copyLink: linkCopier(PANEL) }), { problem: state.shortcuts[PANEL]?.problem, warn: state.shortcuts[PANEL]?.now })],
   launchAtLogin: () => row('Launch at login', '', toggle(state.launchAtLogin, (on) => act('setLaunchAtLogin', { on }), { label: 'Launch at login', key: 'login' })),
   language() {
     const menu = el('select', { 'aria-label': 'Language', 'data-key': 'language' }, el('option', { value: 'system', selected: state.language === 'system' }, 'Same as Windows'),

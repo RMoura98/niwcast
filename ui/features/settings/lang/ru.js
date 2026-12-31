@@ -163,6 +163,7 @@ niwcast.language.add('ru', {
 "Copy":"Скопировать",
 "Copy Answer":"Скопировать ответ",
 "Copy Color as…":"Скопировать цвет как…",
+"Copy Deeplink":"Скопировать deeplink",
 "Copy Definition":"Скопировать определение",
 "Copy File":"Скопировать файл",
 "Copy Link":"Скопировать ссылку",
