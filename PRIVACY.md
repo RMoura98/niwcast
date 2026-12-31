@@ -9,10 +9,10 @@ Niwcast has no account, ads or telemetry. We don't collect or receive your data.
   names for file search.
 - Clipboard history. It is on from the start and keeps entries for 90 days, unless you change that. Pinned entries stay.
   Copies from common password managers are skipped, but a password copied from another app can be recorded.
-- API keys, the flight key and calendar links.
+- API keys, the flight key, calendar links and the Google Calendar sign-in.
 - A small log of events and errors. It doesn't record what you type or copy.
 
-Clipboard history, keys and calendar links are encrypted for your Windows account. The rest isn't encrypted by Niwcast. If
+Clipboard history, keys, calendar links and the Google sign-in are encrypted for your Windows account. The rest isn't encrypted by Niwcast. If
 you open a copied picture's folder or drag the picture out, a normal copy of it stays on your PC until Niwcast next starts.
 
 If you turn on sync or make a backup, a copy of what you choose goes to the folder you choose, without encryption. API keys
@@ -30,6 +30,12 @@ memory, and never saves or sends them.
 - **Weather card:** sends the position of the city you chose to MET Norway.
 - **Flight card:** sends the flight number, the date and your own key to AeroDataBox, through api.market.
 - **Calendar:** reads the calendar links you add.
+- **Google Calendar:** only if you sign in. Niwcast reads the events of your main calendar and adds the ones you create. This
+  goes between your PC and Google, and nobody else gets it, us included. Events are kept in memory only. Signing out deletes
+  the sign-in from your PC and asks Google to end it. You can also remove Niwcast in your
+  [Google Account](https://myaccount.google.com/connections). Niwcast's use of what it gets from Google follows the
+  [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the
+  Limited Use requirements.
 - **AI:** off until you turn it on. It sends your messages, attached files and the text you selected to the AI provider or
   apps you set up. If you connect tools (MCP servers), it also talks to those. With usage alerts on, it regularly asks for
   your plan's limits.

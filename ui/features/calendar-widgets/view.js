@@ -282,11 +282,15 @@ const create = (() => {
   ];
   const EMPTY = { title: '', offset: 0, length: 30 };
   // An unfinished event outlives the launcher closing. Esc and Back drop it.
-  let ctx, body, at, draft = { ...EMPTY };
+  let ctx, body, at, draft = { ...EMPTY }, how = {}, saving = false;
   const save = async () => {
     if (!draft.title.trim()) return ctx.status(tr('Type a title for the event first.'), true);
+    if (saving) return;
+    saving = true;
     try { await ctx.call('create', draft); draft = { ...EMPTY }; } catch (e) { ctx.status(String(e), true); }
+    saving = false;
   };
+  const signIn = async () => { try { await ctx.call('signIn'); } catch (e) { ctx.status(String(e), true); } };
   function render() {
     body.replaceChildren(
       h('div', `cw-field-row ${at < 0 ? 'on' : ''}`, h('span', '', tr('Title')), h('b', draft.title.trim() ? '' : 'faint', draft.title.trim() || tr('Type it in the field above'))),
@@ -297,8 +301,11 @@ const create = (() => {
         b.onclick = () => { at = i; draft[f.key] = v; render(); };
         return b;
       })))),
-      h('p', 'cw-hint', tr('Tab moves between the fields, ← and → change the choice. Your calendar opens with the event filled in, and you save it there.')));
-    ctx.actions([{ id: 'create', label: tr('Create Event'), keys: ['Enter'], run: save }]);
+      h('p', 'cw-hint', how.adds
+        ? tr('Tab moves between the fields, ← and → change the choice. The event goes straight into your Google calendar.')
+        : tr('Tab moves between the fields, ← and → change the choice. Your calendar opens with the event filled in, and you save it there.')));
+    ctx.actions([{ id: 'create', label: tr('Create Event'), keys: ['Enter'], run: save },
+      ...(how.signIn ? [{ id: 'sign-in', label: tr('Sign In to Google Calendar'), keys: [], run: signIn }] : [])]);
   }
   return {
     placeholder: tr('Event title'),
@@ -307,6 +314,7 @@ const create = (() => {
       root.classList.add('cw-page', 'cw-create');
       render();
       if (draft.title) ctx.setQuery(draft.title);
+      ctx.call('createHow').then((h) => { how = h; if (body === root && root.isConnected) render(); }, () => {});
     },
     query(text) { draft.title = text; at = -1; render(); },
     back() { draft = { ...EMPTY }; return false; },

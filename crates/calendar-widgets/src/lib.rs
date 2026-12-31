@@ -8,6 +8,7 @@ pub mod widgets;
 mod live;
 mod views;
 
+use calendar::google;
 use live::Inner;
 use niwcast_feature::{json, Collection, Command, Feature, Field, HostRef, Outcome, Result, Row, Value};
 use serde::Deserialize;
@@ -16,7 +17,13 @@ use std::{collections::BTreeMap, sync::Arc};
 const WIDGETS: &str = "widgets";
 
 pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
-    let inner = Inner::new(host);
+    create_with(host, google::Client::built_in())
+}
+
+/// With another Google, for tests.
+#[doc(hidden)]
+pub fn create_with(host: HostRef, client: Option<google::Client>) -> Result<Box<dyn Feature>> {
+    let inner = Inner::new(host, client);
     let worker = inner.clone();
     std::thread::Builder::new()
         .name("calendar".into())
@@ -55,6 +62,11 @@ impl Feature for CalendarWidgets {
             Command::new("create-event", "Create Event", "plus").keywords(["new meeting", "appointment"]),
             Command::new("add-calendar", "Add Calendar", "plus").keywords(["ical", "ics", "google", "outlook", "icloud"]),
         ]);
+        match self.0.google() {
+            live::Google::Out => all.push(Command::new("google-sign-in", "Sign In to Google Calendar", "calendar").keywords(["account", "connect"])),
+            live::Google::In => all.push(Command::new("google-sign-out", "Sign Out of Google Calendar", "calendar").keywords(["account", "disconnect"])),
+            live::Google::Missing => {}
+        }
         if self.0.has_calendars() {
             all.extend([
                 Command::new("join-next-meeting", "Join Next Meeting", "camera").keywords(["call", "zoom", "meet", "teams"]),
@@ -91,7 +103,7 @@ impl Feature for CalendarWidgets {
     }
 
     fn settings_schema(&self) -> Vec<Field> {
-        settings::schema(&sys::browsers())
+        settings::schema(&sys::browsers(), self.0.google() != live::Google::Missing)
     }
 
     fn settings_changed(&self, settings: &Value) {

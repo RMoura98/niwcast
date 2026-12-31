@@ -208,8 +208,8 @@ pub fn time_range(e: &Meeting, tz: Tz, h24: bool) -> String {
     format!("{} – {}", clock(e.start, tz, h24), clock(e.end, tz, h24))
 }
 
-/// The address of a calendar site's own new-event page, filled in. Nothing is saved until the person does so there.
-pub fn new_event_url(service: &str, title: &str, now: Time, offset: i64, length: i64) -> Result<String, String> {
+/// The title, start and end of a new event, or what is still missing.
+pub fn new_event(title: &str, now: Time, offset: i64, length: i64) -> Result<(&str, Time, Time), String> {
     let title = title.trim();
     if title.is_empty() {
         return Err("Type a title for the event first.".into());
@@ -218,7 +218,12 @@ pub fn new_event_url(service: &str, title: &str, now: Time, offset: i64, length:
         return Err("Pick a start and a length from the list.".into());
     }
     let start = now + minutes(offset);
-    let end = start + minutes(length);
+    Ok((title, start, start + minutes(length)))
+}
+
+/// The address of a calendar site's own new-event page, filled in. Nothing is saved until the person does so there.
+pub fn new_event_url(service: &str, title: &str, now: Time, offset: i64, length: i64) -> Result<String, String> {
+    let (title, start, end) = new_event(title, now, offset, length)?;
     let page = match service {
         "outlook" => "https://outlook.live.com/calendar/0/deeplink/compose",
         "office" => "https://outlook.office.com/calendar/0/deeplink/compose",

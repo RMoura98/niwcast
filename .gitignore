@@ -3,3 +3,5 @@
 /logs
 /.shots
 /installer
+/google-client.json
+client_secret*.json

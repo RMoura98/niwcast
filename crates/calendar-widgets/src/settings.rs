@@ -129,7 +129,8 @@ impl Config {
     }
 }
 
-pub fn schema(browsers: &[(String, String)]) -> Vec<Field> {
+/// `sign_in` when this build can sign in to Google.
+pub fn schema(browsers: &[(String, String)], sign_in: bool) -> Vec<Field> {
     let field = |key: &str, label: &str, help: &str, control| Field { key: key.into(), label: label.into(), help: help.into(), control };
     let toggle = |key, label, help| field(key, label, help, Control::Toggle);
     let choice = |key, label, help, options: &[(&str, &str)]| {
@@ -156,7 +157,11 @@ pub fn schema(browsers: &[(String, String)]) -> Vec<Field> {
         choice(
             "createIn",
             "Create Events In",
-            "Create Event opens a filled-in page there, and you save it.",
+            if sign_in {
+                "Once you sign in to Google Calendar, Create Event adds the event there. Otherwise it opens a filled-in page, and you save it."
+            } else {
+                "Create Event opens a filled-in page there, and you save it."
+            },
             &[("google", "Google Calendar"), ("outlook", "Outlook.com"), ("office", "Outlook for work or school")],
         ),
         choice(
@@ -233,7 +238,7 @@ mod tests {
     #[test]
     fn every_field_has_a_default_its_control_can_show() {
         let defaults = json!(Config::default());
-        for f in schema(&[]) {
+        for f in schema(&[], true) {
             let value = &defaults[&f.key];
             match f.control {
                 Control::Toggle => assert!(value.is_boolean(), "{}", f.key),
