@@ -9,6 +9,14 @@ The steps to build it are in the [README](../README.md#install), under "Build it
 Add `-Installer` to `run.ps1` to make a setup file in `installer\`. It installs for the current user without admin
 rights, and adds WebView2 if it is missing. `scripts\prove-installer.ps1` tests it.
 
+## Releases
+
+1. Set the new version in `Cargo.toml` and `src-tauri/tauri.conf.json`, and run `cargo check` to update `Cargo.lock`.
+2. Push a tag such as `v0.2.0`. GitHub builds and tests the setup file, signs it for updates and puts it in a draft release.
+3. Write the notes and publish the draft. Installed copies then offer the update.
+
+[CODE_SIGNING.md](../CODE_SIGNING.md) has the Windows signature, which has to be approved by hand during step 2.
+
 ## Settings and log
 
 `%APPDATA%\app.niwcast.launcher\settings.json`. Restart Niwcast after a change. The default `hotkey` is `Alt+Space`.

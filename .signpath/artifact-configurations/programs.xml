@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "programs": the first request in .github/workflows/release.yml. SignPath doesn't read this
+     file from the repository, so paste it into the SignPath project and keep the two the same. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="niwcast.exe" product-name="Niwcast" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="niwcast-dictation-helper.exe" product-name="Niwcast" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

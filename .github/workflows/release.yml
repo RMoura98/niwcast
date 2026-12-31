@@ -1,0 +1,129 @@
+# Makes the setup file on GitHub's Windows machine and tries it there. For a tag such as v0.2.0 it also signs it and puts it in a
+# draft release, which a person publishes. CODE_SIGNING.md explains the Windows signature.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'run.ps1', 'scripts/prove-installer.ps1', 'src-tauri/*.json', 'crates/dictation/helper/*']
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-2025
+    timeout-minutes: 200 # Two approvals of up to an hour each.
+    permissions:
+      contents: read
+      actions: read # SignPath checks where the files were made.
+    defaults: { run: { shell: powershell } }
+    env:
+      # Off without the secret, so everything else works before SignPath accepts Niwcast.
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/') && secrets.SIGNPATH_API_TOKEN != '' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ((Get-Content Cargo.toml -Raw) -notmatch "(?m)^version = `"$([regex]::Escape($version))`"") { throw "Cargo.toml and tauri.conf.json have different versions" }
+          if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "the tag is $env:GITHUB_REF_NAME, but the app is $version" }
+          Add-Content $env:GITHUB_OUTPUT "version=$version"
+      - name: Build
+        run: ./run.ps1 -NoStart -Installer
+      - name: Gather the programs
+        run: |
+          New-Item -ItemType Directory sign\programs, sign\setup | Out-Null
+          Copy-Item target\release\niwcast.exe, target\release\niwcast-dictation-helper.exe sign\programs
+          foreach ($file in Get-ChildItem sign\programs) {
+              $about = $file.VersionInfo
+              Write-Host "$($file.Name): $($about.ProductName) $($about.ProductVersion)"
+              if ($about.ProductName -ne 'Niwcast' -or $about.ProductVersion -ne '${{ steps.version.outputs.version }}') { throw 'SignPath refuses a program without the right name and version' }
+          }
+
+      - uses: actions/upload-artifact@v7
+        id: programs
+        if: env.SIGN == 'true'
+        with: { name: programs-unsigned, path: sign/programs, if-no-files-found: error }
+      - name: Sign the programs
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: niwcast
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: sign/programs
+
+      # Also without a signature, so that every run shows that this step works.
+      - name: Make the setup file around those programs
+        run: |
+          ./run.ps1 -NoStart -Signed sign\programs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'niwcast.exe', 'niwcast-dictation-helper.exe') {
+              if ((Get-FileHash "target\release\$name").Hash -ne (Get-FileHash "sign\programs\$name").Hash) { throw "packing changed $name" }
+              if ($env:SIGN -eq 'true' -and (Get-AuthenticodeSignature "target\release\$name").Status -ne 'Valid') { throw "$name has no valid signature" }
+          }
+          Copy-Item "installer\Niwcast_${{ steps.version.outputs.version }}_x64-setup.exe" sign\setup
+
+      - uses: actions/upload-artifact@v7
+        id: unsigned
+        if: env.SIGN == 'true'
+        with: { name: setup-unsigned, path: sign/setup, if-no-files-found: error }
+      - name: Sign the setup file
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: niwcast
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: sign/setup
+
+      - name: Try the setup file
+        run: |
+          $setup = "sign\setup\Niwcast_${{ steps.version.outputs.version }}_x64-setup.exe"
+          if ($env:SIGN -eq 'true' -and (Get-AuthenticodeSignature $setup).Status -ne 'Valid') { throw 'the setup file has no valid signature' }
+          ./scripts/prove-installer.ps1 -Setup (Resolve-Path $setup)
+      - uses: actions/upload-artifact@v7
+        with: { name: setup, path: sign/setup, if-no-files-found: error }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: setup
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: setup, path: setup }
+      - name: Build the update signer
+        run: cargo build --locked -p niwcast-settings --example sign_update
+      # After the Windows signature, because that changes the file.
+      - name: Sign for updates
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          VERSION: ${{ needs.setup.outputs.version }}
+        run: |
+          [ -n "$UPDATE_KEY" ] || { echo 'The secret UPDATE_KEY is missing, so installed copies could not update.'; exit 1; }
+          setup="setup/Niwcast_${VERSION}_x64-setup.exe"
+          target/debug/examples/sign_update sign <(printf %s "$UPDATE_KEY") "$VERSION" "$setup"
+          target/debug/examples/sign_update check "$VERSION" "$setup"
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" setup/* --draft --verify-tag --title "Niwcast ${GITHUB_REF_NAME#v}" --notes 'Write what is new here, then publish.'
