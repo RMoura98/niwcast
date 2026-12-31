@@ -51,7 +51,9 @@ async function refresh(force = false) {
   shown = text;
   state = next;
   useTheme(state);
-  await niwcast.language.use(state.language);
+  await niwcast.language.use(state.shownLanguage);
+  $('side').setAttribute('aria-label', tr('Settings'));
+  $('find').setAttribute('aria-label', tr('Search settings'));
   placed = place(state);
   draw();
   await readLists();
@@ -296,16 +298,16 @@ const CUSTOM = {
     const menu = el('select', { 'aria-label': 'Language', 'data-key': 'language' }, el('option', { value: 'system', selected: state.language === 'system' }, 'Same as Windows'),
       Object.entries(niwcast.language.all).map(([code, name]) => el('option', { value: code, selected: state.language === code }, raw(name))));
     menu.addEventListener('change', () => act('setLanguage', { language: menu.value }));
-    return row('Language', 'Some parts of Niwcast are still only in English.', menu);
+    return row('Language', '', menu);
   },
   autoUpdates: () => row('Automatically check for updates', 'You can still check for updates manually.', toggle(state.updates && state.autoUpdates, (on) => act('setAutoUpdates', { on }), { disabled: !state.updates, label: 'Automatically check for updates', key: 'autoupdates' }), { off: !state.updates, why: 'Updates aren’t set up yet.' }),
   dictationModels: () => models.map((m) => {
-    const mb = (n) => `${Math.ceil(n / 1e6).toLocaleString(niwcast.language.code)} MB`;
+    const mb = (n) => `${Math.ceil(n / 1e6).toLocaleString(niwcast.language.locale)} MB`;
     const go = (method) => async () => { try { await dictation.call(method, { id: m.id }); } catch (e) { say(message(e), true); } await readModels(); };
     if (m.progress) {
       const { received, unpacking } = m.progress, part = Math.min(1, received / m.downloadBytes);
       const stage = unpacking ? 'Finishing download…' : received ? 'Downloading model…' : 'Preparing download…';
-      const percent = new Intl.NumberFormat(niwcast.language.code, { style: 'percent' }).format(part);
+      const percent = new Intl.NumberFormat(niwcast.language.locale, { style: 'percent' }).format(part);
       return row(raw(m.name), stage, [
         el('div', { class: 's-download' }, el('progress', { class: 's-bar', max: 1, value: received ? part : null, 'aria-label': `Downloading ${m.name}` }),
           received ? el('small', {}, el('span', {}, `${mb(received)} of ${mb(m.downloadBytes)}`), el('span', {}, raw(percent))) : null),
@@ -384,10 +386,11 @@ const FULL = {
         : await ask('Turn off Sync?', 'This PC stops syncing. Its data, and the copy in the folder, stay as they are.', 'Turn Off', { icon: 'cloud' });
       return yes ? act('setSync', { on }) : refresh(true);
     };
-    const when = (ms) => new Date(ms).toLocaleString(niwcast.language.code, { dateStyle: 'medium', timeStyle: 'short' });
+    const when = (ms) => new Date(ms).toLocaleString(niwcast.language.locale, { dateStyle: 'medium', timeStyle: 'short' });
     const status = !s.enabled ? '' : s.error || (s.last ? `Last synced ${when(s.last)}` : 'Syncing…');
-    const count = (id) => { const c = s.counts?.[id]; return s.enabled && c ? `${c[0]} here, ${c[1]} in the folder${c[0] < c[1] ? ' · Waiting on this PC' : c[0] > c[1] ? ' · Not all sent yet' : ''}` : ''; };
-    const item = (x) => row(x.title, [x.sensitive && 'May hold private text. Off until you tick it.', count(x.id)].filter(Boolean).join(' '), toggle(s.chosen.includes(x.id), (on) => act('setSyncCategory', { id: x.id, on }), { label: `Sync ${x.title}`, key: `sync/${x.id}` }));
+    const count = (id) => { const c = s.counts?.[id]; return s.enabled && c ? [tr`${c[0]} here, ${c[1]} in the folder`, c[0] < c[1] ? tr('Waiting on this PC') : c[0] > c[1] ? tr('Not all sent yet') : ''].filter(Boolean).join(' · ') : ''; };
+    const about = (x) => { const text = [x.sensitive && tr('May hold private text. Off until you tick it.'), count(x.id)].filter(Boolean).join(' '); return text && raw(text); };
+    const item = (x) => row(x.title, about(x), toggle(s.chosen.includes(x.id), (on) => act('setSyncCategory', { id: x.id, on }), { label: `Sync ${x.title}`, key: `sync/${x.id}` }));
     const basic = (x) => x.id === 'settings' || x.id === 'shortcuts';
     const may = state.sources.filter((x) => x.sync);
     const runs = state.sources.filter((x) => x.executable);
@@ -458,7 +461,7 @@ const FULL = {
       group('Export', [
         row('Export Backup', 'The ticked items, as one .niwcast file.', button('Export…', () => work('export', async () => {
           const done = await ctx.call('exportBackup', { categories: sources.map((x) => x.id).filter(exporting) });
-          if (done) say(`Saved ${done.count} ${done.count === 1 ? 'item' : 'items'} to ${done.name}.`);
+          if (done) say(done.count === 1 ? tr`Saved 1 item to ${done.name}.` : tr`Saved ${done.count} items to ${done.name}.`);
         }), { disabled: Boolean(draft.busy) || !sources.some((x) => exporting(x.id)), key: 'export' })),
         ticks(sources, exporting, (id, on) => (sources.find((x) => x.id === id).sensitive ? put(draft.exportOn, id, on) : put(draft.exportOff, id, !on)), 'export'),
       ]),

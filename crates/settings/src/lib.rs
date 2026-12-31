@@ -17,7 +17,7 @@ pub mod win;
 
 use chord::Binding;
 use links::Link;
-use niwcast_feature::{json, Command, Feature, HostRef, LinkInput, Outcome, Result, Value, Window};
+use niwcast_feature::{json, lang, Command, Feature, HostRef, LinkInput, Outcome, Result, Value, Window};
 use prefs::{Local, Prefs};
 use shell::ShellRef;
 use std::{
@@ -173,6 +173,7 @@ pub fn create_with(host: HostRef, shell: ShellRef, system: Arc<dyn System>, sour
         update: Mutex::default(),
         update_turn: AtomicU64::new(0),
     });
+    lang::set(&inner.language());
     let weak = Arc::downgrade(&inner);
     inner.system.start(Box::new(move |command| {
         if let Some(inner) = weak.upgrade() {
@@ -509,6 +510,9 @@ impl Inner {
 
     fn set_prefs(&self, next: Prefs) {
         let before = std::mem::replace(&mut *lock(&self.prefs), next.clone());
+        if lang::set(&self.language()) {
+            self.shell.language_changed();
+        }
         self.apply();
         if before.aliases != next.aliases || before.hidden != next.hidden {
             self.shell.search_changed();

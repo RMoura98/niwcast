@@ -12,7 +12,7 @@ let note = null;       // { id, title, text }: the note as last read or saved
 let settings = { rendersMarkdown: true, showsFormattingBar: true, fits: true, formatting: false };
 let timer = 0, work = Promise.resolve();
 
-const fail = (e) => { $('error').textContent = e ? String(e.message ?? e) : ''; $('error').hidden = !e; };
+const fail = (e) => { $('error').textContent = e ? tr(String(e.message ?? e)) : ''; $('error').hidden = !e; };
 /** One thing at a time, so a save can't land on a note that was just renamed or swapped. */
 const queue = (task) => (work = work.then(task).then(() => fail(null), fail));
 
@@ -103,7 +103,7 @@ count.now = () => {
   let w = 0, c = 0;
   for (const s of words.segment(text)) if (s.isWordLike) w++;
   for (const _ of letters.segment(text)) c++;
-  const parts = note ? [`${w.toLocaleString()} ${w === 1 ? 'word' : 'words'}`, ` · ${c.toLocaleString()} ${c === 1 ? 'character' : 'characters'}`] : [];
+  const parts = note ? [w === 1 ? tr('1 word') : tr`${w.toLocaleString()} words`, ` · ${c === 1 ? tr('1 character') : tr`${c.toLocaleString()} characters`}`] : [];
   // Only what fits whole is shown.
   $('count').replaceChildren(...parts.map((textContent) => Object.assign(document.createElement('span'), { textContent })));
   $('count').title = parts.join('');
@@ -112,18 +112,18 @@ count.now = () => {
 // Formatting bar. [name, glyph, key, action, is it on]
 
 const BUTTONS = [
-  ['Bold', 'bold', 'Ctrl+B', ['inline', 'bold'], (f) => f.inline.includes('bold')],
-  ['Italic', 'italic', 'Ctrl+I', ['inline', 'italic'], (f) => f.inline.includes('italic')],
-  ['Strikethrough', 'strike', 'Ctrl+Shift+X', ['inline', 'strikethrough'], (f) => f.inline.includes('strikethrough')],
-  ['Inline Code', 'code', 'Ctrl+E', ['inline', 'code'], (f) => f.inline.includes('code')],
-  ['Link', 'link', 'Ctrl+K', ['link'], (f) => f.link],
-  ['Code Block', 'braces', 'Ctrl+Shift+C', ['codeBlock'], (f) => f.codeBlock],
-  ['Quote', 'quote', 'Ctrl+Shift+B', ['quote'], (f) => f.quote],
-  ['Numbered List', 'numbers', 'Ctrl+Shift+7', ['list', 'ordered'], (f) => f.list === 'ordered'],
-  ['Bullet List', 'bullets', 'Ctrl+Shift+8', ['list', 'bullet'], (f) => f.list === 'bullet'],
-  ['Task List', 'tasks', 'Ctrl+Shift+9', ['list', 'task'], (f) => f.list === 'task'],
+  [tr('Bold'), 'bold', 'Ctrl+B', ['inline', 'bold'], (f) => f.inline.includes('bold')],
+  [tr('Italic'), 'italic', 'Ctrl+I', ['inline', 'italic'], (f) => f.inline.includes('italic')],
+  [tr('Strikethrough'), 'strike', 'Ctrl+Shift+X', ['inline', 'strikethrough'], (f) => f.inline.includes('strikethrough')],
+  [tr('Inline Code'), 'code', 'Ctrl+E', ['inline', 'code'], (f) => f.inline.includes('code')],
+  [tr('Link'), 'link', 'Ctrl+K', ['link'], (f) => f.link],
+  [tr('Code Block'), 'braces', 'Ctrl+Shift+C', ['codeBlock'], (f) => f.codeBlock],
+  [tr('Quote'), 'quote', 'Ctrl+Shift+B', ['quote'], (f) => f.quote],
+  [tr('Numbered List'), 'numbers', 'Ctrl+Shift+7', ['list', 'ordered'], (f) => f.list === 'ordered'],
+  [tr('Bullet List'), 'bullets', 'Ctrl+Shift+8', ['list', 'bullet'], (f) => f.list === 'bullet'],
+  [tr('Task List'), 'tasks', 'Ctrl+Shift+9', ['list', 'task'], (f) => f.list === 'task'],
 ];
-const HEADINGS = [['Heading 1', 1], ['Heading 2', 2], ['Heading 3', 3], ['Text', 0]];
+const HEADINGS = [[tr('Heading 1'), 1], [tr('Heading 2'), 2], [tr('Heading 3'), 3], [tr('Text'), 0]];
 
 const button = (name, look, title, run) => {
   const b = document.createElement('button');
@@ -137,9 +137,9 @@ const button = (name, look, title, run) => {
   return b;
 };
 const format = (...action) => { editor.act(...action); editor.focus(); };
-const heading = button('Heading', [glyph('size'), glyph('chevron')], 'Heading', () => toggleHeadings());
+const heading = button(tr('Heading'), [glyph('size'), glyph('chevron')], tr('Heading'), () => toggleHeadings());
 const buttons = BUTTONS.map(([name, look, key, action]) => button(name, glyph(look), `${name} (${key})`, () => format(...action)));
-const pen = button('Formatting', glyph('brush'), 'Formatting (Ctrl+Shift+T)', () => toggleBar());
+const pen = button(tr('Formatting'), glyph('brush'), tr('Formatting (Ctrl+Shift+T)'), () => toggleBar());
 heading.setAttribute('aria-haspopup', 'menu');
 $('format').append(heading, ...buttons, pen);
 $('headings').append(...HEADINGS.map(([name, level]) => {
@@ -240,7 +240,7 @@ function drawFound() {
     row.setAttribute('aria-selected', String(i === picked));
     if (renaming === n.id) {
       const input = Object.assign(document.createElement('input'), { value: n.title });
-      input.setAttribute('aria-label', 'Note title');
+      input.setAttribute('aria-label', tr('Note title'));
       const done = (keep) => {
         if (renaming === null) return;
         renaming = null;
@@ -265,13 +265,13 @@ function drawFound() {
     };
     const tools = document.createElement('span');
     tools.className = 'tools';
-    tools.append(tool('Rename', 'edit', 'F2', startRowRename), tool('Copy Link', 'link', '', copyLink), tool('Move to Recycle Bin', 'trash', 'Ctrl+Shift+Delete', remove));
+    tools.append(tool(tr('Rename'), 'edit', 'F2', startRowRename), tool(tr('Copy Link'), 'link', '', copyLink), tool(tr('Move to Recycle Bin'), 'trash', 'Ctrl+Shift+Delete', remove));
     row.append(glyph('note'), title, tools);
     row.onmousedown = (e) => e.preventDefault();
     row.onclick = () => { closeSwitcher(); open(n.id); };
     return row;
   }));
-  if (!found.length) $('found').append(Object.assign(document.createElement('p'), { className: 'empty', textContent: searching ? 'Searching notes…' : 'No notes found' }));
+  if (!found.length) $('found').append(Object.assign(document.createElement('p'), { className: 'empty', textContent: searching ? tr('Searching notes…') : tr('No notes found') }));
   $('found').querySelector('.empty')?.prepend(glyph(searching ? 'clock' : 'note'));
   $('found').children[picked]?.scrollIntoView({ block: 'nearest' });
   $('find').setAttribute('aria-activedescendant', found.length ? `found-${picked}` : '');
@@ -282,7 +282,7 @@ async function remove(n) {
   const at = found.indexOf(n);
   asking = true;
   fitSoon();
-  const yes = await ask(document.body, { title: `Move “${n.title}” to the Recycle Bin?`, message: 'You can get it back from there.', confirm: 'Move to Recycle Bin' });
+  const yes = await ask(document.body, { title: tr`Move “${n.title}” to the Recycle Bin?`, message: tr('You can get it back from there.'), confirm: tr('Move to Recycle Bin') });
   asking = false;
   fitSoon();
   if (!yes) return;

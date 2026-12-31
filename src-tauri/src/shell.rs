@@ -212,6 +212,12 @@ impl Shell for AppShell {
         Ok(())
     }
 
+    fn language_changed(&self) {
+        crate::follow_settings(&self.0);
+        // Some commands carry a line of the app's in the language they were read in.
+        features::commands_changed(&self.0, "settings");
+    }
+
     fn search_changed(&self) {
         let state = self.state();
         state.results.refresh_items(&state.features);

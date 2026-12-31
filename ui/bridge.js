@@ -29,7 +29,7 @@
     bar.id = 'window-bar';
     bar.setAttribute('data-tauri-drag-region', '');
     const name = document.createElement('span');
-    name.textContent = title;
+    name.textContent = tr(title);
     name.setAttribute('data-tauri-drag-region', '');
     const button = (id, label, run) => {
       const b = document.createElement('button');
@@ -38,15 +38,15 @@
       b.onclick = run;
       return b;
     };
-    const max = resizable && button('maximize', 'Maximize', () => own.toggleMaximize());
-    bar.append(name, ...[button('minimize', 'Minimize', () => own.minimize()), max, button('close', 'Close', () => own.close())].filter(Boolean));
+    const max = resizable && button('maximize', tr('Maximize'), () => own.toggleMaximize());
+    bar.append(name, ...[button('minimize', tr('Minimize'), () => own.minimize()), max, button('close', tr('Close'), () => own.close())].filter(Boolean));
     document.documentElement.append(bar);
     document.documentElement.classList.add('barred');
     // On Windows an invisible window lies over this button, so that Windows can offer Snap Layouts. It says what the mouse does.
     if (max) own.listen('window-bar', ({ payload: p }) => {
       max.classList.toggle('hover', p.hover);
       max.innerHTML = icon(SHAPES[p.maximized ? 'restore' : 'maximize']);
-      max.setAttribute('aria-label', p.maximized ? 'Restore' : 'Maximize');
+      max.setAttribute('aria-label', p.maximized ? tr('Restore') : tr('Maximize'));
     });
     const active = () => bar.classList.toggle('away', !document.hasFocus());
     addEventListener('focus', active);
@@ -58,7 +58,8 @@
   if (/^(f-|toast$)/.test(window.__TAURI__.window?.getCurrentWindow().label)) {
     const light = matchMedia('(prefers-color-scheme: light)');
     const look = async () => {
-      const { appearance, animations } = await invoke('info');
+      const { appearance, animations, language } = await invoke('info');
+      if (window.__TAURI__.window.getCurrentWindow().label === 'toast') niwcast.language.use(language); // It stays loaded.
       document.documentElement.dataset.theme = appearance === 'system' ? (light.matches ? 'light' : 'dark') : appearance;
       document.documentElement.toggleAttribute('data-still', animations === false);
     };
@@ -66,5 +67,6 @@
     listen('look-changed', look);
     look();
   }
+  niwcast.language.page();
   window.niwcast = { ...window.niwcast, feature };
 })();

@@ -414,6 +414,17 @@ await note.evaluate(() => window.fire('toast', null));
 assert.ok(await note.$('#toast.leave'));
 step('the message has a mark for what happened, follows the theme and fades');
 
+// Another language
+const german = await browser.newPage();
+german.on('pageerror', (e) => errors.push(e.message));
+await german.addInitScript(() => localStorage.setItem('language', 'de'));
+await german.route('**/check', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><script src="language.js"></script>' }));
+await german.goto(`http://127.0.0.1:${server.address().port}/check`);
+await german.waitForFunction(() => window.niwcast?.language.code === 'de');
+assert.deepEqual(await german.evaluate(() => [tr('Settings'), tr('Use “Settings” with…'), tr`Moved ${'Settings'} up`.includes('Settings'), tr('Not in the list')]),
+  ['Einstellungen', '„Settings“ verwenden mit…', true, 'Not in the list']);
+step('the app speaks German, and leaves what the person typed as it is');
+
 assert.deepEqual(errors, []);
 await browser.close();
 server.close();

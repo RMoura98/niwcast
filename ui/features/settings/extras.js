@@ -56,7 +56,7 @@ function filtered(key, prompt, items, textOf, rowOf) {
   const list = () => {
     const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hits = items.filter((x) => { const text = tr(textOf(x)).toLowerCase(); return words.every((w) => text.includes(w)); });
-    box.replaceChildren(...hits.slice(0, 200).map(rowOf), ...(hits.length ? [] : [el('div', { class: 's-list' }, raw(tr('No matches for “{}”.').replace('{}', find.value.trim())))]),
+    box.replaceChildren(...hits.slice(0, 200).map(rowOf), ...(hits.length ? [] : [el('div', { class: 's-list' }, raw(tr`No matches for “${find.value.trim()}”.`))]),
       ...(hits.length > 200 ? [el('div', { class: 's-list' }, `And ${hits.length - 200} more. Type a name to find them.`)] : []));
   };
   find.addEventListener('input', () => { draft.filters[key] = find.value; find.defaultValue = find.value; list(); });
@@ -116,11 +116,11 @@ function missingIn(key, area, field) {
 }
 function ago(ms) {
   const minutes = Math.round((Date.now() - ms) / 60000);
-  const say = new Intl.RelativeTimeFormat(niwcast.language.code, { numeric: 'auto' });
+  const say = new Intl.RelativeTimeFormat(niwcast.language.locale, { numeric: 'auto' });
   return minutes < 60 ? say.format(-minutes, 'minute') : minutes < 60 * 24 ? say.format(-Math.round(minutes / 60), 'hour') : say.format(-Math.round(minutes / 1440), 'day');
 }
 function indexText(index) {
-  const items = `${index.count.toLocaleString(niwcast.language.code)} items`;
+  const items = index.count === 1 ? tr('1 item') : tr`${index.count.toLocaleString(niwcast.language.locale)} items`;
   if (!index.on) return 'Not indexed';
   if (index.building) return raw(tr(`Indexing… ${items}`));
   if (index.failed) return 'The last build failed';

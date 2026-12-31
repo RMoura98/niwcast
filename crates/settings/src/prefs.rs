@@ -43,7 +43,7 @@ impl Default for Prefs {
             hyper_key: "none".into(),
             hyper_quick_press: "none".into(),
             hyper_includes_shift: true,
-            language: "en".into(),
+            language: "system".into(),
             checks_for_updates: true,
         }
     }

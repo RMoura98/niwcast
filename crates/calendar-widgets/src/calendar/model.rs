@@ -4,6 +4,7 @@
 use super::link::MeetingLink;
 use chrono::{DateTime, Datelike, Days, NaiveTime, TimeDelta, TimeZone, Utc};
 use chrono_tz::Tz;
+use niwcast_feature::{lang, tr};
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -127,24 +128,24 @@ fn duration(delta: TimeDelta, up: bool) -> String {
     let seconds = delta.num_milliseconds() as f64 / 60_000.0;
     let minutes = (if up { seconds.ceil() } else { seconds.floor() }).max(1.0);
     if minutes > 60.0 {
-        format!("{} hr", (minutes / 60.0).round().max(1.0))
+        tr!("{0} hr", (minutes / 60.0).round().max(1.0))
     } else {
-        format!("{minutes} min")
+        tr!("{0} min", minutes)
     }
 }
 
 pub fn countdown(start: Time, now: Time) -> String {
     if start > now {
-        format!("in {}", duration(start - now, true))
+        tr!("in {0}", duration(start - now, true))
     } else {
-        "Now".into()
+        tr!("Now")
     }
 }
 
 /// Names the time left once a meeting has run for five minutes.
 pub fn tray_countdown(e: &Meeting, now: Time) -> String {
     if now >= e.start + minutes(5) && now < e.end {
-        format!("{} left", duration(e.end - now, false))
+        tr!("{0} left", duration(e.end - now, false))
     } else {
         countdown(e.start, now)
     }
@@ -153,7 +154,7 @@ pub fn tray_countdown(e: &Meeting, now: Time) -> String {
 /// A countdown until midnight, then the date, so tomorrow never passes for today.
 pub fn row_pill(e: &Meeting, now: Time, tz: Tz) -> Option<String> {
     if e.in_progress(now) {
-        return Some("Now".into());
+        return Some(tr!("Now"));
     }
     if e.start <= now {
         return None;
@@ -161,18 +162,19 @@ pub fn row_pill(e: &Meeting, now: Time, tz: Tz) -> Option<String> {
     if e.start - now <= minutes(60) || same_day(e.start, now, tz) {
         return Some(countdown(e.start, now));
     }
-    Some(e.start.with_timezone(&tz).format("%a, %b %-d").to_string())
+    let day = e.start.with_timezone(&tz);
+    Some(format!("{}, {}", lang::weekday(day.weekday().num_days_from_monday(), false), lang::date(day.month(), day.day())))
 }
 
 /// `Today, Oct 2`, `Tomorrow, Oct 3`, then `Monday, Oct 5`. Still running from yesterday is today.
 pub fn day_title(start: Time, now: Time, tz: Tz) -> String {
     let today = now.with_timezone(&tz).date_naive();
     let day = start.with_timezone(&tz).date_naive().max(today);
-    let date = day.format("%b %-d");
+    let date = lang::date(day.month(), day.day());
     match (day - today).num_days() {
-        0 => format!("Today, {date}"),
-        1 => format!("Tomorrow, {date}"),
-        _ => format!("{}, {date}", day.format("%A")),
+        0 => format!("{}, {date}", tr!("Today")),
+        1 => format!("{}, {date}", tr!("Tomorrow")),
+        _ => format!("{}, {date}", lang::weekday(day.weekday().num_days_from_monday(), true)),
     }
 }
 

@@ -126,7 +126,7 @@ function listen() {
 async function load() {
   state = await ctx.call('state');
   useTheme(state);
-  await niwcast.language.use(state.language);
+  await niwcast.language.use(state.shownLanguage);
   draw();
 }
 $('w-back').addEventListener('click', () => go(at - 1));

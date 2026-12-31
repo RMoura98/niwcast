@@ -17,6 +17,7 @@ sample content, and the table says so.
 | Calendar and widgets | Your next meetings, and small cards above the search | Works, tested with sample content |
 | AI chat | Ask a question from the panel | Works with a pretend model, not yet tried with a real one |
 | Settings | Hotkeys, aliases, looks and backup | Works, tested with sample content |
+| Languages | English, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian and Simplified Chinese. Follows Windows, or your choice | Not tested on Windows yet |
 | Dictation | Turns speech into text on your PC | Not yet tried with real speech |
 | Camera | A quick look at yourself before a call | Not tested yet |
 | Extensions | See the [README](../README.md#install) | Not in the first version |

@@ -468,8 +468,8 @@ impl Feature for FilesSystem {
                 let paths = inner.known_leftovers(&paths)?;
                 let app = lock(&inner.leftovers).as_ref().map_or(String::new(), |l| l.0.clone());
                 to_json(inner.ask(Question {
-                    title: format!("Move {} to the Recycle Bin?", folders(paths.len())),
-                    message: format!("They were left behind by {app}. You can put them back from the Recycle Bin."),
+                    title: tr!("Move {0} to the Recycle Bin?", folders(paths.len())),
+                    message: tr!("They were left behind by {0}. You can put them back from the Recycle Bin.", app),
                     detail: paths.join("\n"),
                     confirm: "Move to Recycle Bin".into(),
                     danger: true,
@@ -566,7 +566,7 @@ fn to_json(value: impl serde::Serialize) -> Result<Value> {
 }
 
 fn folders(n: usize) -> String {
-    if n == 1 { "1 folder".into() } else { format!("{n} folders") }
+    if n == 1 { tr!("1 folder") } else { tr!("{0} folders", n) }
 }
 
 /// Folder and name. `C:\` is its own name.
@@ -739,11 +739,11 @@ impl Inner {
     fn file_action(&self, path: &str, action: &str) -> Result<Outcome> {
         let path = self.known_file(path)?;
         let (folder, name) = split_path(path);
-        let ask_failed = |what: &str, e: String| self.failed(&format!("Couldn’t {what} {name}"), e, None);
+        let ask_failed = |title: String, e: String| self.failed(&title, e, None);
         match action {
             "open" => {
                 if let Err(e) = self.ops.open(path) {
-                    return Ok(ask_failed("Open", e));
+                    return Ok(ask_failed(tr!("Couldn’t Open {0}", name), e));
                 }
             }
             "reveal" => self.ops.reveal(path)?,
@@ -768,7 +768,7 @@ impl Inner {
             "share" => {
                 self.host.hide_panel();
                 if let Err(e) = self.ops.share(path) {
-                    return Ok(ask_failed("Share", e));
+                    return Ok(ask_failed(tr!("Couldn’t Share {0}", name), e));
                 }
             }
             "paste" => {
@@ -784,7 +784,7 @@ impl Inner {
                 }
                 self.close_quick_look();
                 if let Err(e) = self.ops.recycle(&[path.to_owned()]) {
-                    return Ok(ask_failed("Recycle", e));
+                    return Ok(ask_failed(tr!("Couldn’t Recycle {0}", name), e));
                 }
                 self.files.refresh(folder);
                 self.host.toast("Moved to the Recycle Bin");
@@ -810,7 +810,7 @@ impl Inner {
     }
 
     fn attempt(&self, title: &str, work: impl FnOnce() -> Result) -> Outcome {
-        work().map_or_else(|e| self.failed(&format!("“{title}” Failed"), e, None), |()| Outcome::Close)
+        work().map_or_else(|e| self.failed(&tr!("“{0}” Failed", lang::tr(title)), e, None), |()| Outcome::Close)
     }
 
     // System commands
@@ -851,10 +851,12 @@ impl Inner {
                     self.host.toast("The Recycle Bin is already empty");
                     return Ok(Outcome::Close);
                 }
-                let what = if items == 1 { "The item".into() } else { format!("The {items} items") };
                 return Ok(self.ask(Question {
                     title: "Empty the Recycle Bin?".into(),
-                    message: format!("{what} in it will be permanently deleted."),
+                    message: match items {
+                        1 => tr!("The item in it will be permanently deleted."),
+                        n => tr!("The {0} items in it will be permanently deleted.", n),
+                    },
                     detail: String::new(),
                     confirm: "Empty Recycle Bin".into(),
                     danger: true,
@@ -867,9 +869,8 @@ impl Inner {
                     self.host.toast("No open windows");
                     return Ok(Outcome::Close);
                 }
-                let count = if windows.len() == 1 { "1 window".into() } else { format!("{} windows", windows.len()) };
                 return Ok(self.ask(Question {
-                    title: format!("Close {count}?"),
+                    title: if windows.len() == 1 { tr!("Close 1 window?") } else { tr!("Close {0} windows?", windows.len()) },
                     message: "Applications with unsaved changes will ask you to save.".into(),
                     detail: windows.iter().map(|w| w.title.as_str()).collect::<Vec<_>>().join("\n"),
                     confirm: "Quit All".into(),
@@ -905,7 +906,7 @@ impl Inner {
                 Err(e) => {
                     let title = system::ALL.iter().find(|i| i.action == action).map_or("", |i| i.title);
                     let refused = action == system::Action::ToggleBluetooth && e.starts_with("Windows didn't let");
-                    inner.failed(&format!("“{title}” Failed"), e, refused.then_some("ms-settings:privacy-radios"));
+                    inner.failed(&tr!("“{0}” Failed", lang::tr(title)), e, refused.then_some("ms-settings:privacy-radios"));
                     inner.host.show_view("confirm");
                 }
             }
@@ -983,18 +984,18 @@ impl Inner {
 
     fn command_row(&self, c: &CustomCommand, text: &Value, shortcut: Option<&str>) -> Value {
         let mut info = vec![
-            ("Run In", if c.working_directory.is_empty() { "Home folder".into() } else { c.working_directory.clone() }),
-            ("Output", if c.shows_output { "Show output" } else { "Silent" }.into()),
+            ("Run In", if c.working_directory.is_empty() { tr!("Home folder") } else { c.working_directory.clone() }),
+            ("Output", if c.shows_output { tr!("Show output") } else { tr!("Silent") }),
         ];
         if !c.arguments.is_empty() {
-            let name = |(i, a): (usize, &commands::Argument)| format!("$args[{i}] · {}{}", a.name, if a.is_optional { " (optional)" } else { "" });
+            let name = |(i, a): (usize, &commands::Argument)| format!("$args[{i}] · {}", if a.is_optional { tr!("{0} (optional)", a.name) } else { a.name.clone() });
             info.push(("Arguments", c.arguments.iter().enumerate().map(name).collect::<Vec<_>>().join(", ")));
         }
         if let Some(shortcut) = shortcut {
             info.push(("Shortcut", shortcut.into()));
         }
         if c.requires_confirmation {
-            info.push(("Confirmation", "Required before running".into()));
+            info.push(("Confirmation", tr!("Required before running")));
         }
         let edit = Action::new("edit", "Edit Custom Command", "Ctrl+E");
         let create = Action::new("create", "Create Custom Command", "Ctrl+N");
@@ -1033,7 +1034,7 @@ impl Inner {
                 Ok(Outcome::Refresh)
             }
             "delete" => Ok(self.ask(Question {
-                title: format!("Delete “{}”?", command.name),
+                title: tr!("Delete “{0}”?", command.name),
                 message: "Its script is deleted with it.".into(),
                 detail: command.command,
                 confirm: "Delete".into(),
@@ -1057,7 +1058,7 @@ impl Inner {
         };
         if command.requires_confirmation {
             return Ok(self.ask(Question {
-                title: format!("Run “{}”?", command.name),
+                title: tr!("Run “{0}”?", command.name),
                 message: String::new(),
                 detail: command.command.clone(),
                 confirm: "Run Command".into(),
@@ -1124,11 +1125,11 @@ impl Inner {
     /// For a command without Show output: how it ended, and the end of what it printed.
     fn command_failed(&self, done: &run::Snapshot, text: &str, may_need_profile: bool) {
         const HINT: &str = "If it uses an alias or a function from your PowerShell profile, turn on Load shell environment for this command.";
-        let ended = done.exit_code.map_or("The command ended early.".into(), |c| format!("The command exited with code {c}."));
+        let ended = done.exit_code.map_or_else(|| tr!("The command ended early."), |c| tr!("The command exited with code {0}.", c));
         let hint = may_need_profile && done.exit_code == Some(run::NOT_FOUND);
         self.confirm.set(Question {
-            title: format!("“{}” Failed", done.name),
-            message: if hint { format!("{ended} {HINT}") } else { ended },
+            title: tr!("“{0}” Failed", done.name),
+            message: if hint { format!("{ended} {}", lang::tr(HINT)) } else { ended },
             detail: run::tail(text, 8 * 1024).into(),
             confirm: if hint { "Edit Command…" } else { "OK" }.into(),
             danger: false,
@@ -1161,8 +1162,8 @@ impl Inner {
         let list = skipped.iter().map(|(file, why)| format!("{file}: {why}")).collect::<Vec<_>>().join("\n");
         let unusable = match skipped.len() {
             0 => String::new(),
-            1 => "1 script can’t run here.".into(),
-            n => format!("{n} scripts can’t run here."),
+            1 => tr!("1 script can’t run here."),
+            n => tr!("{0} scripts can’t run here.", n),
         };
         if new.is_empty() {
             let why = if offered > 0 {
@@ -1174,7 +1175,7 @@ impl Inner {
             };
             self.confirm.set(Question {
                 title: "Nothing to Import".into(),
-                message: format!("{why} {unusable}").trim().into(),
+                message: format!("{} {unusable}", lang::tr(why)).trim().into(),
                 detail: list,
                 confirm: "OK".into(),
                 danger: false,
@@ -1183,9 +1184,8 @@ impl Inner {
             self.host.show_view("confirm");
             return;
         }
-        let count = if new.len() == 1 { "1 command".into() } else { format!("{} commands", new.len()) };
         self.confirm.set(Question {
-            title: format!("Import {count}?"),
+            title: if new.len() == 1 { tr!("Import 1 command?") } else { tr!("Import {0} commands?", new.len()) },
             message: "They can run anything on this PC, so import only scripts you trust.".into(),
             detail: {
                 let names = new.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join("\n");
@@ -1242,7 +1242,7 @@ impl Inner {
         let app = self.app(id).ok_or("That application is no longer installed.")?;
         match action {
             "open" => Ok(self.ask(Question {
-                title: format!("Uninstall “{}”?", app.name),
+                title: tr!("Uninstall “{0}”?", app.name),
                 message: match app.removal {
                     Removal::Store(_) => "It will be removed for you, together with its data.".into(),
                     Removal::Command(_) => {
@@ -1306,7 +1306,7 @@ impl Inner {
             inner.host.toast(&if left.is_empty() {
                 format!("{} was uninstalled", app.name)
             } else {
-                format!("{} was uninstalled and left {} behind", app.name, folders(left.len()))
+                tr!("{0} was uninstalled and left {1} behind", app.name, folders(left.len()))
             });
             if !left.is_empty() {
                 *lock(&inner.leftovers) = Some((app.name, left));
@@ -1349,12 +1349,12 @@ impl Inner {
                 let offered = commands.len() + known;
                 let added = self.library.import(commands)?;
                 self.host.commands_changed();
-                let mut said = if added == 1 { "Imported 1 command.".into() } else { format!("Imported {added} commands.") };
+                let mut said = if added == 1 { tr!("Imported 1 command.") } else { tr!("Imported {0} commands.", added) };
                 if offered > added {
-                    said += &format!(" Skipped {} already in your library.", offered - added);
+                    said += &format!(" {}", tr!("Skipped {0} already in your library.", offered - added));
                 }
                 if unusable > 0 {
-                    said += &format!(" {unusable} can’t run here.");
+                    said += &format!(" {}", tr!("{0} can’t run here.", unusable));
                 }
                 self.host.toast(&said);
                 return Ok(Outcome::View("commands".into()));
@@ -1371,7 +1371,7 @@ impl Inner {
             Job::RemoveLeftovers(paths) => {
                 self.ops.recycle(&paths)?;
                 *lock(&self.leftovers) = None;
-                self.host.toast(&format!("Moved {} to the Recycle Bin", folders(paths.len())));
+                self.host.toast(&tr!("Moved {0} to the Recycle Bin", folders(paths.len())));
             }
         }
         Ok(Outcome::Close)

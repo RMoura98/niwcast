@@ -4,6 +4,7 @@ use crate::{
     cli::{self, codex, codex::Codex, plan_title, Launch},
     types::*,
 };
+use niwcast_feature::{lang, tr};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -171,11 +172,11 @@ pub fn use_reset(launch: &Launch, credit: &str, cancel: &Cancel) -> Result<&'sta
 pub fn duration(ms: i64) -> String {
     let minutes = (ms / MINUTE).max(1);
     match (minutes / 1440, minutes / 60 % 24, minutes % 60) {
-        (0, 0, m) => format!("{m}m"),
-        (0, h, 0) => format!("{h}h"),
-        (0, h, m) => format!("{h}h {m}m"),
-        (d, 0, _) => format!("{d}d"),
-        (d, h, _) => format!("{d}d {h}h"),
+        (0, 0, m) => tr!("{0}m", m),
+        (0, h, 0) => tr!("{0}h", h),
+        (0, h, m) => tr!("{0}h {1}m", h, m),
+        (d, 0, _) => tr!("{0}d", d),
+        (d, h, _) => tr!("{0}d {1}h", d, h),
     }
 }
 
@@ -185,10 +186,10 @@ pub fn alert(provider: &str, old: Option<&Plan>, new: &Plan) -> Option<String> {
     let pairs: Vec<_> = new.windows.iter().filter_map(|w| Some((old.windows.iter().find(|o| o.id == w.id)?, w))).collect();
     let reached = pairs.iter().filter(|(o, w)| w.level() > o.level()).max_by_key(|(_, w)| w.level());
     if let Some((_, w)) = reached {
-        return Some(format!("{provider} {} limit at {}%", w.title, w.used.round()));
+        return Some(tr!("{0} {1} limit at {2}%", provider, lang::tr(&w.title), w.used.round()));
     }
     let reset = pairs.iter().find(|(o, w)| o.level() > 0 && w.used < o.used / 2.0)?;
-    Some(format!("{provider} {} limit reset", reset.1.title))
+    Some(tr!("{0} {1} limit reset", provider, lang::tr(&reset.1.title)))
 }
 
 /// `2026-01-02T03:04:05.678+01:00`, as milliseconds since 1970.

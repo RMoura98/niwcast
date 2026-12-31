@@ -8,7 +8,7 @@ const button = (cls, text, run) => {
   return node;
 };
 const size = (n) => {
-  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  const units = [tr('bytes'), 'KB', 'MB', 'GB', 'TB'];
   let i = 0;
   while (n >= 1024 && i < 4) { n /= 1024; i++; }
   return `${i && n < 100 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
@@ -37,10 +37,10 @@ const information = (facts) => {
     if (!value) continue;
     const line = el('div'), out = el('dd', '', value);
     out.title = value;
-    line.append(el('dt', '', label), out);
+    line.append(el('dt', '', tr(label)), out);
     table.append(line);
   }
-  return [el('h2', '', 'Information'), table];
+  return [el('h2', '', tr('Information')), table];
 };
 const empty = (symbol, title, detail) => {
   const box = el('div', 'nothing');
@@ -78,10 +78,10 @@ const cuts = (e) => {
 /* Search Files */
 
 // Titles and order from Tinycast (AGPL-3.0): Tinycast/Features/FileSearch/Model/FileSearchFilter.swift
-const FILTERS = [['all', 'All Types', 'types', 'No files found'], ['folders', 'Folders', 'folder', 'No folders found'],
-  ['documents', 'Documents', 'document', 'No documents found'], ['images', 'Images', 'image', 'No images found'],
-  ['audio', 'Audio', 'wave', 'No audio found'], ['videos', 'Videos', 'film', 'No videos found'],
-  ['archives', 'Archives', 'archive', 'No archives found']];
+const FILTERS = [['all', tr('All Types'), 'types', tr('No files found')], ['folders', tr('Folders'), 'folder', tr('No folders found')],
+  ['documents', tr('Documents'), 'document', tr('No documents found')], ['images', tr('Images'), 'image', tr('No images found')],
+  ['audio', tr('Audio'), 'wave', tr('No audio found')], ['videos', tr('Videos'), 'film', tr('No videos found')],
+  ['archives', tr('Archives'), 'archive', tr('No archives found')]];
 
 const files = () => {
   let root, ctx, list, pane, state = {}, rows = [], at = 0, text = '', filter = 'all', ticket = 0, look = 0, icons = new Map(), shown = null, large = false, plain = new Set();
@@ -96,14 +96,14 @@ const files = () => {
     state = answer.status;
     draw();
   };
-  const status = () => ctx.status(!state.on ? '' : state.building ? `Indexing… ${state.count.toLocaleString()} items` : `${state.count.toLocaleString()} items`);
+  const status = () => ctx.status(!state.on ? '' : state.building ? tr`Indexing… ${state.count.toLocaleString()} items` : tr`${state.count.toLocaleString()} items`);
   /** Why there is no row, or null while a first answer is on its way. */
   const reason = () => {
     const blank = !text.trim();
-    if (!state.on) return ['search', 'File Search is turned off', 'Turn on “Enable File Search” in Settings.'];
-    if (state.building) return ['archive', 'Indexing your files…', `${state.count.toLocaleString()} items so far. Results appear when it finishes.`];
-    if (state.failed) return ['warning', 'Couldn’t build the file index', 'None of the folders in Search Scopes can be read. Check them in Settings, then run Rebuild File Index.'];
-    return [null, blank && filter === 'all' ? 'Type to search files and folders' : FILTERS.find((f) => f[0] === filter)[3]];
+    if (!state.on) return ['search', tr('File Search is turned off'), tr('Turn on “Enable File Search” in Settings.')];
+    if (state.building) return ['archive', tr('Indexing your files…'), tr`${state.count.toLocaleString()} items so far. Results appear when it finishes.`];
+    if (state.failed) return ['warning', tr('Couldn’t build the file index'), tr('None of the folders in Search Scopes can be read. Check them in Settings, then run Rebuild File Index.')];
+    return [null, blank && filter === 'all' ? tr('Type to search files and folders') : FILTERS.find((f) => f[0] === filter)[3]];
   };
   /** One icon per kind of file, except where each file has its own. */
   const icon = (row, box) => {
@@ -131,7 +131,7 @@ const files = () => {
       list.replaceChildren(empty(symbol && ctx.icon(symbol), title, detail));
       return select(0);
     }
-    list.replaceChildren(el('h2', '', text.trim() ? 'Results' : 'Recent'));
+    list.replaceChildren(el('h2', '', text.trim() ? tr('Results') : tr('Recent')));
     rows.forEach((row, i) => {
       const node = el('div', 'row'), title = el('span', 'title');
       node.setAttribute('role', 'option');
@@ -195,9 +195,9 @@ const files = () => {
     // While the large window is open its key has to stay, to close it.
     if (p && !large && !p.isDir && !p.media && !p.pages && p.text == null && !p.image) plain.add(row.path); else plain.delete(row.path);
     if (rows[at]?.path === row.path) offer(rows[at]);
-    const date = (ms) => ms && new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    pane.replaceChildren(stage(p, row.path, ctx), ...information([['Name', p?.name], ['Where', p?.where], ['Type', p?.type], ['Size', p?.size],
-      ['Created', date(p?.created)], ['Modified', date(p?.modified)], ['Stored', p?.online && 'Online only']]));
+    const date = (ms) => ms && new Date(ms).toLocaleString(niwcast.language.locale, { dateStyle: 'medium', timeStyle: 'short' });
+    pane.replaceChildren(stage(p, row.path, ctx), ...information([[tr('Name'), p?.name], [tr('Where'), p?.where], [tr('Type'), p?.type], [tr('Size'), p?.size],
+      [tr('Created'), date(p?.created)], [tr('Modified'), date(p?.modified)], [tr('Stored'), p?.online && tr('Online only')]]));
   };
   const closeLarge = () => {
     if (!large) return false;
@@ -205,7 +205,7 @@ const files = () => {
     return true;
   };
   return {
-    placeholder: 'Search files and folders...',
+    placeholder: tr('Search files and folders...'),
     mount(r, c) {
       [root, ctx, rows, at, text, filter, shown, large, state] = [r, c, [], 0, '', 'all', null, false, {}];
       icons = new Map();
@@ -274,18 +274,18 @@ const volume = () => {
       bar = el('input');
       bar.type = 'range';
       [bar.min, bar.max, bar.step, bar.value] = [0, 100, 1, now.percent];
-      bar.setAttribute('aria-label', 'Output volume');
+      bar.setAttribute('aria-label', tr('Output volume'));
       bar.oninput = draw;
       read = el('span');
       picture = el('div');
       line.append(picture, bar, read);
       const set = () => attempt(ctx, async () => follow(ctx, await ctx.call('setVolume', { percent: Number(bar.value) })));
       const buttons = el('div', 'buttons');
-      buttons.append(button('', 'Cancel', () => ctx.back()), button('main', 'Set Volume', set));
-      box.append(el('h1', '', 'Set Volume'), el('p', '', 'Choose the output volume.'), line, buttons);
+      buttons.append(button('', tr('Cancel'), () => ctx.back()), button('main', tr('Set Volume'), set));
+      box.append(el('h1', '', tr('Set Volume')), el('p', '', tr('Choose the output volume.')), line, buttons);
       root.append(box);
       draw();
-      ctx.actions([{ id: 'set', label: 'Set Volume', keys: [], run: set }]);
+      ctx.actions([{ id: 'set', label: tr('Set Volume'), keys: [], run: set }]);
       bar.focus();
     },
     query() {},
@@ -312,7 +312,7 @@ let kept = null;
 
 const commands = () => {
   let root, ctx, list, pane, rows = [], any = false, at = 0, text = '', ticket = 0;
-  const create = { id: 'create', label: 'Create Custom Command', keys: ['Ctrl', 'N'], run: () => act('create') };
+  const create = { id: 'create', label: tr('Create Custom Command'), keys: ['Ctrl', 'N'], run: () => act('create') };
   const act = (action) => attempt(ctx, async () => {
     if (action === 'run') {
       if (ctx.missing()) return;
@@ -335,12 +335,12 @@ const commands = () => {
       const node = el('div', 'row'), icon = el('span', 'icon');
       node.setAttribute('role', 'option');
       icon.append(ctx.icon(SYMBOLS.includes(row.symbol) ? row.symbol : 'code'));
-      node.append(icon, marked(el('span', 'title'), row.name, row.highlights), el('span', 'accessory', row.isEnabled ? '' : 'Disabled'));
+      node.append(icon, marked(el('span', 'title'), row.name, row.highlights), el('span', 'accessory', row.isEnabled ? '' : tr('Disabled')));
       node.onclick = () => select(i);
       node.ondblclick = () => act(row.actions[0].id);
       return node;
     }));
-    if (!rows.length) list.append(empty(null, any ? 'No matching commands' : 'No custom commands yet'));
+    if (!rows.length) list.append(empty(null, any ? tr('No matching commands') : tr('No custom commands yet')));
     select(at);
   };
   const select = (i) => {
@@ -361,7 +361,7 @@ const commands = () => {
     pane.replaceChildren(box, ...information(row.info));
   };
   return {
-    placeholder: 'Search custom commands...',
+    placeholder: tr('Search custom commands...'),
     mount(r, c) {
       [root, ctx, rows, at, text] = [r, c, [], 0, ''];
       list = el('div', 'found');
@@ -402,21 +402,21 @@ const confirm = () => {
       const mine = root;
       const q = await attempt(ctx, () => ctx.call('question'));
       if (!mine.isConnected) return;
-      if (!q) { root.append(el('p', 'empty', 'Nothing to confirm')); ctx.actions([{ id: 'back', label: 'Back', keys: [], run: () => ctx.back() }]); return; }
+      if (!q) { root.append(el('p', 'empty', tr('Nothing to confirm'))); ctx.actions([{ id: 'back', label: tr('Back'), keys: [], run: () => ctx.back() }]); return; }
       question = q;
       const box = el('div', 'ask');
       box.setAttribute('role', 'alertdialog');
-      box.append(el('h1', '', q.title));
-      if (q.message) box.append(el('p', '', q.message));
+      box.append(el('h1', '', tr(q.title)));
+      if (q.message) box.append(el('p', '', tr(q.message)));
       if (q.detail) box.append(el('pre', '', q.detail));
       const buttons = el('div', 'buttons');
-      if (q.cancel) buttons.append(button('', 'Cancel', () => answer(false)));
-      buttons.append(button(q.danger ? 'danger' : 'main', q.confirm, () => answer(true)));
+      if (q.cancel) buttons.append(button('', tr('Cancel'), () => answer(false)));
+      buttons.append(button(q.danger ? 'danger' : 'main', tr(q.confirm), () => answer(true)));
       box.append(buttons);
       root.append(box);
       ctx.actions([
         { id: 'yes', label: q.confirm, keys: [], run: () => answer(true) },
-        ...(q.cancel ? [{ id: 'no', label: 'Cancel', keys: [], run: () => answer(false) }] : []),
+        ...(q.cancel ? [{ id: 'no', label: tr('Cancel'), keys: [], run: () => answer(false) }] : []),
       ]);
     },
     query() {},
@@ -483,7 +483,7 @@ const editor = () => {
     const saved = await ctx.call('saveCommand', draft());
     // The folder dialog closed the panel, so there may be no list to go back to.
     if (listed && reopened) await ctx.open('commands'); else await ctx.back();
-    ctx.status(`Saved ${saved.name}`);
+    ctx.status(tr`Saved ${saved.name}`);
   });
   return {
     placeholder: '',
@@ -501,10 +501,10 @@ const editor = () => {
         loadsShellEnvironment: false, requiresConfirmation: false, showsConfirmation: false, showsOutput: false, arguments: [],
         workingDirectory: '', symbol: 'code' };
       const form = el('div', 'form');
-      const name = input(start.name, 'Command name');
+      const name = input(start.name, tr('Command name'));
       let symbol = start.symbol;
       const pick = button('symbol', null, () => { grid.hidden = !grid.hidden; });
-      pick.setAttribute('aria-label', 'Command icon');
+      pick.setAttribute('aria-label', tr('Command icon'));
       const show = () => pick.replaceChildren(ctx.icon(SYMBOLS.includes(symbol) ? symbol : 'code'));
       const grid = el('div', 'symbols');
       grid.hidden = true;
@@ -524,38 +524,38 @@ const editor = () => {
       text.value = start.command;
       text.rows = 5;
       text.spellcheck = false;
-      text.setAttribute('aria-label', 'Shell command');
+      text.setAttribute('aria-label', tr('Shell command'));
       const shell = el('select');
-      for (const [id, label] of [['powerShell', 'PowerShell'], ['pwsh', 'PowerShell 7 (if installed)'], ['cmd', 'Command Prompt']]) {
+      for (const [id, label] of [['powerShell', 'PowerShell'], ['pwsh', tr('PowerShell 7 (if installed)')], ['cmd', tr('Command Prompt')]]) {
         const o = el('option', '', label);
         o.value = id;
         shell.append(o);
       }
       shell.value = start.shell;
-      const folder = input(start.workingDirectory, 'Home folder');
-      const choose = button('', 'Choose…', () => attempt(ctx, async () => {
+      const folder = input(start.workingDirectory, tr('Home folder'));
+      const choose = button('', tr('Choose…'), () => attempt(ctx, async () => {
         const mine = { draft: draft(), listed };
         const picked = await ctx.call('chooseFolder');
         if (picked) mine.draft.workingDirectory = picked;
         kept = mine;
         await ctx.call('showEditor');
       }));
-      choose.setAttribute('aria-label', 'Choose the folder to run in');
+      choose.setAttribute('aria-label', tr('Choose the folder to run in'));
       const place = el('div', 'line');
       place.append(folder, choose);
 
       const args = el('div', 'arguments');
-      const add = button('', 'Add Argument', () => { addArgument({ name: '', isOptional: false }).focus(); });
+      const add = button('', tr('Add Argument'), () => { addArgument({ name: '', isOptional: false }).focus(); });
       const refresh = () => {
         add.disabled = args.children.length >= 3 || shell.value === 'cmd';
         [...args.children].forEach((a, i) => { a.firstChild.textContent = `$args[${i}]`; });
       };
       const addArgument = (a) => {
         const line = el('div', 'line');
-        const [optional, box] = check('Optional', '', a.isOptional);
-        const n = input(a.name, 'Argument name');
-        const gone = button('', 'Remove', () => { line.remove(); refresh(); add.focus(); });
-        gone.setAttribute('aria-label', 'Remove argument');
+        const [optional, box] = check(tr('Optional'), '', a.isOptional);
+        const n = input(a.name, tr('Argument name'));
+        const gone = button('', tr('Remove'), () => { line.remove(); refresh(); add.focus(); });
+        gone.setAttribute('aria-label', tr('Remove argument'));
         line.append(el('code'), n, optional, gone);
         line.read = () => ({ name: n.value, isOptional: box.checked });
         args.append(line);
@@ -569,17 +569,17 @@ const editor = () => {
       argBox.append(args, add);
 
       const boxes = [
-        ['showsInRootSearch', 'Show in root search', 'List this command alongside apps and other commands.'],
-        ['loadsShellEnvironment', 'Load shell environment', 'Runs your PowerShell profile first, for its aliases and functions. Slower to start.'],
-        ['requiresConfirmation', 'Needs confirmation', 'Ask before running this command.'],
-        ['showsConfirmation', 'Show confirmation', 'Confirm on screen after the command succeeds.'],
-        ['showsOutput', 'Show output', 'Show everything the command prints while it runs.'],
+        ['showsInRootSearch', tr('Show in root search'), tr('List this command alongside apps and other commands.')],
+        ['loadsShellEnvironment', tr('Load shell environment'), tr('Runs your PowerShell profile first, for its aliases and functions. Slower to start.')],
+        ['requiresConfirmation', tr('Needs confirmation'), tr('Ask before running this command.')],
+        ['showsConfirmation', tr('Show confirmation'), tr('Confirm on screen after the command succeeds.')],
+        ['showsOutput', tr('Show output'), tr('Show everything the command prints while it runs.')],
       ].map(([key, label, help]) => [key, ...check(label, help, start[key])]);
 
       form.append(
-        field('Name & Icon', nameBox), field('Command', text, 'Example: Get-Date | Set-Clipboard'), field('Shell', shell),
-        field('Run In', place, 'The folder the command starts in. Leave empty for your home folder.'),
-        field('Arguments', argBox, 'Asked for before the command runs. PowerShell reads them as $args[0], $args[1] and so on.'));
+        field(tr('Name & Icon'), nameBox), field(tr('Command'), text, tr('Example: Get-Date | Set-Clipboard')), field(tr('Shell'), shell),
+        field(tr('Run In'), place, tr('The folder the command starts in. Leave empty for your home folder.')),
+        field(tr('Arguments'), argBox, tr('Asked for before the command runs. PowerShell reads them as $args[0], $args[1] and so on.')));
       // Clicking a word in these rows must not press the first button in them.
       form.querySelectorAll('.field').forEach((f) => { if (f.querySelector('button')) f.onclick = (e) => { if (!e.target.closest('button, input, .check')) e.preventDefault(); }; });
       boxes.forEach((b) => form.append(b[1]));
@@ -587,7 +587,7 @@ const editor = () => {
       draft = () => ({ ...start, name: name.value, command: text.value, shell: shell.value, workingDirectory: folder.value, symbol,
         arguments: [...args.children].map((a) => a.read()), ...Object.fromEntries(boxes.map(([key, , box]) => [key, box.checked])) });
       onKey = formKey(root, save);
-      ctx.actions([{ id: 'save', label: start.id ? 'Save Command' : 'Create Command', keys: ['Ctrl', 'Enter'], run: save }]);
+      ctx.actions([{ id: 'save', label: start.id ? tr('Save Command') : tr('Create Command'), keys: ['Ctrl', 'Enter'], run: save }]);
       name.focus();
     },
     query() {},
@@ -605,10 +605,10 @@ const ask = () => {
       ctx.searchVisible(false);
       const command = await attempt(ctx, () => ctx.call('chosenCommand'));
       if (!root.isConnected) return;
-      if (!command) { root.append(el('p', 'empty', 'That command was deleted')); return; }
+      if (!command) { root.append(el('p', 'empty', tr('That command was deleted'))); return; }
       const form = el('div', 'form');
       form.append(el('h1', '', command.name));
-      const inputs = command.arguments.map((a) => input('', a.isOptional ? 'Optional' : 'Required'));
+      const inputs = command.arguments.map((a) => input('', a.isOptional ? tr('Optional') : tr('Required')));
       command.arguments.forEach((a, i) => form.append(field(a.name, inputs[i])));
       root.append(form);
       run = () => attempt(ctx, async () => {
@@ -617,7 +617,7 @@ const ask = () => {
         follow(ctx, await ctx.call('runCommand', { id: command.id, values: inputs.map((n) => n.value) }));
       });
       onKey = formKey(root, () => run());
-      ctx.actions([{ id: 'run', label: 'Run Command', keys: [], run: () => run() }]);
+      ctx.actions([{ id: 'run', label: tr('Run Command'), keys: [], run: () => run() }]);
       inputs[0]?.focus();
     },
     query() {},
@@ -635,7 +635,7 @@ const leftovers = () => {
     if (!root) return;
     const shown = visible();
     at = Math.max(0, Math.min(at, shown.length - 1));
-    root.replaceChildren(el('h2', '', `Left behind by ${app}`));
+    root.replaceChildren(el('h2', '', tr`Left behind by ${app}`));
     shown.forEach((item, i) => {
       const row = el('div', 'row');
       row.setAttribute('role', 'option');
@@ -651,15 +651,15 @@ const leftovers = () => {
       root.append(row);
       if (i === at) row.scrollIntoView({ block: 'nearest' });
     });
-    if (!shown.length) root.append(el('p', 'empty', items.length ? 'No matching folders' : 'Nothing left to remove'));
+    if (!shown.length) root.append(el('p', 'empty', items.length ? tr('No matching folders') : tr('Nothing left to remove')));
     const on = items.filter((i) => i.on);
-    ctx.status(items.length ? `${on.length} of ${items.length} selected · ${size(on.reduce((n, i) => n + (i.size ?? 0), 0))}` : '');
+    ctx.status(items.length ? tr`${on.length} of ${items.length} selected · ${size(on.reduce((n, i) => n + (i.size ?? 0), 0))}` : '');
     const current = shown[at];
     ctx.actions(!items.length ? [] : [
-      { id: 'remove', label: 'Move to Recycle Bin', keys: [], run: remove },
+      { id: 'remove', label: tr('Move to Recycle Bin'), keys: [], run: remove },
       ...(current ? [
-        { id: 'toggle', label: current.on ? 'Unselect Folder' : 'Select Folder', keys: ['Ctrl', 'Enter'], run: toggle },
-        { id: 'folder', label: 'Show in File Explorer', keys: ['Ctrl', 'Shift', 'O'], run: () => attempt(ctx, async () => {
+        { id: 'toggle', label: current.on ? tr('Unselect Folder') : tr('Select Folder'), keys: ['Ctrl', 'Enter'], run: toggle },
+        { id: 'folder', label: tr('Show in File Explorer'), keys: ['Ctrl', 'Shift', 'O'], run: () => attempt(ctx, async () => {
           await ctx.call('showLeftover', { path: current.path });
           ctx.close();
         }) }] : []),
@@ -670,12 +670,12 @@ const leftovers = () => {
     follow(ctx, await ctx.call('removeLeftovers', { paths: items.filter((i) => i.on).map((i) => i.path) }));
   });
   return {
-    placeholder: 'Filter folders...',
+    placeholder: tr('Filter folders...'),
     async mount(r, c) {
       [root, ctx, items, at, text] = [r, c, [], 0, ''];
       const answer = await attempt(ctx, () => ctx.call('leftovers'));
       if (!root) return;
-      app = answer?.app ?? 'the application';
+      app = answer?.app ?? tr('the application');
       items = (answer?.items ?? []).map((i) => ({ ...i, on: true }));
       draw();
       for (const item of items) {

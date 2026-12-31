@@ -43,7 +43,7 @@
     if (next === phase) return;
     phase = next;
     capsule.classList.toggle('busy', phase === 'transcribing');
-    capsule.setAttribute('aria-label', phase === 'transcribing' ? 'Transcribing dictation' : 'Dictation listening');
+    capsule.setAttribute('aria-label', phase === 'transcribing' ? tr('Transcribing dictation') : tr('Dictation listening'));
     if (phase === 'transcribing') requestAnimationFrame(work);
   };
 

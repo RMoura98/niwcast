@@ -3,7 +3,7 @@
 
 use crate::files::policy::abbreviate;
 use crate::ops::Ops;
-use niwcast_feature::{json, Value};
+use niwcast_feature::{json, tr, Value};
 use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -27,7 +27,7 @@ pub fn preview(ops: &dyn Ops, path: &str, home: &str, large: bool, play: impl Fn
     let online = ops.is_online_only(path);
     let kind = match name.rsplit_once('.') {
         _ if meta.is_dir() => "Folder".to_owned(),
-        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 12 => format!("{} file", ext.to_uppercase()),
+        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 12 => tr!("{0} file", ext.to_uppercase()),
         _ => "File".to_owned(),
     };
     let ext = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase());
@@ -77,7 +77,7 @@ pub fn bytes(n: u64) -> String {
     let mut value = n as f64;
     for unit in ["bytes", "KB", "MB", "GB"] {
         if value < 1024.0 {
-            return if unit == "bytes" || value >= 100.0 { format!("{value:.0} {unit}") } else { format!("{value:.1} {unit}") };
+            return if unit == "bytes" { tr!("{0} bytes", n) } else if value >= 100.0 { format!("{value:.0} {unit}") } else { format!("{value:.1} {unit}") };
         }
         value /= 1024.0;
     }

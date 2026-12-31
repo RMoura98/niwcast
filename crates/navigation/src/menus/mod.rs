@@ -13,7 +13,7 @@ mod tests;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use menu::Item;
-use niwcast_feature::{json, HostRef, Result, Value};
+use niwcast_feature::{json, tr, HostRef, Result, Value};
 use rank::Texts;
 use std::sync::{Arc, Mutex, MutexGuard};
 use system::{Front, System, Trouble};
@@ -145,13 +145,13 @@ impl Menus {
         if let Err(trouble) = done {
             self.host.log(&format!("menu entry not pressed: {trouble:?}"));
             let why = match trouble {
-                Trouble::Changed | Trouble::NoMenu => "The menu changed since it was read. Search again.".into(),
-                Trouble::Closed => format!("{name} is no longer open."),
-                Trouble::NotInFront => format!("{name} didn't come to the front."),
+                Trouble::Changed | Trouble::NoMenu => tr!("The menu changed since it was read. Search again."),
+                Trouble::Closed => tr!("{0} is no longer open.", name),
+                Trouble::NotInFront => tr!("{0} didn't come to the front.", name),
                 other => explain(other, &name).0 + ".",
             };
             // The panel is closed by now.
-            self.host.toast(&format!("Couldn't choose “{}”. {why}", item.title));
+            self.host.toast(&format!("{} {why}", tr!("Couldn't choose “{0}”.", item.title)));
         }
         Ok(Value::Null)
     }
@@ -164,14 +164,14 @@ fn nothing(message: &str, hint: &str) -> Value {
 fn explain(trouble: Trouble, name: &str) -> (String, &'static str) {
     match trouble {
         Trouble::Elevated => (
-            format!("{name} runs as administrator"),
+            tr!("{0} runs as administrator", name),
             "Windows doesn't let other apps read or use its menus.",
         ),
-        Trouble::Busy => (format!("{name} is waiting for an answer"), "Close its open dialog, then try again."),
-        Trouble::NotResponding => (format!("{name} isn't responding"), "Try again in a moment."),
-        Trouble::Closed => (format!("{name} is no longer open"), ""),
+        Trouble::Busy => (tr!("{0} is waiting for an answer", name), "Close its open dialog, then try again."),
+        Trouble::NotResponding => (tr!("{0} isn't responding", name), "Try again in a moment."),
+        Trouble::Closed => (tr!("{0} is no longer open", name), ""),
         Trouble::NoMenu | Trouble::Changed | Trouble::NotInFront => (
-            format!("{name} has no menu bar to search"),
+            tr!("{0} has no menu bar to search", name),
             "Many newer apps use their own buttons instead, which can't be searched here.",
         ),
     }

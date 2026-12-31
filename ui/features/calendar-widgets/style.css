@@ -136,7 +136,7 @@
 .f-calendar-widgets .cw-tile-title { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .f-calendar-widgets .cw-tile-title b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-calendar-widgets .cw-tile-title small { color: var(--accent); }
-.f-calendar-widgets .cw-tile p { font-size: 12px; line-height: 16px; height: 32px; overflow: hidden; color: var(--dim); font-weight: 400; }
+.f-calendar-widgets .cw-tile p { font-size: 12px; line-height: 16px; min-height: 32px; color: var(--dim); font-weight: 400; }
 .f-calendar-widgets .cw-strip.choosing .cw-card { cursor: pointer; }
 .f-calendar-widgets .cw-hint, .f-calendar-widgets .cw-none { color: var(--faint); font-weight: 400; padding: 0 8px; }
 .f-calendar-widgets.cw-page { height: 100%; overflow-y: auto; padding: 14px 20px 20px; }

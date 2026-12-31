@@ -104,7 +104,7 @@ fn show_picker(pick: Pick, owner: isize) -> Result<Option<PathBuf>> {
             }
             dialog.SetOptions(options)?;
             if let Pick::Open(kind, extension) | Pick::Save(kind, extension, _) = &pick {
-                let (kind, pattern) = (HSTRING::from(*kind), HSTRING::from(format!("*.{extension}")));
+                let (kind, pattern) = (HSTRING::from(niwcast_feature::lang::tr(kind)), HSTRING::from(format!("*.{extension}")));
                 dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(kind.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }])?;
                 dialog.SetDefaultExtension(&HSTRING::from(*extension))?;
             }

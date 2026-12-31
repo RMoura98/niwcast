@@ -321,7 +321,8 @@ impl Inner {
             "launchAtLogin": self.system.launch_at_login(), "links": links, "sources": sources,
             "raycastRunning": self.system.raycast_is_running(), "updates": self.source.is_some(),
             "update": *lock(&self.update), "autoUpdates": prefs.checks_for_updates, "installed": self.system.is_installed(),
-            "language": self.language(),
+            // The choice, and what it comes to when that is `system`.
+            "language": self.language(), "shownLanguage": niwcast_feature::lang::code(),
             "sync": {
                 "enabled": local.sync.enabled, "folder": local.sync.folder, "chosen": chosen, "last": sync.last,
                 "cloudFolder": self.system.cloud_folder().map(|p| p.to_string_lossy().into_owned()),

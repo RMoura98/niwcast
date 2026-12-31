@@ -16,31 +16,31 @@ const say = (text, bad) => {
 };
 const button = (icon, title, onclick) => el('button', { type: 'button', title, aria: { label: title }, onclick }, ctx.icon(icon));
 
-const filter = el('input', { type: 'search', placeholder: 'Search chats', spellcheck: false, aria: { label: 'Search chats' } });
+const filter = el('input', { type: 'search', placeholder: tr('Search chats'), spellcheck: false, aria: { label: tr('Search chats') } });
 const saved = el('div', { className: 'saved' });
 const title = el('h1');
-const model = el('button', { type: 'button', className: 'model', title: 'Choose a model (Ctrl+P)', onclick: () => chat.pickModel() });
-const effort = el('button', { type: 'button', className: 'model', title: 'Reasoning effort (Ctrl+E)', onclick: () => chat.pickEffort() });
+const model = el('button', { type: 'button', className: 'model', title: tr('Choose a model (Ctrl+P)'), onclick: () => chat.pickModel() });
+const effort = el('button', { type: 'button', className: 'model', title: tr('Reasoning effort (Ctrl+E)'), onclick: () => chat.pickEffort() });
 const preset = el('button', { type: 'button', className: 'model', onclick: () => chat.pickPreset() });
-const searching = el('button', { type: 'button', className: 'pill-on', title: 'Web search is on. Press to turn it off.', onclick: () => webSearch(false) }, ctx.icon('globe'), 'Search');
+const searching = el('button', { type: 'button', className: 'pill-on', title: tr('Web search is on. Press to turn it off.'), onclick: () => webSearch(false) }, ctx.icon('globe'), tr('Search'));
 const server = el('span', { className: 'file server' });
 const choices = el('div', { className: 'choices' });
 const gauge = new Gauge();
-const line = el('textarea', { rows: 1, placeholder: 'Message', aria: { label: 'Message' } });
-const mic = button('mic', 'Dictate', () => dictate());
+const line = el('textarea', { rows: 1, placeholder: tr('Message'), aria: { label: tr('Message') } });
+const mic = button('mic', tr('Dictate'), () => dictate());
 const go = el('button', { type: 'button', className: 'go', onclick: () => send() });
 const files = el('input', { type: 'file', multiple: true, hidden: true, onchange: () => { chat.attach([...files.files]); files.value = ''; } });
 const chat = new Chat(ctx, 'window', { say, changed: draw, top: root });
-const find = el('input', { type: 'search', placeholder: 'Find in chat', spellcheck: false, aria: { label: 'Find in chat' } });
+const find = el('input', { type: 'search', placeholder: tr('Find in chat'), spellcheck: false, aria: { label: tr('Find in chat') } });
 const findCount = el('span');
-const findBar = el('div', { className: 'find', hidden: true }, find, findCount, button('close', 'Close', () => closeFind()));
+const findBar = el('div', { className: 'find', hidden: true }, find, findCount, button('close', tr('Close'), () => closeFind()));
 
-const side = el('aside', {}, el('div', { className: 'side-top' }, filter, button('plus', 'New chat (Ctrl+N)', () => fresh())), saved);
+const side = el('aside', {}, el('div', { className: 'side-top' }, filter, button('plus', tr('New chat (Ctrl+N)'), () => fresh())), saved);
 const pane = el('main', {},
-  el('div', { className: 'top' }, button('window', 'Show or hide the list (Ctrl+B)', () => fold()), title, button('menu', 'Actions (Ctrl+K)', () => actions())),
+  el('div', { className: 'top' }, button('window', tr('Show or hide the list (Ctrl+B)'), () => fold()), title, button('menu', tr('Actions (Ctrl+K)'), () => actions())),
   findBar, el('div', { className: 'middle' }, chat.box, gauge.card), chat.ask, choices,
   el('div', { className: 'composer' }, el('div', { className: 'waiting' }, server, chat.staged), line,
-    el('div', { className: 'under-line' }, button('plus', 'Attach files, search the web, choose tools', () => add()), files, searching, model, effort, preset, status, mic, gauge.ring, go)));
+    el('div', { className: 'under-line' }, button('plus', tr('Attach files, search the web, choose tools'), () => add()), files, searching, model, effort, preset, status, mic, gauge.ring, go)));
 root.append(side, pane);
 
 function fit() { line.style.height = 'auto'; line.style.height = `${Math.min(160, line.scrollHeight)}px`; }
@@ -68,12 +68,12 @@ function add() {
   const can = chat.now?.model?.can ?? {}, { servers = [], prefs } = chat.setup ?? {};
   const on = servers.filter((s) => s.server.enabled), scope = chat.now?.scope;
   const within = on.filter((s) => !scope?.excluded.includes(s.server.slug)).length;
-  const kinds = can.images && can.documents ? 'Images, PDFs or text' : can.images ? 'Images or text' : can.documents ? 'PDFs or text' : 'Text files';
+  const kinds = can.images && can.documents ? tr('Images, PDFs or text') : can.images ? tr('Images or text') : can.documents ? tr('PDFs or text') : tr('Text files');
   pick(root, {
-    title: 'Add to this chat…', icon: ctx.icon, onPick: (i) => i.run(), items: [
-      { title: 'Attach Files…', icon: 'file', note: kinds, run: () => files.click() },
-      can.webSearch && { title: 'Web Search', icon: 'globe', checked: prefs?.webSearch, run: () => webSearch(!prefs.webSearch) },
-      { title: 'Tools', icon: 'puzzle', note: !can.tools ? 'Not with this model' : !prefs?.mcpEnabled || !on.length || !scope?.enabled ? 'Off' : `${within} of ${on.length}`, run: () => chat.pickTools() },
+    title: tr('Add to this chat…'), icon: ctx.icon, onPick: (i) => i.run(), items: [
+      { title: tr('Attach Files…'), icon: 'file', note: kinds, run: () => files.click() },
+      can.webSearch && { title: tr('Web Search'), icon: 'globe', checked: prefs?.webSearch, run: () => webSearch(!prefs.webSearch) },
+      { title: tr('Tools'), icon: 'puzzle', note: !can.tools ? tr('Not with this model') : !prefs?.mcpEnabled || !on.length || !scope?.enabled ? tr('Off') : tr`${within} of ${on.length}`, run: () => chat.pickTools() },
     ].filter(Boolean),
   });
 }
@@ -96,11 +96,11 @@ async function dictate() {
   if (listening) { ctx.call('dictateEnd').catch(() => {}); return; }
   listening = true;
   mic.classList.add('listening');
-  mic.title = 'Finish dictating';
+  mic.title = tr('Finish dictating');
   const text = await chat.run(() => ctx.call('dictate'));
   listening = false;
   mic.classList.remove('listening');
-  mic.title = 'Dictate';
+  mic.title = tr('Dictate');
   if (text) line.setRangeText(line.selectionStart > 0 && !/\s$/.test(line.value.slice(0, line.selectionStart)) ? ` ${text}` : text, line.selectionStart, line.selectionEnd, 'end');
   fit();
   typed();
@@ -125,21 +125,21 @@ function fold() {
 
 function draw() {
   const c = chat.now;
-  title.textContent = c?.entries.length ? c.title : 'New Chat';
+  title.textContent = c?.entries.length ? c.title : tr('New Chat');
   document.title = title.textContent;
   const m = c?.model;
-  model.textContent = m ? `${m.name} · ${m.route}` : 'No model';
+  model.textContent = m ? `${m.name} · ${m.route}` : tr('No model');
   effort.disabled = !m?.efforts.length;
-  effort.title = m?.efforts.length ? 'Reasoning effort (Ctrl+E)' : 'This model has no reasoning setting';
-  effort.textContent = m?.efforts.length ? m.efforts.find((e) => e.id === m.effort)?.title ?? 'Default' : 'Reasoning';
+  effort.title = m?.efforts.length ? tr('Reasoning effort (Ctrl+E)') : tr('This model has no reasoning setting');
+  effort.textContent = m?.efforts.length ? tr(m.efforts.find((e) => e.id === m.effort)?.title) ?? tr('Default') : tr('Reasoning');
   preset.hidden = Boolean(c?.entries.length) && !c.preset;
   preset.disabled = !c || Boolean(c.entries.length);
-  preset.title = c?.entries.length ? "This chat's preset" : 'Start this chat from a preset';
-  preset.textContent = c?.preset?.name ?? 'Preset';
+  preset.title = c?.entries.length ? tr("This chat's preset") : tr('Start this chat from a preset');
+  preset.textContent = c?.preset?.name ?? tr('Preset');
   searching.hidden = !chat.setup?.prefs.webSearch || !m?.can.webSearch;
   gauge.show(chat);
   typed();
-  go.textContent = c?.streaming ? 'Stop' : 'Send';
+  go.textContent = c?.streaming ? tr('Stop') : tr('Send');
   go.disabled = !c;
   mark();
 }
@@ -154,19 +154,19 @@ async function list() {
   let section;
   saved.replaceChildren(...items.flatMap((i) => {
     const b = el('button', { type: 'button', className: 'saved-row', onclick: () => show(i.id), oncontextmenu: (e) => { e.preventDefault(); actions(i); }, ondblclick: () => rename(i) },
-      el('span', { className: 'name' }, i.title), el('span', { className: 'note' }, i.streaming ? 'Answering…' : i.preview));
+      el('span', { className: 'name' }, i.title), el('span', { className: 'note' }, i.streaming ? tr('Answering…') : i.preview));
     b.dataset.id = i.id;
     b.onkeydown = (e) => {
       if (e.key === 'F2') { e.preventDefault(); rename(i); }
       if (e.key === 'Delete') { e.preventDefault(); remove(i); }
     };
-    const head = i.pinned ? 'Pinned' : day(i.updated);
+    const head = i.pinned ? tr('Pinned') : day(i.updated);
     const h = head !== section && el('h2', {}, head);
     section = head;
     return h ? [h, b] : [b];
   }));
   if (!items.length) {
-    const [head, more] = problem ? ['History Unavailable', "Chats can't be saved on this PC right now."] : filter.value ? ['No Results', `Nothing matches “${filter.value}”.`] : ['No Chats Yet', 'Conversations stay on this PC.'];
+    const [head, more] = problem ? [tr('History Unavailable'), tr("Chats can't be saved on this PC right now.")] : filter.value ? [tr('No Results'), tr`Nothing matches “${filter.value}”.`] : [tr('No Chats Yet'), tr('Conversations stay on this PC.')];
     saved.append(el('div', { className: 'blank', title: problem }, el('b', {}, head), el('p', {}, more)));
   }
   mark();
@@ -176,7 +176,7 @@ function rename(i) {
   if (root.classList.contains('folded')) fold();
   const row = [...saved.querySelectorAll('.saved-row')].find((b) => b.dataset.id === i.id);
   if (!row) return;
-  const field = el('input', { className: 'renames', value: i.title, spellcheck: false, aria: { label: 'Name of the chat' } });
+  const field = el('input', { className: 'renames', value: i.title, spellcheck: false, aria: { label: tr('Name of the chat') } });
   const end = async (keep) => {
     if (renaming !== field) return;
     renaming = null;
@@ -196,7 +196,7 @@ function rename(i) {
   field.select();
   field.focus();
 }
-const remove = (i) => confirm(root, `Delete “${i.title}”? It can't be undone.`, 'Delete', () => chat.run(() => ctx.call('delete', { id: i.id })));
+const remove = (i) => confirm(root, tr`Delete “${i.title}”? It can't be undone.`, tr('Delete'), () => chat.run(() => ctx.call('delete', { id: i.id })));
 const mark = () => saved.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', b.dataset.id === chat.now?.id));
 let typing;
 filter.oninput = () => { clearTimeout(typing); typing = setTimeout(list, 150); };
@@ -208,17 +208,17 @@ const commands = () => {
   const some = Boolean(c?.entries.length);
   const act = (title, keys, run) => ({ id: title, title, note: keys, keys: keys ? keys.split('+') : [], run });
   return [
-    c?.streaming && act('Stop Response', 'Ctrl+.', () => chat.stop()),
-    act('New Chat', 'Ctrl+N', fresh),
-    some && !c.streaming && act('Regenerate', 'Ctrl+R', () => chat.regenerate()),
-    some && act('Copy Last Response', 'Ctrl+Shift+C', () => chat.copyLast()),
-    some && act('Find in Chat', 'Ctrl+F', openFind),
-    act('Choose Model', 'Ctrl+P', () => chat.pickModel()),
-    c?.model?.efforts.length && act('Reasoning Effort', 'Ctrl+E', () => chat.pickEffort()),
-    act('Attach Files…', 'Ctrl+O', () => files.click()),
-    chat.files.length > 0 && act('Remove Attachments', '', () => chat.setFiles([])),
-    act('Show or Hide the List', 'Ctrl+B', fold),
-    act('AI Settings', 'Ctrl+Alt+,', () => ctx.call('openSettings')),
+    c?.streaming && act(tr('Stop Response'), 'Ctrl+.', () => chat.stop()),
+    act(tr('New Chat'), 'Ctrl+N', fresh),
+    some && !c.streaming && act(tr('Regenerate'), 'Ctrl+R', () => chat.regenerate()),
+    some && act(tr('Copy Last Response'), 'Ctrl+Shift+C', () => chat.copyLast()),
+    some && act(tr('Find in Chat'), 'Ctrl+F', openFind),
+    act(tr('Choose Model'), 'Ctrl+P', () => chat.pickModel()),
+    c?.model?.efforts.length && act(tr('Reasoning Effort'), 'Ctrl+E', () => chat.pickEffort()),
+    act(tr('Attach Files…'), 'Ctrl+O', () => files.click()),
+    chat.files.length > 0 && act(tr('Remove Attachments'), '', () => chat.setFiles([])),
+    act(tr('Show or Hide the List'), 'Ctrl+B', fold),
+    act(tr('AI Settings'), 'Ctrl+Alt+,', () => ctx.call('openSettings')),
   ].filter(Boolean);
 };
 /** For the open chat, or for one in the list. */
@@ -226,15 +226,15 @@ function actions(item) {
   const c = item ?? (chat.now?.saved || chat.now?.entries.length ? chat.now : null);
   const run = (method, args, done) => chat.run(async () => { const out = await ctx.call(method, { id: c.id, ...args }); if (done) say(typeof done === 'function' ? done(out) : done); });
   const own = c ? [
-    (item || c.saved) && { title: 'Copy Deeplink', run: () => chat.run(() => ctx.call('copyLink', { id: c.id })) },
-    { title: 'Rename', run: () => rename(c) },
-    { title: c.pinned ? 'Unpin' : 'Pin', run: () => run('pin', { pinned: !c.pinned }) },
-    { title: 'Copy Chat', run: () => run('copy', {}, 'Chat copied') },
-    { title: 'Export as Markdown…', run: () => run('export', {}, (name) => (name ? `Saved as ${name}` : '')) },
-    { title: 'Delete…', run: () => remove(c) },
+    (item || c.saved) && { title: tr('Copy Deeplink'), run: () => chat.run(() => ctx.call('copyLink', { id: c.id })) },
+    { title: tr('Rename'), run: () => rename(c) },
+    { title: c.pinned ? tr('Unpin') : tr('Pin'), run: () => run('pin', { pinned: !c.pinned }) },
+    { title: tr('Copy Chat'), run: () => run('copy', {}, tr('Chat copied')) },
+    { title: tr('Export as Markdown…'), run: () => run('export', {}, (name) => (name ? tr`Saved as ${name}` : '')) },
+    { title: tr('Delete…'), run: () => remove(c) },
   ].filter(Boolean) : [];
-  const all = { title: 'Delete All Chats…', run: () => confirm(root, "Delete every chat that isn't pinned? It can't be undone.", 'Delete All', () => chat.run(async () => say(`${await ctx.call('deleteAll')} chats deleted`))) };
-  pick(root, { title: item ? item.title : 'Search actions…', items: item ? own : [...commands(), ...own, all], onPick: (a) => a.run() });
+  const all = { title: tr('Delete All Chats…'), run: () => confirm(root, tr("Delete every chat that isn't pinned? It can't be undone."), tr('Delete All'), () => chat.run(async () => say(tr`${await ctx.call('deleteAll')} chats deleted`))) };
+  pick(root, { title: item ? item.title : tr('Search actions…'), items: item ? own : [...commands(), ...own, all], onPick: (a) => a.run() });
 }
 
 // Find
@@ -259,7 +259,7 @@ function search(step = 0) {
     }
   }
   at = hits.length ? (at + step + hits.length) % hits.length : 0;
-  findCount.textContent = q ? (hits.length ? `${at + 1} of ${hits.length}` : 'Nothing') : '';
+  findCount.textContent = q ? (hits.length ? tr`${at + 1} of ${hits.length}` : tr('Nothing')) : '';
   if (!CSS.highlights) return;
   CSS.highlights.set('ai-found', new Highlight(...hits));
   CSS.highlights.set('ai-now', new Highlight(...hits.slice(at, at + 1)));

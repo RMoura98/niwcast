@@ -9,7 +9,7 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children.filter((c) => c != null));
   return node;
 };
-const message = (e) => String(e?.message ?? e);
+const message = (e) => tr(String(e?.message ?? e));
 
 /**
  * A form has fields of its own, so its keys and clicks stay out of the launcher's search field.
@@ -60,7 +60,7 @@ const mark = (rows, id) => {
 let left = null, returning = false;
 
 const list = {
-  placeholder: 'Search snippets...',
+  placeholder: tr('Search snippets...'),
   mount(root, ctx) {
     this.ctx = ctx;
     this.text = '';
@@ -112,21 +112,21 @@ const list = {
     if (!this.found.some((s) => s.id === this.selected)) this.selected = this.found[0]?.id ?? null;
     if (!enabled) {
       this.root.replaceChildren(el('div', { className: 'empty about' },
-        el('p', { textContent: 'Snippets are off' }),
-        el('p', { textContent: 'They insert text you use often, from here or when you type a keyword such as !mail. To notice keywords, Niwcast watches what you type. It keeps only the last few characters, in memory, and never saves or sends them. It stays off in password fields that Windows reports.' })));
+        el('p', { textContent: tr('Snippets are off') }),
+        el('p', { textContent: tr('They insert text you use often, from here or when you type a keyword such as !mail. To notice keywords, Niwcast watches what you type. It keeps only the last few characters, in memory, and never saves or sends them. It stays off in password fields that Windows reports.') })));
       return ctx.actions([
-        { id: 'on', label: 'Turn On Snippets', keys: '', run: () => ctx.call('snippets.enable').then(() => this.load(), (e) => ctx.status(message(e), true)) },
-        { id: 'folder', label: 'Open Snippets Folder', keys: 'Ctrl+Shift+O', run: () => this.folder() },
+        { id: 'on', label: tr('Turn On Snippets'), keys: '', run: () => ctx.call('snippets.enable').then(() => this.load(), (e) => ctx.status(message(e), true)) },
+        { id: 'folder', label: tr('Open Snippets Folder'), keys: 'Ctrl+Shift+O', run: () => this.folder() },
       ]);
     }
     if (!this.found.length) {
-      const none = this.data.snippets.length ? 'No matching snippets' : 'No snippets yet';
+      const none = this.data.snippets.length ? tr('No matching snippets') : tr('No snippets yet');
       this.root.replaceChildren(el('div', { className: 'empty', textContent: none }));
       return this.actions(null);
     }
     let section = null;
     this.rows.replaceChildren(...this.found.flatMap((s) => {
-      const title = s.pinned ? 'Pinned' : 'Snippets';
+      const title = s.pinned ? tr('Pinned') : tr('Snippets');
       const heading = title === section ? [] : [el('h2', { textContent: title })];
       section = title;
       const row = el('div', { className: `row${s.enabled ? '' : ' off'}` },
@@ -147,32 +147,32 @@ const list = {
     const s = this.found.find((x) => x.id === this.selected);
     mark(this.rows, s.id);
     if (s === this.found[0]) this.rows.scrollTop = 0;
-    const facts = [['Name', s.name], ['Keyword', s.keyword], ['Shortcut', s.shortcut?.join('+')], ['File', s.id],
-      ['Characters', [...new Intl.Segmenter().segment(s.text)].length.toLocaleString()], ['Status', s.enabled ? null : 'Disabled']].filter(([, v]) => v);
+    const facts = [[tr('Name'), s.name], [tr('Keyword'), s.keyword], [tr('Shortcut'), s.shortcut?.join('+')], [tr('File'), s.id],
+      [tr('Characters'), [...new Intl.Segmenter().segment(s.text)].length.toLocaleString()], [tr('Status'), s.enabled ? null : tr('Disabled')]].filter(([, v]) => v);
     this.preview.replaceChildren(el('pre', { textContent: s.text }),
-      el('dl', {}, el('h2', { textContent: 'Information' }), ...facts.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));
+      el('dl', {}, el('h2', { textContent: tr('Information') }), ...facts.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));
     this.actions(s);
   },
   actions(s) {
     const { ctx } = this, other = this.data.defaultAction === 'paste' ? 'copy' : 'paste';
-    const label = { paste: 'Paste Snippet', copy: 'Copy Snippet' };
-    const create = { id: 'create', label: 'Create Snippet', keys: 'Ctrl+N', run: () => this.edit(null) };
-    const folder = { id: 'folder', label: 'Open Snippets Folder', keys: 'Ctrl+Shift+O', run: () => this.folder() };
+    const label = { paste: tr('Paste Snippet'), copy: tr('Copy Snippet') };
+    const create = { id: 'create', label: tr('Create Snippet'), keys: 'Ctrl+N', run: () => this.edit(null) };
+    const folder = { id: 'folder', label: tr('Open Snippets Folder'), keys: 'Ctrl+Shift+O', run: () => this.folder() };
     ctx.actions(!s ? [create, folder] : [
       { id: 'use', label: label[this.data.defaultAction], keys: '', run: () => this.use(s, this.data.defaultAction) },
       { id: 'other', label: label[other], keys: 'Ctrl+Enter', run: () => this.use(s, other) },
-      { id: 'edit', label: 'Edit Snippet', keys: 'Ctrl+E', run: () => this.edit(s.id) },
+      { id: 'edit', label: tr('Edit Snippet'), keys: 'Ctrl+E', run: () => this.edit(s.id) },
       create,
-      { id: 'pin', label: s.pinned ? 'Unpin Snippet' : 'Pin Snippet', keys: 'Ctrl+.', run: () => this.change('snippets.pin', s) },
-      { id: 'reveal', label: 'Show in Explorer', keys: 'Ctrl+F', run: () => this.ctx.call('snippets.reveal', { id: s.id }).then(() => ctx.close(), (e) => ctx.status(message(e), true)) },
-      { id: 'delete', label: 'Move to Recycle Bin', keys: 'Ctrl+Shift+Delete', run: () => this.remove(s) },
+      { id: 'pin', label: s.pinned ? tr('Unpin Snippet') : tr('Pin Snippet'), keys: 'Ctrl+.', run: () => this.change('snippets.pin', s) },
+      { id: 'reveal', label: tr('Show in Explorer'), keys: 'Ctrl+F', run: () => this.ctx.call('snippets.reveal', { id: s.id }).then(() => ctx.close(), (e) => ctx.status(message(e), true)) },
+      { id: 'delete', label: tr('Move to Recycle Bin'), keys: 'Ctrl+Shift+Delete', run: () => this.remove(s) },
     ]);
   },
   use(s, how) { return this.ctx.call('snippets.use', { id: s.id, how }).then((o) => follow(this.ctx, o), (e) => this.ctx.status(message(e), true)); },
   edit(id) { left = { text: this.text, selected: this.selected }; return this.ctx.call('snippets.edit', { id }).then(() => this.ctx.open('snippet-editor'), (e) => this.ctx.status(message(e), true)); },
   folder() { return this.ctx.call('snippets.folder').then(() => this.ctx.close(), (e) => this.ctx.status(message(e), true)); },
   async remove(s) {
-    if (await ask(this.root, { title: `Delete “${s.name}”?`, message: `This moves ${s.id} from your snippets folder to the Recycle Bin.`, confirm: 'Delete' })) await this.change('snippets.delete', s);
+    if (await ask(this.root, { title: tr`Delete “${s.name}”?`, message: tr`This moves ${s.id} from your snippets folder to the Recycle Bin.`, confirm: tr('Delete') })) await this.change('snippets.delete', s);
   },
   change(method, s) { return this.ctx.call(method, { id: s.id }).then(() => this.load(), (e) => this.ctx.status(message(e), true)); },
   key(e) {
@@ -189,10 +189,10 @@ const list = {
 // The snippet editor
 
 const PLACEHOLDERS = [
-  ['Text', ['{cursor}', '{clipboard}', '{selection}', '{uuid}']],
-  ['Date & Time', ['{date}', '{time}', '{datetime}', '{day}']],
-  ['Arguments', ['{argument name="Name"}']],
-  ['Snippets', ['{snippet name="Name"}']],
+  [tr('Text'), ['{cursor}', '{clipboard}', '{selection}', '{uuid}']],
+  [tr('Date & Time'), ['{date}', '{time}', '{datetime}', '{day}']],
+  [tr('Arguments'), ['{argument name="Name"}']],
+  [tr('Snippets'), ['{snippet name="Name"}']],
 ];
 
 const editor = {
@@ -201,7 +201,7 @@ const editor = {
     Object.assign(this, { ctx, saving: false, draft: null, menu: null });
     const draft = this.draft = await ctx.call('snippets.draft') ?? {};
     const text = this.text = el('textarea', { value: draft.text ?? '', spellcheck: false });
-    text.setAttribute('aria-label', 'Snippet template');
+    text.setAttribute('aria-label', tr('Snippet template'));
     // Tab goes to the next field, so Ctrl+Tab types one, as in Windows' own dialogs.
     text.onkeydown = (e) => {
       if (e.key !== 'Tab' || !e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -209,7 +209,7 @@ const editor = {
       e.stopPropagation();
       this.put('\t');
     };
-    const insert = this.insert = el('button', { type: 'button', className: 'insert', textContent: 'Insert placeholder' });
+    const insert = this.insert = el('button', { type: 'button', className: 'insert', textContent: tr('Insert placeholder') });
     insert.append(glyph('chevron'));
     insert.setAttribute('aria-haspopup', 'menu');
     insert.setAttribute('aria-expanded', 'false');
@@ -222,10 +222,10 @@ const editor = {
       const input = el('input', { type: 'checkbox', checked });
       return [input, el('label', { className: 'check' }, input, el('span', {}, label, el('small', { textContent: detail })))];
     };
-    const [name, nameField] = field('Name', draft.name, 'Snippet name');
-    const [keyword, keywordField] = field('Keyword', draft.keyword, 'Optional, for example !notes');
-    const [enabled, enabledField] = check('Enabled', 'Disabled snippets cannot be expanded.', draft.enabled ?? true);
-    const [confirm, confirmField] = check('Show confirmation', 'Confirm on screen after this snippet is inserted.', draft.showConfirmation ?? false);
+    const [name, nameField] = field(tr('Name'), draft.name, tr('Snippet name'));
+    const [keyword, keywordField] = field(tr('Keyword'), draft.keyword, tr('Optional, for example !notes'));
+    const [enabled, enabledField] = check(tr('Enabled'), tr('Disabled snippets cannot be expanded.'), draft.enabled ?? true);
+    const [confirm, confirmField] = check(tr('Show confirmation'), tr('Confirm on screen after this snippet is inserted.'), draft.showConfirmation ?? false);
     this.problem = el('p', { className: 'problem', hidden: true });
     this.problem.setAttribute('role', 'alert');
     this.values = () => ({
@@ -235,11 +235,11 @@ const editor = {
     this.start = JSON.stringify(this.values());
     this.name = name;
     root.replaceChildren(el('div', { className: 'form editor' },
-      el('div', { className: 'template' }, el('span', { textContent: 'Snippet' }), text, el('div', { className: 'placeholders' }, insert),
-        el('small', { textContent: 'Use placeholders for the clipboard, current date, arguments and more. Ctrl+Tab types a tab.' })),
+      el('div', { className: 'template' }, el('span', { textContent: tr('Snippet') }), text, el('div', { className: 'placeholders' }, insert),
+        el('small', { textContent: tr('Use placeholders for the clipboard, current date, arguments and more. Ctrl+Tab types a tab.') })),
       el('div', { className: 'fields' }, nameField, keywordField, enabledField, confirmField, this.problem)));
     form(root, ctx, () => this.save());
-    ctx.actions([{ id: 'save', label: 'Save Snippet', keys: 'Ctrl+Enter', run: () => this.save() }]);
+    ctx.actions([{ id: 'save', label: tr('Save Snippet'), keys: 'Ctrl+Enter', run: () => this.save() }]);
     text.focus();
   },
   /** Types into the template. This way Ctrl+Z takes it out again. */
@@ -250,8 +250,8 @@ const editor = {
   },
   openMenu() {
     const { insert } = this;
-    const search = el('input', { placeholder: 'Search placeholders…', spellcheck: false, autocomplete: 'off' });
-    search.setAttribute('aria-label', 'Search placeholders');
+    const search = el('input', { placeholder: tr('Search placeholders…'), spellcheck: false, autocomplete: 'off' });
+    search.setAttribute('aria-label', tr('Search placeholders'));
     const items = el('div', {});
     items.setAttribute('role', 'menu');
     let all = [], at = 0;
@@ -274,7 +274,7 @@ const editor = {
         });
         return found.length ? [el('h2', { textContent: label }), ...buttons] : [];
       }));
-      if (!all.length) items.append(el('h2', { textContent: 'No placeholders found' }));
+      if (!all.length) items.append(el('h2', { textContent: tr('No placeholders found') }));
       pick(0);
     };
     this.menu = el('div', { className: 'popover' }, search, items);
@@ -306,7 +306,7 @@ const editor = {
   async save() {
     if (this.saving) return;
     const snippet = this.values();
-    if (!snippet.name) { this.fail('Give the snippet a name.'); return this.name.focus(); }
+    if (!snippet.name) { this.fail(tr('Give the snippet a name.')); return this.name.focus(); }
     this.saving = true;
     try {
       const { id } = await this.ctx.call('snippets.save', { snippet, id: this.draft.id ?? null, revision: this.draft.revision ?? null });
@@ -331,7 +331,7 @@ const editor = {
       return true;
     }
     this.asked = true;
-    ctx.status('Not saved yet. Esc again leaves without saving.', true);
+    ctx.status(tr('Not saved yet. Esc again leaves without saving.'), true);
     setTimeout(() => { this.asked = false; }, 4000);
     return true;
   },
@@ -342,22 +342,22 @@ const editor = {
 
 // Define Word
 
-const SCOPES = [['dictionary', 'Dictionary', 'text'], ['thesaurus', 'Thesaurus', 'letters']];
+const SCOPES = [['dictionary', tr('Dictionary'), 'text'], ['thesaurus', tr('Thesaurus'), 'letters']];
 const related = (s) => s.synonyms.length + s.opposites.length > 0;
 
 /** An entry as text, the way the page shows it. */
 function written(entry, thesaurus) {
   let part = null, n = 0;
   return [[entry.word, entry.pronunciation].filter(Boolean).join('  '), ...entry.senses.flatMap((s) => {
-    const heading = s.part === part ? [] : ['', s.part];
+    const heading = s.part === part ? [] : ['', tr(s.part)];
     if (heading.length) { part = s.part; n = 0; }
     return [...heading, `${++n}. ${s.definition}`, ...(thesaurus ? [] : s.examples.map((x) => `   “${x}”`)),
-      ...[['Similar', s.synonyms], ['Opposite', s.opposites]].filter(([, list]) => list.length).map(([label, list]) => `   ${label}: ${list.join(', ')}`)];
+      ...[[tr('Similar'), s.synonyms], [tr('Opposite'), s.opposites]].filter(([, list]) => list.length).map(([label, list]) => `   ${label}: ${list.join(', ')}`)];
   })].join('\n');
 }
 
 const define = {
-  placeholder: 'Define a word...',
+  placeholder: tr('Define a word...'),
   mount(root, ctx) {
     this.ctx = ctx;
     this.root = root;
@@ -393,22 +393,22 @@ const define = {
       node.onclick = () => this.select(this.items.findIndex((i) => i.node === node));
       return node;
     };
-    const go = (word) => ({ id: `go:${word}`, label: `Look Up “${word}”`, keys: '', run: () => ctx.setQuery(word) });
+    const go = (word) => ({ id: `go:${word}`, label: tr`Look Up “${word}”`, keys: '', run: () => ctx.setQuery(word) });
     const copy = (id, label, text, keys) => ({ id, label, keys, run: () => ctx.call('copy', { text }).then(() => ctx.close(), (e) => ctx.status(message(e), true)) });
     let body;
-    if (!found) body = [el('div', { className: 'empty', textContent: 'Type an English word' })];
+    if (!found) body = [el('div', { className: 'empty', textContent: tr('Type an English word') })];
     else if (!found.entries.length) {
       body = found.suggestions.length
-        ? [el('h2', { textContent: `Nothing for “${term}”. Words that start with it` }), ...found.suggestions.map((w) => item(el('div', { className: 'row' }, el('span', { className: 'title', textContent: w })), [go(w)]))]
-        : [el('div', { className: 'empty', textContent: `Nothing for “${term}”` })];
+        ? [el('h2', { textContent: tr`Nothing for “${term}”. Words that start with it` }), ...found.suggestions.map((w) => item(el('div', { className: 'row' }, el('span', { className: 'title', textContent: w })), [go(w)]))]
+        : [el('div', { className: 'empty', textContent: tr`Nothing for “${term}”` })];
     } else if (!entries.length) {
-      body = [el('div', { className: 'empty', textContent: `No other words for “${term}”` })];
+      body = [el('div', { className: 'empty', textContent: tr`No other words for “${term}”` })];
     } else {
       body = entries.flatMap((entry) => {
         const head = el('h3', {}, entry.word, entry.pronunciation && el('span', { textContent: entry.pronunciation }));
         let part = null, n = 0;
         return [head, ...entry.senses.flatMap((s) => {
-          const heading = s.part === part ? [] : [el('h2', { textContent: s.part })];
+          const heading = s.part === part ? [] : [el('h2', { textContent: tr(s.part) })];
           if (heading.length) { part = s.part; n = 0; }
           const words = (label, list) => (list.length ? el('p', { className: 'words' }, `${label} `, ...list.flatMap((w, i) => {
             const link = el('button', { textContent: w, tabIndex: -1, onclick: (e) => { e.stopPropagation(); ctx.setQuery(w); } });
@@ -416,16 +416,16 @@ const define = {
           })) : null);
           const sense = el('div', { className: 'sense' }, el('span', { className: 'number', textContent: String(++n) }), el('div', {},
             el('p', { className: thesaurus ? 'meaning' : '', textContent: s.definition }), ...(thesaurus ? [] : s.examples).map((x) => el('p', { className: 'example', textContent: `“${x}”` })),
-            words('Similar:', s.synonyms), words('Opposite:', s.opposites)));
+            words(tr('Similar:'), s.synonyms), words(tr('Opposite:'), s.opposites)));
           return [...heading, item(sense, [
-            copy('copy', thesaurus ? 'Copy Entry' : 'Copy Definition', written(entry, thesaurus), ''),
-            copy('sense', 'Copy This Sense', s.definition, 'Ctrl+Enter'),
-            copy('word', 'Copy Word', entry.word, 'Ctrl+Shift+C'),
+            copy('copy', thesaurus ? tr('Copy Entry') : tr('Copy Definition'), written(entry, thesaurus), ''),
+            copy('sense', tr('Copy This Sense'), s.definition, 'Ctrl+Enter'),
+            copy('word', tr('Copy Word'), entry.word, 'Ctrl+Shift+C'),
             ...[...s.synonyms, ...s.opposites].slice(0, 8).map(go),
           ])];
         })];
       });
-      body.push(el('p', { className: 'source', textContent: 'Open English WordNet, CC BY 4.0' }));
+      body.push(el('p', { className: 'source', textContent: tr('Open English WordNet, CC BY 4.0') }));
     }
     const scroller = el('div', { className: 'define' }, ...body);
     if (this.items.length) scroller.setAttribute('role', 'listbox');
@@ -459,8 +459,8 @@ const offered = {
       if (!root.isConnected) return;
       if (!names.length) return ctx.back();
       const yes = await ask(root, {
-        title: names.length === 1 ? 'Add 1 snippet from a link?' : `Add ${names.length} snippets from a link?`,
-        message: new Intl.ListFormat('en').format(names), confirm: 'Add', danger: false,
+        title: names.length === 1 ? tr('Add 1 snippet from a link?') : tr`Add ${names.length} snippets from a link?`,
+        message: new Intl.ListFormat(niwcast.language.locale).format(names), confirm: tr('Add'), danger: false,
       });
       await ctx.call('snippets.offered.answer', { yes });
       if (yes) ctx.close(); else if (root.isConnected) ctx.back();

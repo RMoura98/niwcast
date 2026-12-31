@@ -1,7 +1,8 @@
 //! The optional notes icon by the clock.
 //! Follows Tinycast (AGPL-3.0): Tinycast/Features/Notes/UI/NotesMenuBarController.swift
+use niwcast_feature::tr;
 use std::{cell::RefCell, sync::mpsc, thread::JoinHandle};
-use windows::core::{w, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
@@ -106,7 +107,7 @@ fn add(window: HWND) {
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     data.uCallbackMessage = FROM_ICON;
     data.hIcon = icon;
-    for (to, from) in data.szTip.iter_mut().zip("Niwcast Notes".encode_utf16()) {
+    for (to, from) in data.szTip.iter_mut().zip(tr!("Niwcast Notes").encode_utf16()) {
         *to = from;
     }
     // SAFETY: `data` is complete and its size is set.
@@ -121,8 +122,8 @@ fn menu(window: HWND) {
     // SAFETY: the menu is destroyed here. The window is made the front one first, or the menu wouldn't close by itself.
     let picked = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let _ = AppendMenuW(menu, MF_STRING, 1, w!("Create Note"));
-        let _ = AppendMenuW(menu, MF_STRING, 2, w!("Search Notes"));
+        let _ = AppendMenuW(menu, MF_STRING, 1, &HSTRING::from(tr!("Create Note")));
+        let _ = AppendMenuW(menu, MF_STRING, 2, &HSTRING::from(tr!("Search Notes")));
         let mut at = POINT::default();
         let _ = GetCursorPos(&mut at);
         let _ = SetForegroundWindow(window);

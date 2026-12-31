@@ -31,7 +31,7 @@ Strip.prototype.use = function (data) {
   use.call(this, this.root.classList.contains('cw-home') && !data.shown ? { ...data, cards: [] } : data);
 };
 
-const failed = (root, icon, error) => root.replaceChildren(h('div', 'cw-empty', draw(icon, 'large'), h('p', '', String(error))));
+const failed = (root, icon, error) => root.replaceChildren(h('div', 'cw-empty', draw(icon, 'large'), h('p', '', tr(String(error)))));
 
 // Manage Widgets: the strip itself over a gallery with a sample of each card.
 // Follows Tinycast (AGPL-3.0): Tinycast/Features/Widgets/Settings/WidgetsSettingsView.swift
@@ -63,7 +63,7 @@ const manage = (() => {
     picture.querySelectorAll('[title]').forEach((n) => n.removeAttribute('title'));
     node.setAttribute('role', 'option');
     node.setAttribute('aria-selected', String(i === at));
-    node.setAttribute('aria-label', `${title(id)}. ${KINDS[id].about}${on < 0 ? '' : ' Added.'}`);
+    node.setAttribute('aria-label', `${title(id)}. ${KINDS[id].about}${on < 0 ? '' : ` ${tr('Added.')}`}`);
     node.onclick = () => { at = i; toggle(id); };
     return node;
   }
@@ -77,12 +77,12 @@ const manage = (() => {
     gallery.classList.toggle('waiting', Boolean(joining));
     const top = gallery.scrollTop;
     gallery.replaceChildren(...shown.map(tile));
-    if (!shown.length) gallery.append(h('p', 'cw-none', 'No widget by that name'));
+    if (!shown.length) gallery.append(h('p', 'cw-none', tr('No widget by that name')));
     gallery.scrollTop = top;
     gallery.children[at]?.scrollIntoView({ block: 'nearest' });
     for (const n of gallery.children) n.querySelector('.cw-card')?.firstChild.fit?.();
-    hint.textContent = joining ? `Which widget should ${title(joining)} replace? Pick it above with ← and →, then press Enter. Esc keeps them all.`
-      : 'Choose up to four widgets. With the search empty, press ↑ for widgets.';
+    hint.textContent = joining ? tr`Which widget should ${title(joining)} replace? Pick it above with ← and →, then press Enter. Esc keeps them all.`
+      : tr('Choose up to four widgets. With the search empty, press ↑ for widgets.');
     offer();
   }
   function offer() {
@@ -90,16 +90,16 @@ const manage = (() => {
     const id = shown[at], card = cards()[placed(id)], first = [];
     if (joining) {
       const others = cards().map((_, i) => i).filter((i) => i !== leaving);
-      return ctx.actions([leaving, ...others].map((i, n) => act(`replace${i}`, `Replace ${title(cards()[i].id)}`, 'refresh', n ? '' : 'Enter', () => replace(i))), { title: title(joining) });
+      return ctx.actions([leaving, ...others].map((i, n) => act(`replace${i}`, tr`Replace ${title(cards()[i].id)}`, 'refresh', n ? '' : 'Enter', () => replace(i))), { title: title(joining) });
     }
-    if (id) first.push(card ? act('remove', 'Remove Widget', 'delete', 'Enter', () => toggle(id)) : act('add', cards().length < LIMIT ? 'Add Widget' : 'Replace a Widget…', 'plus', 'Enter', () => toggle(id)));
+    if (id) first.push(card ? act('remove', tr('Remove Widget'), 'delete', 'Enter', () => toggle(id)) : act('add', cards().length < LIMIT ? tr('Add Widget') : tr('Replace a Widget…'), 'plus', 'Enter', () => toggle(id)));
     const more = card ? preview.arrange(card).map((a, i) => act(`arrange${i}`, a.label, a.symbol, a.keys, () => change(a.run))) : [];
-    ctx.actions([...first, ...more, ...(preview.home.undo ? [act('undo', 'Undo Last Change', 'back', 'Ctrl+Z', undo)] : []),
-      act('city', 'Set Weather City', 'search', '', () => ctx.open('weather-city'), true), act('clocks', 'World Clocks', 'clock', '', () => ctx.open('clocks')),
-      act('flight', 'Track Flight', 'plane', '', () => ctx.open('flight-number'))], id ? { title: title(id) } : {});
+    ctx.actions([...first, ...more, ...(preview.home.undo ? [act('undo', tr('Undo Last Change'), 'back', 'Ctrl+Z', undo)] : []),
+      act('city', tr('Set Weather City'), 'search', '', () => ctx.open('weather-city'), true), act('clocks', tr('World Clocks'), 'clock', '', () => ctx.open('clocks')),
+      act('flight', tr('Track Flight'), 'plane', '', () => ctx.open('flight-number'))], id ? { title: title(id) } : {});
   }
   return {
-    placeholder: 'Search widgets...',
+    placeholder: tr('Search widgets...'),
     mount(root, c) {
       ctx = c;
       joining = null;
@@ -108,7 +108,7 @@ const manage = (() => {
       sample = new Strip(h('div'), { on() {} }, { interactive: false, data: samples(true, false) });
       gallery = h('div', 'cw-gallery');
       gallery.setAttribute('role', 'listbox');
-      gallery.setAttribute('aria-label', 'Widgets to choose from');
+      gallery.setAttribute('aria-label', tr('Widgets to choose from'));
       hint = h('p', 'cw-hint');
       root.append(gallery, hint);
       preview.picked = (id) => {
@@ -160,7 +160,7 @@ const manage = (() => {
 
 // One meeting.
 const details = {
-  placeholder: 'Meeting details',
+  placeholder: tr('Meeting details'),
   mount(root, ctx) {
     root.classList.add('cw-page');
     const show = async () => {
@@ -169,19 +169,19 @@ const details = {
       const dot = h('i', 'cw-dot');
       dot.style.background = m.color || 'var(--accent)';
       const section = (title, ...body) => [h('h3', '', title), ...body];
-      const says = { accepted: 'Accepted', tentative: 'Maybe', declined: 'Declined', pending: 'No response' };
+      const says = { accepted: tr('Accepted'), tentative: tr('Maybe'), declined: tr('Declined'), pending: tr('No response') };
       const { location, attendees, notes } = m.details;
       root.replaceChildren(
         h('div', 'cw-head', draw('calendar', 'large'), h('div', '', h('h2', '', m.title), h('p', '', dot, [m.when, m.calendar, m.provider].filter(Boolean).join(' · ')))),
         ...(location ? [h('p', 'cw-place', draw('pin'), location)] : []),
-        ...(attendees.length ? section('Attendees', ...attendees.map((a) =>
-          h('div', 'cw-person', h('i', a.response), h('span', '', a.name), a.organizer ? h('small', '', 'Organizer') : null, h('small', 'right', says[a.response])))) : []),
-        ...(notes ? section('Description', h('p', 'cw-notes', notes)) : []));
+        ...(attendees.length ? section(tr('Attendees'), ...attendees.map((a) =>
+          h('div', 'cw-person', h('i', a.response), h('span', '', a.name), a.organizer ? h('small', '', tr('Organizer')) : null, h('small', 'right', says[a.response])))) : []),
+        ...(notes ? section(tr('Description'), h('p', 'cw-notes', notes)) : []));
       const act = (id, label, keys) => ({ id, label, keys: keys.split('+'), run: async () => {
         try { await ctx.call('meeting', { id: m.id, action: id }); } catch (e) { ctx.status(String(e), true); }
       } });
-      ctx.actions([m.provider && act('join', 'Join Meeting', 'Enter'), m.provider && act('copy', 'Copy Meeting Link', 'Ctrl+Enter'),
-        m.page && act('calendar', 'Open in Calendar', m.provider ? 'Ctrl+O' : 'Enter')].filter(Boolean));
+      ctx.actions([m.provider && act('join', tr('Join Meeting'), 'Enter'), m.provider && act('copy', tr('Copy Meeting Link'), 'Ctrl+Enter'),
+        m.page && act('calendar', tr('Open in Calendar'), m.provider ? 'Ctrl+O' : 'Enter')].filter(Boolean));
     };
     ctx.on('agenda', show);
     this.root = root;
@@ -209,7 +209,7 @@ function map({ arc, plane, estimated }) {
   const mid = (v) => (Math.min(...v) + Math.max(...v)) / 2, size = (v) => Math.max(...v) - Math.min(...v);
   const height = Math.max(size(ys) * 1.5, (size(xs) * 1.25) / W, 14), width = height * W;
   const [left, top] = [mid(xs) - width / 2, mid(ys) - height / 2], unit = height / 330;
-  const node = svg('svg', { class: 'cw-map', viewBox: `${left} ${top} ${width} ${height}`, role: 'img', 'aria-label': 'Route map' });
+  const node = svg('svg', { class: 'cw-map', viewBox: `${left} ${top} ${width} ${height}`, role: 'img', 'aria-label': tr('Route map') });
   const outline = land.map((ring) => {
     let d = 'M';
     for (let i = 0; i < ring.length; i += 2) d += `${ring[i]} ${-ring[i + 1]}${i + 2 < ring.length ? 'L' : 'z'}`;
@@ -224,32 +224,32 @@ function map({ arc, plane, estimated }) {
     mark.setAttribute('class', 'plane');
     mark.setAttribute('transform', `translate(${x} ${-plane.lat}) rotate(${plane.heading}) scale(${1.3 * unit}) translate(-9 -9)`);
     const about = svg('title', {});
-    about.textContent = estimated ? 'Estimated position' : 'Reported position';
+    about.textContent = estimated ? tr('Estimated position') : tr('Reported position');
     mark.append(about);
     node.append(mark);
   }
   return node;
 }
 const flight = {
-  placeholder: 'Flight details',
+  placeholder: tr('Flight details'),
   mount(root, ctx) {
     this.root = root;
     root.classList.add('cw-page', 'cw-flight-page');
     ctx.searchVisible(false);
-    failed(root, 'plane', 'Looking up flight…');
-    const settings = { id: 'settings', label: 'Flight Settings', symbol: 'settings', keys: [], run: async () => {
+    failed(root, 'plane', tr('Looking up flight…'));
+    const settings = { id: 'settings', label: tr('Flight Settings'), symbol: 'settings', keys: [], run: async () => {
       try { await ctx.call('settings', { tab: 'widgets' }); } catch (e) { ctx.status(String(e), true); }
     } };
-    const change = { id: 'change', label: 'Change Flight', symbol: 'edit', keys: [], run: () => ctx.open('flight-number') };
+    const change = { id: 'change', label: tr('Change Flight'), symbol: 'edit', keys: [], run: () => ctx.open('flight-number') };
     const load = async (refresh) => {
       clearTimeout(this.timer);
       let answer;
       try { answer = await ctx.call('flight', { refresh }); } catch (e) { return failed(root, 'plane', e); }
       if (this.gone) return;
-      const again = { id: 'refresh', label: 'Refresh', symbol: 'refresh', keys: ['Ctrl', 'R'], run: () => load(true) };
+      const again = { id: 'refresh', label: tr('Refresh'), symbol: 'refresh', keys: ['Ctrl', 'R'], run: () => load(true) };
       if (answer.state !== 'found') {
-        failed(root, 'plane', { none: 'No flight added', key: 'Add your flight data key in Settings', missing: `${answer.number} was not found. Check the flight number.`,
-          limited: 'The flight service asked to wait. Try again later.', error: answer.error }[answer.state]);
+        failed(root, 'plane', { none: tr('No flight added'), key: tr('Add your flight data key in Settings'), missing: tr`${answer.number} was not found. Check the flight number.`,
+          limited: tr('The flight service asked to wait. Try again later.'), error: answer.error }[answer.state]);
         return ctx.actions({ none: [change], missing: [change], key: [settings, change] }[answer.state] ?? [again, change, settings]);
       }
       const x = answer.flight;
@@ -259,12 +259,12 @@ const flight = {
         h('div', 'cw-line', h('b', 'cw-big', x.number), h('span', `cw-badge phase ${x.phase}`, x.phaseTitle), x.delay ? h('span', 'cw-badge alert', x.delay) : null),
         h('div', 'cw-stops', end(x.from, ''), draw('plane', 'turn'), end(x.to, 'right')),
         x.progress == null ? null : h('div', 'cw-line', progressBar(x.progress), h('span', '', x.remaining ?? '')),
-        field('Departure', x.from.stamp), field('Arrival', x.to.stamp),
-        h('div', 'cw-pair', field('Duration', x.duration), field('Distance', x.distance)), field('Aircraft', x.aircraft),
-        h('small', '', x.updated ? `Updated ${clock(x.updated, undefined, true)}. ` : '', 'Flight data: AeroDataBox'));
+        field(tr('Departure'), x.from.stamp), field(tr('Arrival'), x.to.stamp),
+        h('div', 'cw-pair', field(tr('Duration'), x.duration), field(tr('Distance'), x.distance)), field(tr('Aircraft'), x.aircraft),
+        h('small', '', x.updated ? `${tr`Updated ${clock(x.updated, undefined, true)}.`} ` : '', tr('Flight data: AeroDataBox')));
       root.replaceChildren(...[x.path && map(x.path), info].filter(Boolean));
       const copy = (id, label, keys, text) => ({ id, label, symbol: 'copy', keys, run: async () => { try { await ctx.call('copy', { text }); } catch (e) { ctx.status(String(e), true); } } });
-      ctx.actions([copy('copy', 'Copy Flight Code', ['Enter'], x.number), x.to.stamp && copy('arrival', 'Copy Arrival Time', ['Ctrl', 'Shift', 'C'], x.to.stamp), again, change, settings].filter(Boolean));
+      ctx.actions([copy('copy', tr('Copy Flight Code'), ['Enter'], x.number), x.to.stamp && copy('arrival', tr('Copy Arrival Time'), ['Ctrl', 'Shift', 'C'], x.to.stamp), again, change, settings].filter(Boolean));
       if (x.phase === 'inFlight') this.timer = setTimeout(load, 60_000);
     };
     this.gone = false;
@@ -277,19 +277,19 @@ const flight = {
 // Create Event: the search field is the title, Tab goes to the start and the length.
 const create = (() => {
   const FIELDS = [
-    { name: 'Starts', key: 'offset', values: [0, 15, 30, 60], label: (m) => (m ? `In ${m === 60 ? '1 hr' : `${m} min`}` : 'Now') },
-    { name: 'Lasts', key: 'length', values: [15, 30, 45, 60], label: (m) => (m === 60 ? '1 hr' : `${m} min`) },
+    { name: tr('Starts'), key: 'offset', values: [0, 15, 30, 60], label: (m) => (m ? tr`In ${m === 60 ? tr('1 hr') : tr`${m} min`}` : tr('Now')) },
+    { name: tr('Lasts'), key: 'length', values: [15, 30, 45, 60], label: (m) => (m === 60 ? tr('1 hr') : tr`${m} min`) },
   ];
   const EMPTY = { title: '', offset: 0, length: 30 };
   // An unfinished event outlives the launcher closing. Esc and Back drop it.
   let ctx, body, at, draft = { ...EMPTY };
   const save = async () => {
-    if (!draft.title.trim()) return ctx.status('Type a title for the event first.', true);
+    if (!draft.title.trim()) return ctx.status(tr('Type a title for the event first.'), true);
     try { await ctx.call('create', draft); draft = { ...EMPTY }; } catch (e) { ctx.status(String(e), true); }
   };
   function render() {
     body.replaceChildren(
-      h('div', `cw-field-row ${at < 0 ? 'on' : ''}`, h('span', '', 'Title'), h('b', draft.title.trim() ? '' : 'faint', draft.title.trim() || 'Type it in the field above')),
+      h('div', `cw-field-row ${at < 0 ? 'on' : ''}`, h('span', '', tr('Title')), h('b', draft.title.trim() ? '' : 'faint', draft.title.trim() || tr('Type it in the field above'))),
       ...FIELDS.map((f, i) => h('div', `cw-field-row ${at === i ? 'on' : ''}`, h('span', '', f.name), h('div', 'cw-options', ...f.values.map((v) => {
         const b = h('button', '', f.label(v));
         b.type = 'button'; b.tabIndex = -1;
@@ -297,11 +297,11 @@ const create = (() => {
         b.onclick = () => { at = i; draft[f.key] = v; render(); };
         return b;
       })))),
-      h('p', 'cw-hint', 'Tab moves between the fields, ← and → change the choice. Your calendar opens with the event filled in, and you save it there.'));
-    ctx.actions([{ id: 'create', label: 'Create Event', keys: ['Enter'], run: save }]);
+      h('p', 'cw-hint', tr('Tab moves between the fields, ← and → change the choice. Your calendar opens with the event filled in, and you save it there.')));
+    ctx.actions([{ id: 'create', label: tr('Create Event'), keys: ['Enter'], run: save }]);
   }
   return {
-    placeholder: 'Event title',
+    placeholder: tr('Event title'),
     mount(root, c) {
       ctx = c; body = root; at = -1;
       root.classList.add('cw-page', 'cw-create');

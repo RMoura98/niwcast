@@ -34,13 +34,13 @@ const page = () => {
     list.replaceChildren(...rows.map((row, i) => {
       const node = el('div', row.minimized ? 'row minimized' : 'row');
       node.setAttribute('role', 'option');
-      node.append(icon(row), el('span', 'title', row.title), el('span', 'accessory', row.minimized ? `${row.app} · Minimized` : row.app));
+      node.append(icon(row), el('span', 'title', row.title), el('span', 'accessory', row.minimized ? `${row.app} · ${tr('Minimized')}` : row.app));
       node.title = row.title;
       node.onclick = () => { select(i); act('open'); };
       node.oncontextmenu = () => { select(i); document.getElementById('actions-button').click(); };
       return node;
     }));
-    if (!rows.length) list.append(el('p', 'empty', any ? 'No windows found' : 'No open windows'));
+    if (!rows.length) list.append(el('p', 'empty', any ? tr('No windows found') : tr('No open windows')));
     select(at);
   };
   const select = (i) => {
@@ -53,10 +53,10 @@ const page = () => {
     if (at === 0) root.firstChild.scrollTop = 0; else nodes[at].scrollIntoView({ block: 'nearest' });
     const action = (id, label, keys, symbol = id) => ({ id: symbol, label, keys, run: () => act(id) }); // The menu draws an action's id.
     ctx.actions([
-      action('open', 'Switch to Window', ['Enter'], 'window'),
-      !row.minimized && action('minimize', 'Minimize Window', ['Ctrl', 'Shift', 'M']),
-      action('hide', 'Hide Application', ['Ctrl', 'Shift', 'H'], 'eye'),
-      action('quit', 'Quit Application', ['Ctrl', 'Shift', 'Q']),
+      action('open', tr('Switch to Window'), ['Enter'], 'window'),
+      !row.minimized && action('minimize', tr('Minimize Window'), ['Ctrl', 'Shift', 'M']),
+      action('hide', tr('Hide Application'), ['Ctrl', 'Shift', 'H'], 'eye'),
+      action('quit', tr('Quit Application'), ['Ctrl', 'Shift', 'Q']),
     ].filter(Boolean));
   };
   // Pressing the shortcut again goes round. The arrow keys stop at the ends, as in Tinycast.
@@ -81,7 +81,7 @@ const page = () => {
     }
   };
   return {
-    placeholder: 'Search open windows...',
+    placeholder: tr('Search open windows...'),
     mount(r, c) {
       [root, ctx, round, rows, any, at, text] = [r, c, null, [], true, 0, ''];
       const list = el('div', 'windows');

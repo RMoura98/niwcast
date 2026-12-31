@@ -100,6 +100,8 @@ pub trait Shell: Send + Sync {
     fn reset_ranking(&self) -> Result {
         Err("The learned ranking can't be reset yet.".into())
     }
+    /// The app speaks another language now: `niwcast_feature::lang`.
+    fn language_changed(&self) {}
     /// Aliases or hidden commands changed: read `Settings::alias` and `Settings::is_hidden` again.
     fn search_changed(&self);
 }

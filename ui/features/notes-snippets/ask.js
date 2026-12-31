@@ -6,7 +6,7 @@ export function ask(parent, { title, message, confirm, danger = true }) {
     const box = make('div', '', { className: 'question' });
     box.setAttribute('role', 'alertdialog');
     box.setAttribute('aria-label', title);
-    const no = make('button', 'Cancel', { type: 'button' }), yes = make('button', confirm, { type: 'button', className: danger ? 'danger' : 'main' });
+    const no = make('button', tr('Cancel'), { type: 'button' }), yes = make('button', confirm, { type: 'button', className: danger ? 'danger' : 'main' });
     const buttons = make('div', '', { className: 'buttons' });
     buttons.append(no, yes);
     box.append(make('p', title, { className: 'question-title' }), make('p', message), buttons);

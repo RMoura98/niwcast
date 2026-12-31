@@ -1,26 +1,26 @@
 //! The calculator's card and its history page.
 //! Ported from Tinycast (AGPL-3.0): Tinycast/Features/Calculator/{CalculatorCardView,CalculatorHistoryScreen}.swift.
 use crate::clips::bucket;
-use chrono::{DateTime, Local, NaiveDate};
+use chrono::{DateTime, Datelike, Local, NaiveDate};
 use niwcast_core::{
     calc::{Answer, CalcResult, Feed, RateStatus},
     lists::Calculation,
 };
-use niwcast_feature::{Action, Row};
+use niwcast_feature::{lang, tr, Action, Row};
 
 fn local(at: f64) -> Option<DateTime<Local>> {
     DateTime::from_timestamp(at as i64, 0).map(|d| d.with_timezone(&Local))
 }
 
 fn moment(at: f64, hour24: bool) -> String {
-    let format = if hour24 { "%-d %b, %H:%M" } else { "%b %-d, %-I:%M %p" };
-    local(at).map(|d| d.format(format).to_string()).unwrap_or_default()
+    let time = if hour24 { "%H:%M" } else { "%-I:%M %p" };
+    local(at).map(|d| format!("{}, {}", lang::date(d.month(), d.day()), d.format(time))).unwrap_or_default()
 }
 
 /// `status` is set when the answer used exchange rates.
 pub fn card(result: CalcResult, status: Option<RateStatus>, hour24: bool) -> Row {
     let feeds = &result.rate_feeds;
-    let mut section = vec!["Calculator".to_string()];
+    let mut section = vec![tr!("Calculator")];
     let waiting = match status {
         None | Some(RateStatus::Updated { .. } | RateStatus::Saved { .. }) => None,
         Some(RateStatus::Loading) => Some("Getting exchange rates…"),
@@ -28,12 +28,12 @@ pub fn card(result: CalcResult, status: Option<RateStatus>, hour24: bool) -> Row
         Some(RateStatus::Unavailable) => Some("Couldn't get exchange rates. Trying again soon."),
     };
     section.extend(match status {
-        Some(RateStatus::Updated { at }) => Some(format!("Updated {}", moment(at, hour24))),
-        Some(RateStatus::Saved { at }) => Some(format!("Using rates from {}", moment(at, hour24))),
+        Some(RateStatus::Updated { at }) => Some(tr!("Updated {0}", moment(at, hour24))),
+        Some(RateStatus::Saved { at }) => Some(tr!("Using rates from {0}", moment(at, hour24))),
         _ => None,
     });
     // Named wherever the rates are used: both sources ask for it.
-    section.extend(feeds.iter().map(|f| f.credit().to_string()));
+    section.extend(feeds.iter().map(|f| lang::tr(f.credit())));
 
     let refresh = (status.is_some() && status != Some(RateStatus::Loading))
         .then(|| Action::new("refresh-rates", "Refresh Exchange Rates", ""));
@@ -53,7 +53,7 @@ pub fn card(result: CalcResult, status: Option<RateStatus>, hour24: bool) -> Row
         }
         Answer::Error { message } => Row {
             id: "calc-error:".into(),
-            title: waiting.map_or(message, String::from),
+            title: lang::tr(waiting.unwrap_or(&message)),
             actions: refresh.into_iter().collect(),
             ..row
         },

@@ -13,7 +13,7 @@ use niwcast_core::{
     quicklinks::{has_placeholder, Destination, Quicklink, QuicklinkError, QuicklinkLibrary, ID_PREFIX},
     Context,
 };
-use niwcast_feature::{Collection, Command, Context as LinkContext, Control, Feature, Field, HostRef, LinkInput, Outcome, Result, Values};
+use niwcast_feature::{tr, Collection, Command, Context as LinkContext, Control, Feature, Field, HostRef, LinkInput, Outcome, Result, Values};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -452,9 +452,9 @@ impl Inner {
         let added = self.change(|library| Ok(library.merge(dated)))?;
         let skipped = match total - added {
             0 => String::new(),
-            n => format!(" Skipped {n} already in your library."),
+            n => format!(" {}", tr!("Skipped {0} already in your library.", n)),
         };
-        Ok(format!("Imported {}.{skipped}", count(added)).into())
+        Ok(format!("{}{skipped}", tr!("Imported {0}.", count(added))).into())
     }
 
     fn choose_export(&self) -> Result {
@@ -470,14 +470,14 @@ impl Inner {
         }
         if let Some(path) = self.system.choose_destination("Niwcast Quicklinks.json")? {
             store::write(&path, &bytes)?;
-            self.host.toast(&format!("Exported {}", count(total)));
+            self.host.toast(&tr!("Exported {0}", count(total)));
         }
         Ok(())
     }
 }
 
 fn count(n: usize) -> String {
-    format!("{n} quicklink{}", if n == 1 { "" } else { "s" })
+    if n == 1 { tr!("1 quicklink") } else { tr!("{0} quicklinks", n) }
 }
 
 fn reads_selection(link: &str) -> bool {
