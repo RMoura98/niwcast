@@ -160,6 +160,7 @@ niwcast.language.add('pt', {
 "Copy":"Copiar",
 "Copy Answer":"Copiar resposta",
 "Copy Color as…":"Copiar cor como…",
+"Copy Deeplink":"Copiar deeplink",
 "Copy Definition":"Copiar definição",
 "Copy File":"Copiar arquivo",
 "Copy Link":"Copiar link",

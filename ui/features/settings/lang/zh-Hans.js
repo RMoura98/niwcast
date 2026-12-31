@@ -162,6 +162,7 @@ niwcast.language.add('zh-Hans', {
 "Copy":"拷贝",
 "Copy Answer":"拷贝答案",
 "Copy Color as…":"将颜色拷贝为…",
+"Copy Deeplink":"拷贝深层链接",
 "Copy Definition":"拷贝释义",
 "Copy File":"拷贝文件",
 "Copy Link":"拷贝链接",

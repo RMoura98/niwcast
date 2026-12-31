@@ -64,7 +64,36 @@ const stopRecording = { now: null };
  * A shortcut field. Click it (or press Enter on it), then press the keys. Pressing one modifier twice records a double
  * press; holding nothing else and tapping a right-hand modifier once records a tap. Escape cancels, Backspace clears.
  */
-function recorder({ command, shortcut, label, key, disabled, clearable = true, done }) {
+/** Opens a one-entry menu where the person right-clicked. The Menu key and Shift+F10 open it beside the field. */
+function popMenu(e, icon, label, run) {
+  e.preventDefault();
+  stopRecording.now?.();
+  popMenu.close?.();
+  const back = e.currentTarget;
+  const item = el('button', { type: 'button', role: 'menuitem' }, drawing(icon), el('span', {}, label));
+  const menu = el('div', { class: 's-menu', role: 'menu' }, item);
+  const outside = (ev) => { if (!menu.contains(ev.target)) close(); };
+  const keys = (ev) => {
+    if (ev.key === 'Escape' || ev.key === 'Tab') { ev.preventDefault(); ev.stopImmediatePropagation(); close(); back.focus(); }
+  };
+  const close = popMenu.close = () => {
+    popMenu.close = null;
+    menu.remove();
+    removeEventListener('pointerdown', outside, true); removeEventListener('scroll', close, true);
+    removeEventListener('keydown', keys, true); removeEventListener('blur', close); removeEventListener('resize', close);
+  };
+  item.addEventListener('click', () => { close(); back.focus(); run(); });
+  document.body.append(menu);
+  const at = back.getBoundingClientRect();
+  const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [at.left, at.bottom + 4];
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
+  item.focus({ preventScroll: true });
+  addEventListener('pointerdown', outside, true); addEventListener('scroll', close, true);
+  addEventListener('keydown', keys, true); addEventListener('blur', close); addEventListener('resize', close);
+}
+/** `copyLink` is only given in Settings, so the welcome guide's field has no menu. */
+function recorder({ command, shortcut, label, key, disabled, clearable = true, done, copyLink }) {
   const box = el('button', { type: 'button', class: 's-keys', 'data-key': key, disabled, 'aria-label': `Shortcut for ${label}: ${shortcut ? shortcut.caps.join(' ') : 'none'}` });
   const idle = () => box.replaceChildren(...(shortcut ? caps(shortcut.caps) : [el('span', { class: 's-hint' }, 'Record Shortcut')]));
   if (shortcut?.problem) box.classList.add(shortcut.now ? 'warn' : 'bad');
@@ -138,6 +167,7 @@ function recorder({ command, shortcut, label, key, disabled, clearable = true, d
     // Niwcast's own shortcuts wait meanwhile, so pressing one records it instead of running it.
     ctx.call('record', { on: true }).catch(() => {});
   }
+  if (copyLink) box.addEventListener('contextmenu', (e) => popMenu(e, 'link', 'Copy Deeplink', copyLink));
   box.addEventListener('click', () => { if (!box.classList.contains('live')) { box.focus(); start(); } });
   return wrap;
 }
