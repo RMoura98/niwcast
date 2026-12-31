@@ -44,9 +44,11 @@ function Open-Panel {
 # Enter on a result closes the panel.
 function Enter-Closes { Press Enter; if (-not (Wait-For { Is-Closed })) { throw 'Enter did not close the panel.' } }
 function App-Log { $f = Join-Path $data 'logs/niwcast.log'; if (Test-Path $f) { Get-Content $f -Raw } else { '' } }
-function Start-Copy {
+# As Windows starts it, which stays hidden. Started by hand, it opens.
+function Start-Copy([string[]]$how = '--at-login') {
     if ($script:proc -and -not $script:proc.HasExited) { $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 700 }
-    $script:proc = Start-Process $exe -PassThru; [Win]::Tested = $script:proc.Id
+    $script:proc = if ($how) { Start-Process $exe -PassThru -ArgumentList $how } else { Start-Process $exe -PassThru }
+    [Win]::Tested = $script:proc.Id
     if (-not (Wait-For { (App-Log) -match "pid=$($script:proc.Id)\b[\s\S]*ui ready" } 15000)) { throw 'Niwcast did not start.' }
     Start-Sleep -Milliseconds 800
 }
