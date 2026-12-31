@@ -26,6 +26,7 @@ impl System for Native {
     fn start(&self, on_shortcut: OnShortcut) -> Result {
         let keys = keys::Keys::start(on_shortcut)?;
         *self.keys.lock().unwrap_or_else(|e| e.into_inner()) = Some(keys);
+        shell::renew_login_entry();
         Ok(())
     }
     fn apply(&self, plan: Plan) -> Vec<String> {
@@ -51,6 +52,26 @@ impl System for Native {
     }
     fn open_privacy(&self, page: &str) -> Result {
         shell::open_privacy(page)
+    }
+    fn is_allowed(&self, page: &str) -> Option<bool> {
+        shell::is_allowed(page)
+    }
+    fn key_tools(&self) -> Vec<String> {
+        let known: [(&str, &[&str]); 2] = [
+            ("PowerToys Keyboard Manager", &["PowerToys.KeyboardManagerEngine.exe"]),
+            ("AutoHotkey", &["AutoHotkey.exe", "AutoHotkey32.exe", "AutoHotkey64.exe", "AutoHotkeyU32.exe", "AutoHotkeyU64.exe"]),
+        ];
+        known.iter().filter(|(_, files)| files.iter().any(|f| shell::is_running(f))).map(|(name, _)| name.to_string()).collect()
+    }
+    fn quit_raycast(&self) -> Result<bool> {
+        shell::ask_to_close("raycast.exe");
+        for _ in 0..20 {
+            if !shell::is_running("raycast.exe") {
+                return Ok(true);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        Ok(false)
     }
     fn is_installed(&self) -> bool {
         std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").is_file())

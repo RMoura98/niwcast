@@ -82,6 +82,34 @@ impl Inner {
             }
             "setHyper" => self.import(SHORTCUTS, "hyper", Some(args))?,
             "setLaunchAtLogin" => self.system.set_launch_at_login(flag(args, "on")?)?,
+            // Sets the keys up again, such as after another program took them.
+            "restartHyper" => {
+                *lock(&self.plan) = crate::Plan::default();
+                self.apply();
+            }
+            "quitRaycast" => return Ok(json!(self.system.quit_raycast()?)),
+            // Which of a setting's folders are gone. Only what the setting holds is looked at.
+            "missing" => {
+                let (area, key) = (text(args, "area")?, text(args, "key")?);
+                let known = self.shell.areas().into_iter().find(|a| a.id == area).ok_or("That setting isn't available.")?;
+                let list = known.settings[key].as_str().unwrap_or_default().to_string();
+                let gone = |path: &&str| {
+                    let home = std::env::var("USERPROFILE").unwrap_or_default();
+                    let full = path.strip_prefix('~').map_or(path.to_string(), |rest| format!("{home}{rest}"));
+                    !Path::new(&full).exists()
+                };
+                return Ok(json!(list.split(';').map(str::trim).filter(|p| !p.is_empty()).filter(gone).collect::<Vec<_>>()));
+            }
+            "renameThisPc" => {
+                let name: String = text(args, "name")?.trim().chars().take(60).collect();
+                self.change_local(|l| l.sync.name = name)?;
+                self.ask_for_sync();
+            }
+            "removePc" => {
+                let _one = lock(&self.syncing);
+                let choice = lock(&self.local).sync.clone();
+                self.syncer(&choice).remove_device(text(args, "id")?)?;
+            }
             "resetRanking" => self.shell.reset_ranking()?,
             "copyLink" => {
                 let link = links::url_for(text(args, "command")?).ok_or("That command can't be opened from a link.")?;
@@ -217,6 +245,7 @@ impl Inner {
                 let folder = std::env::var_os("APPDATA").ok_or("The settings file can't be found.")?;
                 self.system.reveal(&Path::new(&folder).join("app.niwcast.launcher").join("settings.json"))?;
             }
+            "website" => self.host.open_url("https://rmoura98.github.io/niwcast-website/")?,
             "openSource" => self.host.open_url("https://github.com/abue-ammar/tinycast")?,
             "sponsor" => self.host.open_url("https://github.com/sponsors/RMoura98")?,
             _ => return Err(format!("Unknown call {method}.")),
@@ -275,12 +304,16 @@ impl Inner {
         let syncer = self.syncer(&local.sync);
         let sources = self.sources();
         let chosen = self.synced_sources(&local.sync);
+        let update_checked = local.update_checked;
         let sync = lock(&self.sync);
         let page = lock(&self.page);
         json!({
             "tab": page.tab, "version": VERSION, "areas": areas, "shortcuts": shortcuts,
             "aliases": prefs.aliases, "hidden": prefs.hidden,
-            "hyper": { "key": prefs.hyper_key, "quickPress": prefs.hyper_quick_press, "includesShift": prefs.hyper_includes_shift },
+            "hyper": { "key": prefs.hyper_key, "quickPress": prefs.hyper_quick_press, "includesShift": prefs.hyper_includes_shift,
+                "blocked": self.hyper_blocked.load(Ordering::SeqCst), "tools": if hyper.is_some() { self.system.key_tools() } else { vec![] } },
+            "allowed": { "microphone": self.system.is_allowed("privacy-microphone"), "webcam": self.system.is_allowed("privacy-webcam") },
+            "ranked": self.shell.has_ranking(), "updateChecked": (update_checked > 0).then_some(update_checked),
             "launchAtLogin": self.system.launch_at_login(), "links": links, "sources": sources,
             "raycastRunning": self.system.raycast_is_running(), "updates": self.source.is_some(),
             "update": *lock(&self.update), "autoUpdates": prefs.checks_for_updates, "installed": self.system.is_installed(),
@@ -290,7 +323,7 @@ impl Inner {
                 "cloudFolder": self.system.cloud_folder().map(|p| p.to_string_lossy().into_owned()),
                 "error": sync.error, "problems": sync.outcome.problems, "counts": sync.outcome.counts,
                 "devices": if local.sync.folder.is_empty() { vec![] } else { syncer.device_list() },
-                "thisDevice": syncer.this_device(),
+                "thisDevice": syncer.this_device(), "name": syncer.device_name,
             },
         })
     }
@@ -326,7 +359,7 @@ impl Inner {
 
     /// Adds a folder, or a program's file name, to a setting that holds a list with `;` between its entries.
     fn add_to_list(&self, area: &str, key: &str, kind: &str) -> Result<Value> {
-        let pick = if kind == "app" { Pick::Open("Programs", "exe") } else { Pick::Folder };
+        let pick = if matches!(kind, "app" | "program") { Pick::Open("Programs", "exe") } else { Pick::Folder };
         let Some(path) = self.system.pick(pick)? else { return Ok(Value::Null) };
         let new = if kind == "app" { file_name(&path) } else { path.to_string_lossy().into_owned() };
         if new.contains(';') {
@@ -479,6 +512,9 @@ impl Inner {
             if let Some(why) = why {
                 report.skipped.push(format!("{title}: {} skipped. {why}", items.len() - done));
             }
+            if done > 0 && id == "quicklinks" {
+                self.turn_on(&source.id, "Enable quicklinks");
+            }
             report.applied.push((title.into(), done));
         }
         if unknown_programs > 0 {
@@ -536,6 +572,16 @@ impl Inner {
         }
         self.imported("raycast", &report);
         serde_json::to_value(report).map_err(|e| e.to_string())
+    }
+
+    /// As Tinycast does with quicklinks, because they do nothing until someone picks one.
+    fn turn_on(&self, source: &str, switch: &str) {
+        let id = source.split('/').next().unwrap_or_default();
+        let Some(area) = self.shell.areas().into_iter().find(|a| a.id == id) else { return };
+        if let Some(field) = area.schema.iter().find(|f| f.label == switch && area.settings[&f.key] == false) {
+            let _one = lock(&self.changing);
+            let _ = self.save_field(id, &field.key, &json!(true));
+        }
     }
 
     /// Adds to the end of the favorites there are.

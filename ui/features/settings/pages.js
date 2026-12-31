@@ -6,6 +6,7 @@
 // that title, and is greyed out until then. `kind` only decides what the greyed-out row looks like: 'toggle',
 // 'button', or the value a menu would show.
 // `area` says which features belong to a page. `key` tells two pages of one feature apart, by command or field key.
+const KIND_OFF = 'Disables the feature and its associated shortcuts.';
 const NIWCAST_PAGES = [
   { section: 'General', pages: [
     { id: 'general', title: 'General', icon: 'sliders', tint: 'gray', area: /^general$/, words: 'preferences', groups: [
@@ -23,6 +24,7 @@ const NIWCAST_PAGES = [
       ] },
       { title: 'Appearance', rows: [
         ['Appearance', '', 'Dark', 'light mode theme'],
+        ['Glass background', '', 'toggle', 'blur transparent acrylic'],
         ['Icon style', '', 'Colorful', 'icons theme'],
         ['Show animations', '', 'toggle', 'motion transitions'],
         ['Interface size', 'Resizes the launcher and its panels, but not Settings.', 'Default', 'text font scale zoom bigger'],
@@ -30,12 +32,8 @@ const NIWCAST_PAGES = [
         ['Follow the cursor across displays', '', 'toggle', 'monitor screen'],
         ['Drag to move the launcher', 'Move the launcher by dragging the search bar.', 'toggle', 'position'],
       ] },
-      { title: 'Compact Bar', rows: [
-        ['Compact bar, first button', 'Beside the search field while the window mode is Compact.', 'Clipboard History', 'shortcut slot'],
-        ['Compact bar, second button', '', 'Search Emoji & Symbols', 'shortcut slot'],
-        ['Compact bar, third button', '', 'Search Files', 'shortcut slot'],
-        ['Compact bar, fourth button', '', 'Search Quicklinks', 'shortcut slot'],
-      ] },
+      // `takes`: these settings are drawn by the group itself. `when`: only while a general setting has this value.
+      { title: 'Compact Bar Shortcuts', custom: 'compactBar', takes: /^barButton/, when: ['windowMode', 'compact'], find: [['Compact Bar Shortcuts', 'compact bar buttons slot']] },
       { title: 'Hyper Key', custom: 'hyper', find: [['Hyper Key', 'modifier remap caps lock capslock'], ['Quick Press', 'tap escape'], ['Include Shift', 'modifier chord']] },
       { title: 'Calculator', rows: [['Number format', 'With a decimal comma, use ; to separate arguments.', 'System', 'decimal comma separator thousands']] },
       { title: 'Search', rows: [
@@ -52,21 +50,22 @@ const NIWCAST_PAGES = [
   ] },
   { section: 'Launcher', pages: [
     { id: 'applications', title: 'Applications', icon: 'apps', tint: 'cyan', key: /application|searchscope/i, words: 'apps index', groups: [
-      { rows: [['Enable Applications', '', 'toggle', 'hide apps visibility']] },
+      { rows: [['Enable Applications', KIND_OFF, 'toggle', 'hide apps visibility']] },
       { title: 'Search Scopes', rows: [['Folders', 'Start menu and Store apps are always included.', 'list:folder', 'indexed locations add folder']] },
       { title: 'Applications', custom: 'apps', find: [['Aliases and shortcuts', 'alias hotkey per app hide']] },
     ] },
-    { id: 'windows-settings', title: 'Windows Settings', icon: 'gear', tint: 'gray', area: /settings-pages|windows-settings/, key: /windowssettings|settings-|setting:|ms-/i, words: 'panes preferences control panel', groups: [
-      { rows: [['Enable Windows Settings', '', 'toggle', 'hide panes visibility']] }, { title: 'Windows Settings', custom: 'commands' },
+    { id: 'windows-settings', title: 'Windows Settings', icon: 'gear', tint: 'gray', area: /settings-pages|windows-settings|^general$/, key: /windowssettings|settings-|setting:|ms-/i, words: 'panes preferences control panel', groups: [
+      { rows: [['Enable Windows Settings', KIND_OFF, 'toggle', 'hide panes visibility']] }, { title: 'Windows Settings', custom: 'commands' },
     ] },
     { id: 'system-actions', title: 'System Actions', icon: 'bolt', tint: 'orange', area: /system/, key: /system|sleep|lock|restart|shut|volume|trash|recycle|sign|hibernate|mute|eject|desktop|theme|dark/i, words: 'sleep lock restart shut down empty recycle bin', groups: [
-      { rows: [['Enable System Actions', '', 'toggle', 'hide visibility']] }, { title: 'System Actions', custom: 'commands' },
+      { rows: [['Enable System Actions', KIND_OFF, 'toggle', 'hide visibility']] }, { title: 'System Actions', custom: 'commands' },
     ] },
-    { id: 'commands', title: 'Commands', icon: 'terminal', tint: 'graphite', area: /^niwcast$|^settings$|custom-?commands|commands|files/, key: /command|script/i, words: 'custom script shell terminal', groups: [
-      { rows: [['Enable Commands', '', 'toggle', 'hide visibility']] },
+    { id: 'commands', title: 'Commands', icon: 'terminal', tint: 'graphite', area: /^general$|^niwcast$|^settings$|custom-?commands|commands|files/, key: /command|script/i, words: 'custom script shell terminal', groups: [
+      { rows: [['Enable Commands', KIND_OFF, 'toggle', 'hide visibility']] },
       { title: 'Commands', custom: 'commands' },
       { title: 'Custom Commands', rows: [
         ['Enable custom commands', 'Run your own scripts from the launcher.', 'toggle', 'script shell'],
+        ['Show in launcher', '', 'toggle', 'hide search'],
         ['Add Custom Command', '', 'button:Add…', 'new script shell shortcut', ['Create Custom Command', 'New Custom Command']],
         { custom: 'list', list: 'customCommands', title: 'Custom Commands', words: 'edit delete' },
         ['Import Raycast Scripts', 'Import reads a folder of Raycast script commands.', 'button:Import…', 'folder directory migrate', []],
@@ -75,6 +74,7 @@ const NIWCAST_PAGES = [
     { id: 'quicklinks', title: 'Quicklinks', icon: 'link', tint: 'blue', area: /quicklink/, key: /quicklink/i, words: 'url bookmark link', groups: [
       { title: 'Quicklinks', rows: [
         ['Enable quicklinks', 'Open saved links and searches from the launcher.', 'toggle', 'url bookmark'],
+        ['Show in launcher', '', 'toggle', 'hide search'],
         ['Add Quicklink', '', 'button:Add…', 'new url bookmark alias', ['Create Quicklink', 'New Quicklink']],
         { custom: 'list', list: 'quicklinks', title: 'Your quicklinks', words: 'edit delete' },
       ] },
@@ -99,7 +99,9 @@ const NIWCAST_PAGES = [
         ['Show Widgets in Compact Mode', 'When search is empty, widgets replace the shortcut buttons.', 'toggle', ''],
       ] },
       { title: 'Widgets', custom: 'list', list: 'widgets', footer: 'Up to four, in this order from left to right.', find: [['Widget order', 'move choose add remove']] },
-      { title: 'World Clocks', rows: [['Add Clock', '', 'button:Add…', 'time zone city'], { custom: 'list', list: 'clocks', title: 'World Clocks', words: 'time zone order remove' }] },
+      { title: 'World Clocks', rows: [['Clock', '', 'Same as Windows', '12 24 hour time format'], ['Add Clock', '', 'button:Add…', 'time zone city'], { custom: 'list', list: 'clocks', title: 'World Clocks', words: 'time zone order remove' }] },
+      { title: 'Weather', rows: [['Weather City', '', 'button:Choose…', 'location forecast', ['Set Weather City']], ['Temperature', '', 'Same as Windows', 'celsius fahrenheit']] },
+      { title: 'Flight Tracker', rows: [['Flight Number', '', 'text', 'plane'], ['Flight Data Key', '', 'text', 'api']] },
       { title: 'Commands', custom: 'commands' },
     ] },
   ] },
@@ -120,9 +122,11 @@ const NIWCAST_PAGES = [
     { id: 'snippets', title: 'Snippets', icon: 'braces', tint: 'brown', area: /snippet/, key: /snippet|expan/i, words: 'expansion keyword text replacement template', groups: [
       { title: 'Snippets', rows: [
         ['Enable snippets', 'Expand templates from the launcher or by keyword.', 'toggle', 'keystrokes'],
+        ['Show in launcher', '', 'toggle', 'hide search'],
         ['Default action', '↵ does this, and Paste takes its shortcut.', 'Paste', 'enter return copy'],
       ] },
       { title: 'Commands', custom: 'commands' },
+      { custom: 'snippetProblems' },
       { title: 'Library', rows: [['New Snippet', '', 'button:Add…', 'keyword', ['Create Snippet']], { custom: 'list', list: 'snippets', title: 'Your snippets', words: 'edit delete' }, ['Snippets Folder', '', 'button:Choose…', 'location path files']] },
     ] },
     { id: 'file-search', title: 'File Search', icon: 'filesearch', tint: 'blue', area: /file/, key: /file|index|scope|ignore|hidden|folder/i, words: 'files folders find disk', groups: [
@@ -133,7 +137,7 @@ const NIWCAST_PAGES = [
       { title: 'Index', rows: [['Indexed Items', '', 'button:Rebuild Index', 'refresh reindex', ['Rebuild Index', 'Rebuild File Index']]] },
       { title: 'Commands', custom: 'commands' },
       { title: 'Search Scopes', rows: [['Search Scopes', 'Folders to search. ~ is your home folder.', 'list:folder', 'folders home whole disk'], ['Include hidden files', 'Files and folders that Windows hides.', 'toggle', 'invisible']] },
-      { title: 'Ignore Patterns', rows: [['Ignore Patterns', 'Such as node_modules or *.tmp. Put ! in front to include one again.', 'list:text', 'exclude glob skip']] },
+      { title: 'Ignore Patterns', rows: [['Ignore Patterns', 'Such as node_modules or *.tmp. Put ! in front to include one again.', 'list:pattern', 'exclude glob skip']] },
     ] },
     { id: 'window-management', title: 'Window Management', icon: 'window', tint: 'mint', closed: true, words: 'tile halves thirds maximize snap layouts',
       banner: ['Not done for now', 'Windows already has this built in: Snap (Win + arrow keys), Snap Layouts (Win + Z) and Alt + Tab. Nothing on this page works yet.'], groups: [
@@ -172,6 +176,8 @@ const NIWCAST_PAGES = [
     { id: 'calendar', title: 'Calendar', icon: 'calendar', tint: 'red', area: /calendar/, key: /calendar|meeting|event|schedule|join|agenda|camera|tray|days|launcher|hide|create/i, words: 'meetings events zoom join schedule', groups: [
       { title: 'Calendar', rows: [
         ['Join meetings from Niwcast', "Reads events for join links. Nothing leaves this PC.", 'toggle', 'zoom meet teams'],
+        ['Show in launcher', '', 'toggle', 'hide search'],
+        ['Create Events In', '', 'Google Calendar', 'outlook new event'],
         ['Upcoming meetings in launcher', '', '3 next', 'count limit events'],
       ] },
       { title: 'Calendars', rows: [['Add Calendar', 'Paste its private iCal address.', 'button:Add…', 'ical ics address google outlook'], { custom: 'list', list: 'calendars', title: 'Calendars', words: 'hide show remove' }] },
@@ -265,6 +271,6 @@ const NIWCAST_ICONS = {
   puzzle: 'M3 6h3.500a1.700 1.700 0 1 1 3 0H13v3a1.700 1.700 0 1 1 0 3v3H3z', updown: 'M6 14V4M3.500 6.500 6 4l2.500 2.500M12 4v10M9.500 11.500 12 14l2.500-2.500',
   info: 'M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0M9 8.500v4M9 5.500v.01', keyboard: 'M2.500 5h13v8h-13zM5 7.500v.01M8 7.500v.01M11 7.500v.01M6 10.500h6', key: 'M8.500 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8.500 7h7v3M12.500 7v2.500',
   chart: 'M3 15V9M7 15V4M11 15v-4M15 15V6', chat: 'M3 3.500h12V12H8l-3.500 3v-3H3z', pc: 'M2.500 3.500h13v9h-13zM6.500 15.500h5M9 12.500v3', files: 'M6.500 5.500h8v10h-8zM3.500 12.500v-10h8', search: 'M12 7.500a4.500 4.500 0 1 1-9 0 4.500 4.500 0 0 1 9 0M11 11l4 4',
-  up: 'M9 14V4M5 8l4-4 4 4', pencil: 'M3.500 14.500l.800-3.300L11.800 3.700l2.500 2.500-7.500 7.500zM10.300 5.200l2.500 2.500',
+  up: 'M9 14V4M5 8l4-4 4 4', back: 'M11 4 6 9l5 5', forward: 'M7 4l5 5-5 5', eye: 'M2 9c3-5 11-5 14 0-3 5-11 5-14 0M11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0', pencil: 'M3.500 14.500l.800-3.300L11.800 3.700l2.500 2.500-7.500 7.500zM10.300 5.200l2.500 2.500',
   trash: 'M3.500 5h11M7 5V3h4v2M5 5l.7 10h6.600L13 5', close: 'M5 5l8 8M13 5l-8 8', warn: 'M9 3 16 15H2zM9 8v3M9 13v.01', check: 'M3.500 9.500 7 13l7.500-8', plus: 'M9 3.500v11M3.500 9h11', mic: 'M9 2.500a2 2 0 0 0-2 2V9a2 2 0 0 0 4 0V4.500a2 2 0 0 0-2-2M4.500 9a4.500 4.500 0 0 0 9 0M9 13.500V16', camera: 'M2.500 5.500H6L7 4h4l1 1.500h3.500V14h-13zM11.500 9.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0', out: 'M7 4H4v10h10v-3M10 3.500h4.500V8M14 4 8 10',
 };
