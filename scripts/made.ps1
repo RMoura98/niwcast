@@ -43,9 +43,21 @@ function Start-Driven {
     $script:port = Free-Port
     $env:NIWCAST_DATA = $data
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$($script:port) --remote-debugging-address=127.0.0.1"
+    if ($env:GITHUB_ACTIONS) {
+        # Everything there runs as administrator, and WebView2 doesn't listen to the variable then. It does to this machine's policy.
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+        New-Item $policy -Force | Out-Null
+        Set-ItemProperty $policy 'niwcast.exe' $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    }
     $script:proc = Start-Process $Exe -PassThru -ArgumentList '--at-login'
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $null
-    $page = Open-Page $script:port 'Niwcast'
+    try { $page = Open-Page $script:port 'Niwcast' } catch {
+        if ($env:GITHUB_ACTIONS) {
+            Get-Content "$data/logs/niwcast.log" -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "      log $_" }
+            Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Select-Object -First 2 | ForEach-Object { Write-Host "      web $($_.CommandLine)" }
+        }
+        throw
+    }
     $end = (Get-Date).AddSeconds(20)
     while (-not (Js $page "typeof info === 'object' && !!info && pages.size > 5") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 300 }
     [void](Js $page "globalThis.TEST = $($script:things); 1")

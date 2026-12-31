@@ -164,8 +164,10 @@ fn a_wrong_link_is_explained_without_repeating_it() {
 
 #[test]
 fn auto_join_asks_first_and_only_once() {
-    let server = serve(ics(&[("Call", Utc::now() + TimeDelta::seconds(3), "URL:https://example.com/call")]));
     let (host, f) = start("auto", json!({ "autoJoin": true }));
+    // The first calendar can take seconds on a slow PC, and a meeting that has begun by then is rightly left alone.
+    f.run("add", "add", &serve(ics(&[])).url).unwrap();
+    let server = serve(ics(&[("Call", Utc::now() + TimeDelta::seconds(3), "URL:https://example.com/call")]));
     f.run("add", "add", &server.url).unwrap();
     let opened = || calls(&host).iter().filter(|c| *c == "open_window: camera").count();
     assert_eq!(opened(), 0);
