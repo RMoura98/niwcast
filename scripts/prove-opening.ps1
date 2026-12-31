@@ -1,5 +1,5 @@
-# Films the launcher as it opens, over a plain window of the test's own, and checks that it opens as one piece: once the window has its
-# place and colour, nothing inside it still moves. It saves the frames of each opening as one picture. Run it with Windows PowerShell.
+# Films the launcher as it opens, over a plain window of the test's own, and checks that it opens as one piece: every frame
+# is the finished launcher, only fainter, so nothing inside moves, comes late or is left from before. It saves the frames of each opening as one picture. Run it with Windows PowerShell.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $exe = if ($env:NIWCAST_EXE) { $env:NIWCAST_EXE } else { Join-Path $root 'target\release\niwcast.exe' }
@@ -22,8 +22,8 @@ using System.Threading;
 public class Film {
   [DllImport("dwmapi.dll")] static extern int DwmFlush();
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint what, uint n, int[] value, uint f);
-  // Whether Windows animates windows as they open.
-  public static bool WindowsAnimates() { var v = new int[] { 8, 0 }; return SystemParametersInfo(0x48, 8, v, 0) && v[1] != 0; }
+  // Whether animations are on in Windows.
+  public static bool WindowsAnimates() { var v = new int[1]; return SystemParametersInfo(0x1042, 0, v, 0) && v[0] != 0; }
   public List<Bitmap> Frames = new List<Bitmap>(); public List<long> Times = new List<long>();
   Thread thread;
   public Film(int x, int y, int w, int h, int ms) {
@@ -44,18 +44,18 @@ public class Film {
     var p = new int[b.Width * b.Height]; Marshal.Copy(d.Scan0, p, 0, p.Length); b.UnlockBits(d); return p;
   }
   static int Far(int a, int b) { return Math.Abs((a & 255) - (b & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a >> 16 & 255) - (b >> 16 & 255)); }
-  // For each frame: its time, the edges of what covers the plain window, and how much of it differs from the last frame, per thousand.
+  static int Mix(int plain, int end, double a) { int m = 0; for (int s = 0; s <= 16; s += 8) { int p = plain >> s & 255, e = end >> s & 255; m |= (int)Math.Round(p + (e - p) * a) << s; } return m; }
+  // For each frame: its time, how solid the launcher is in percent, and how much of the frame isn't the last one at that strength, per thousand.
   public List<int[]> Measure() {
-    var all = new List<int[]>(); int w = Frames[0].Width, h = Frames[0].Height;
-    int plain = Pixels(Frames[0])[0]; var last = Pixels(Frames[Frames.Count - 1]);
+    var all = new List<int[]>(); int plain = Pixels(Frames[0])[0]; var last = Pixels(Frames[Frames.Count - 1]);
+    double whole = 0; foreach (int c in last) whole += Far(c, plain);
+    if (whole / last.Length < 90) return all;
     for (int f = 0; f < Frames.Count; f++) {
-      var p = Pixels(Frames[f]); int l = w, t = h, r = 0, b = 0, off = 0;
-      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-        int c = p[y * w + x];
-        if (Far(c, plain) > 90) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
-        if (Far(c, last[y * w + x]) > 24) off++;
-      }
-      all.Add(new int[] { (int)Times[f], l, t, r, b, (int)(1000L * off / (w * h)) });
+      var p = Pixels(Frames[f]); double some = 0; int off = 0;
+      foreach (int c in p) some += Far(c, plain);
+      double a = Math.Min(1, some / whole);
+      for (int i = 0; i < p.Length; i++) if (Far(p[i], Mix(plain, last[i], a)) > 45) off++;
+      all.Add(new int[] { (int)Times[f], (int)Math.Round(a * 100), (int)(1000L * off / p.Length) });
     }
     return all;
   }
@@ -91,42 +91,41 @@ Add-Content $others $script:target.Id
 if (-not (Wait-For { Target-Active } 10000)) { throw 'The plain window is not in front.' }
 
 function Close-WithHotkey { Press Alt Shift Space; if (-not (Wait-For { Is-Closed })) { throw 'The hotkey did not close the launcher.' }; Start-Sleep -Milliseconds 700 }
-# Returns how many frames came before the window had its place, and for how long the inside changed after that.
+# Returns how many frames show the launcher fading in, and the most that was out of step in any frame, per thousand.
 function Film-Opening($name) {
     if (-not (Wait-For { Target-Active } 3000)) { throw 'The plain window is not in front.' }
     $film = New-Object Film ($place.L - 40), ($place.T - 40), ($place.R - $place.L + 80), ($place.B - $place.T + 80), 1100
     Start-Sleep -Milliseconds 100
     Press Alt Shift Space
     $film.Wait()
-    $all = $film.Measure(); $end = $all[$all.Count - 1]
-    if ($end[3] -le $end[1]) { throw 'The launcher is not in the film.' }
-    $first = 0; while ($all[$first][3] -le $all[$first][1]) { $first++ }
+    $all = $film.Measure()
+    if (-not $all.Count) { throw 'The launcher is not in the film.' }
+    $first = 0; while ($all[$first][1] -lt 2) { $first++ }
     $film.Sheet([Math]::Max(0, $first - 1), (Join-Path $out "$name.png"))
-    $placed = $first; while (@(1..4 | Where-Object { [Math]::Abs($all[$placed][$_] - $end[$_]) -gt 2 }).Count) { $placed++ }
-    # A blinking text cursor is far less than one in a thousand.
-    $still = $all.Count - 1; while ($still -gt $placed -and $all[$still - 1][5] -lt 2) { $still-- }
-    $all[$first..([Math]::Min($all.Count - 1, $still + 1))] | ForEach-Object { Note ("      {0,4} ms  {1},{2} to {3},{4}  {5} per thousand still to change" -f ($_[0] - $all[$first][0]), $_[1], $_[2], $_[3], $_[4], $_[5]) }
+    $solid = $first; while ($all[$solid][1] -lt 98) { $solid++ }
+    $all[$first..([Math]::Min($all.Count - 1, $solid + 3))] | ForEach-Object { Note ("      {0,4} ms  {1,3}% solid, {2} per thousand out of step" -f ($_[0] - $all[$first][0]), $_[1], $_[2]) }
     Note "      saved $name.png"
-    @{ Before = $placed - $first; After = $all[$still][0] - $all[$placed][0] }
+    @{ Fading = $solid - $first; Off = ($all | ForEach-Object { $_[2] } | Measure-Object -Maximum).Maximum }
 }
+function One-Piece($seen) { Check 'every frame is the finished launcher, only fainter' ($seen.Off -le 3) "at most $($seen.Off) per thousand out of step" }
 
 $animates = [Film]::WindowsAnimates()
-Note "      Windows animates windows here: $animates"
+Note "      Animations are on in Windows: $animates"
 Part 'With animations' {
     Open-Panel; $script:place = [Win]::Frame((Named 'Niwcast')); Close-WithHotkey
     $seen = Film-Opening 'animated'
-    if ($animates) { Check 'Windows animates the launcher' ($seen.Before -gt 0) "$($seen.Before) frames" }
-    Check 'nothing inside moves on after the window' ($seen.After -le 60) "$($seen.After) ms"
+    if ($animates) { Check 'it fades in' ($seen.Fading -gt 1) "$($seen.Fading) frames" }
+    One-Piece $seen
 }
 Part 'After a search' {
     Open-Panel; Send-Text 'proof'; Close-WithHotkey
     $seen = Film-Opening 'after-a-search'
-    Check 'the earlier search does not show for a moment' ($seen.After -le 60) "$($seen.After) ms"
+    One-Piece $seen
 }
 Part 'Without animations' {
     [void](Js $page "invoke('feature_call', { area: 'settings', method: 'setField', args: { area: 'general', key: 'animations', value: false } }).then(() => 1)")
     Start-Sleep -Milliseconds 500
     $seen = Film-Opening 'still'
-    Check 'it appears at once' ($seen.Before -eq 0 -and $seen.After -le 60) "$($seen.Before) frames, $($seen.After) ms"
+    Check 'it appears at once' ($seen.Fading -eq 0) "$($seen.Fading) frames"; One-Piece $seen
 }
 Finish

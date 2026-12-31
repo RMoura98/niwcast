@@ -3,18 +3,20 @@
 
 use std::thread::sleep;
 use std::time::Duration;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
-use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmFlush, DwmSetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, ICON_BIG, IMAGE_ICON, IsWindow, LR_SHARED, LoadImageW, SendMessageW, SetForegroundWindow, WM_SETICON,
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, ICON_BIG, IMAGE_ICON, IsWindow, LR_SHARED, LWA_ALPHA, LoadImageW,
+    SPI_GETCLIENTAREAANIMATION, SendMessageW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    SystemParametersInfoW, WM_SETICON, WS_EX_LAYERED,
 };
-use windows::core::PCWSTR;
+use windows::core::{BOOL, PCWSTR};
 
 pub fn round_corners(window: isize) {
     let round = DWMWCP_ROUND;
@@ -29,8 +31,35 @@ pub fn round_corners(window: isize) {
     };
 }
 
-pub fn animate_window(window: isize, on: bool) {
-    let still = i32::from(!on);
+pub fn see_through(window: isize, solid: u8) {
+    let window = HWND(window as _);
+    // SAFETY: these only change how the window is drawn. A window that is gone makes the calls fail.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if style & WS_EX_LAYERED.0 as isize == 0 {
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+        }
+        let _ = SetLayeredWindowAttributes(window, COLORREF(0), solid, LWA_ALPHA);
+    }
+}
+
+pub fn animations_on() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: Windows writes four bytes to `on`.
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default()) };
+    on.as_bool()
+}
+
+pub fn next_frame() {
+    // SAFETY: it only waits.
+    if unsafe { DwmFlush() }.is_err() {
+        sleep(Duration::from_millis(16));
+    }
+}
+
+/// Windows doesn't animate the opening of a window without a title bar today. This keeps it so.
+pub fn never_animate(window: isize) {
+    let still = 1i32;
     // SAFETY: Windows reads four bytes from `still`, and checks the window itself.
     let _ = unsafe {
         DwmSetWindowAttribute(

@@ -168,9 +168,12 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
             resize(app, slim, None);
         }
     }
+    let opening = !state.visible.load(Ordering::SeqCst);
+    if opening {
+        veil(app);
+    }
     let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep, "ask": ask }));
     *state.opened_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    let opening = !state.visible.load(Ordering::SeqCst);
     let shown = win.show().and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);
     if opening && !settings.input_layout.is_empty() {
@@ -179,6 +182,59 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
     match shown {
         Ok(()) => state.log.write(format!("panel shown by {reason}")),
         Err(e) => state.log.write(format!("panel failed to show: {e}")),
+    }
+}
+
+/// Set from the moment the panel opens until it may be seen.
+static VEILED: AtomicBool = AtomicBool::new(false);
+/// Counts the openings and closings, so that a fade stops when the panel closes.
+static TURN: AtomicU32 = AtomicU32::new(0);
+
+/// Opens the panel unseen. Otherwise its last page would show until the new one is drawn.
+fn veil(app: &AppHandle) {
+    /// The panel opens even if its page doesn't answer.
+    const LONGEST: Duration = Duration::from_millis(250);
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    VEILED.store(true, Ordering::SeqCst);
+    solid(app, 0);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(LONGEST);
+        if TURN.load(Ordering::SeqCst) == turn {
+            unveil(&app);
+        }
+    });
+}
+
+/// The page has drawn what the panel opens with: the whole window fades in, contents included.
+pub fn unveil(app: &AppHandle) {
+    const FADE: Duration = Duration::from_millis(130);
+    if !VEILED.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    if !app.state::<App>().settings().animations || !niwcast_windows::animations_on() {
+        return solid(app, 255);
+    }
+    let turn = TURN.load(Ordering::SeqCst);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        while TURN.load(Ordering::SeqCst) == turn {
+            let left = 1.0 - (start.elapsed().as_secs_f64() / FADE.as_secs_f64()).min(1.0);
+            solid(&app, (255.0 * (1.0 - left * left)).round() as u8);
+            if left == 0.0 {
+                break;
+            }
+            niwcast_windows::next_frame();
+        }
+    });
+}
+
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn solid(app: &AppHandle, how: u8) {
+    #[cfg(windows)]
+    if let Some(handle) = window(app).and_then(|w| w.hwnd().ok()) {
+        niwcast_windows::see_through(handle.0 as isize, how);
     }
 }
 
@@ -220,7 +276,7 @@ pub fn apply_look(app: &AppHandle) {
     #[cfg(windows)]
     if let Ok(handle) = win.hwnd() {
         niwcast_windows::round_corners(handle.0 as isize);
-        niwcast_windows::animate_window(handle.0 as isize, app.state::<App>().settings().animations);
+        niwcast_windows::never_animate(handle.0 as isize);
     }
     let _ = win.set_zoom(zoom(app));
     let _ = app.emit("look-changed", ());
@@ -231,6 +287,7 @@ pub fn hide(app: &AppHandle, reason: &str) {
     if !state.visible.swap(false, Ordering::SeqCst) {
         return;
     }
+    TURN.fetch_add(1, Ordering::SeqCst);
     *state.closed_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     niwcast_windows::restore_layout();
     if let Some(win) = window(app) {

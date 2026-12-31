@@ -110,9 +110,24 @@ pub fn round_corners(window: isize) {
     win::paste::round_corners(window)
 }
 
-/// Whether Windows animates this window as it opens and closes. It also needs animations to be on in Windows itself.
-pub fn animate_window(window: isize, on: bool) {
-    win::paste::animate_window(window, on)
+/// Keeps Windows from animating a window that animates itself.
+pub fn never_animate(window: isize) {
+    win::paste::never_animate(window)
+}
+
+/// How solid a window is with everything in it, from 0 (can't be seen) to 255.
+pub fn see_through(window: isize, solid: u8) {
+    win::paste::see_through(window, solid)
+}
+
+/// Whether the person has animations on in Windows itself.
+pub fn animations_on() -> bool {
+    win::paste::animations_on()
+}
+
+/// Waits until the screen has shown another frame.
+pub fn next_frame() {
+    win::paste::next_frame()
 }
 
 /// The program's own icon in full size, for the taskbar and Alt+Tab. Tauri sets only the small one.

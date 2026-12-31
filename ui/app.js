@@ -1067,7 +1067,10 @@ function follow() {
   });
 }
 new MutationObserver(() => { if (custom) follow(); }).observe($('list'), { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
-listen('panel-reset', async ({ payload }) => {
+// The panel stays unseen until its page has been drawn.
+const showNow = () => requestAnimationFrame(() => requestAnimationFrame(() => invoke('panel_drawn')));
+listen('panel-reset', ({ payload }) => reset(payload).finally(showNow));
+async function reset(payload) {
   const { view: next, query, keep, ask: wanted } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
   if (!keep) { drawInputs(); given.clear(); asked = null; trail = []; }
@@ -1076,7 +1079,7 @@ listen('panel-reset', async ({ payload }) => {
   const at = selected;
   await open(view, $('query').value);
   if (!custom && rows.length) select(Math.min(at, rows.length - 1));
-});
+}
 listen('look-changed', async () => { info = await invoke('info'); if (niwcast.language.follow(info.language)) return; look(); if (!custom && !menu) search(true); });
 listen('panel-hidden', () => { $('menu').hidden = true; closeCustom(); });
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
