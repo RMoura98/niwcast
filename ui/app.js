@@ -204,7 +204,6 @@ function drawRow(row, i) {
     if (row.accessory) node.append(el('span', 'pill', row.accessory));
   } else if (view === 'emoji') {
     node = el('div', 'cell');
-    node.dataset.glyph = row.symbol;
     node.append(el('span', '', row.symbol));
     node.title = row.title;
   } else {
@@ -257,7 +256,6 @@ function draw() {
   const strip = stripFocus;
   select(Math.min(selected, Math.max(rows.length - 1, 0)));
   if (strip) unselect();
-  edges();
 }
 // While a card above the results has the keyboard, no row looks selected.
 function unselect() {
@@ -272,16 +270,6 @@ function nothing(text, symbol) {
   node.append(drawing(symbol), el('p', '', text));
   return node;
 }
-
-// How far the rows at each end have faded, from how much is hidden there.
-function edges() {
-  const list = $('list'), hidden = list.scrollHeight - list.clientHeight, fades = !custom && hidden > 1;
-  list.classList.toggle('fades', fades);
-  if (!fades) return;
-  list.style.setProperty('--top-ink', 1 - .85 * Math.min(list.scrollTop / 88, 1));
-  list.style.setProperty('--low-ink', 1 - .75 * Math.min((hidden - list.scrollTop) / 80, 1));
-}
-
 
 function select(i, scroll = true) {
   document.querySelector('#list [aria-selected=true]')?.removeAttribute('aria-selected');
@@ -498,7 +486,6 @@ const light = matchMedia('(prefers-color-scheme: light)');
 function look() {
   const theme = info.appearance === 'system' ? (light.matches ? 'light' : 'dark') : info.appearance;
   document.documentElement.dataset.theme = theme;
-  document.documentElement.toggleAttribute('data-glass', !!info.glass);
   document.documentElement.toggleAttribute('data-still', !info.animations);
   document.documentElement.dataset.icons = info.iconStyle ?? 'system';
   drawSlots();
@@ -963,7 +950,6 @@ let pending = null;
 async function enter() { await pending; act(); }
 $('list').addEventListener('scroll', () => {
   const list = $('list');
-  edges();
   if (!custom && drawn < rows.length && list.scrollTop + list.clientHeight * 2 > list.scrollHeight) drawMore();
 });
 $('query').addEventListener('input', () => { if ($('query').value) setSlim(false); closeMenu(); pointer = null; if (view === 'root') status(); pending = search(); });
@@ -1063,25 +1049,12 @@ $('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
 let closed = true; // The panel opens with an animation, but not when it only changes its page.
-new ResizeObserver(edges).observe($('list'));
 
-// A page draws its own list. This tells screen readers which row is selected, and fades the list where it hides more.
-let soft = null, waiting = 0;
-function softEdges() {
-  let node = $('list').querySelector('[role=option]');
-  while (node && node !== $('list') && !(node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
-  const hidden = custom && node ? node.scrollHeight - node.clientHeight : 0, next = hidden > 1 ? node : null;
-  if (soft !== next) soft?.classList.remove('soft');
-  soft = next;
-  if (!soft) return;
-  soft.classList.add('soft');
-  soft.style.setProperty('--top-ink', 1 - Math.min(soft.scrollTop / 40, 1));
-  soft.style.setProperty('--low-ink', 1 - Math.min((hidden - soft.scrollTop) / 40, 1));
-}
+// A page draws its own list. This tells screen readers which row is selected.
+let waiting = 0;
 function follow() {
   waiting ||= requestAnimationFrame(() => {
     waiting = 0;
-    softEdges();
     if (!custom) return;
     const row = $('list').querySelector('[role=option][aria-selected=true]');
     if (row) row.id ||= 'custom-row';
@@ -1089,8 +1062,7 @@ function follow() {
     $('list').querySelectorAll('#custom-row').forEach((other) => { if (other !== row) other.removeAttribute('id'); });
   });
 }
-new MutationObserver(() => { if (custom || soft) follow(); }).observe($('list'), { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
-$('list').addEventListener('scroll', () => { if (custom) softEdges(); }, true);
+new MutationObserver(() => { if (custom) follow(); }).observe($('list'), { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
 listen('panel-reset', async ({ payload }) => {
   const { view: next, query, keep, ask: wanted } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;

@@ -406,7 +406,6 @@ impl Host for AppHost {
         let zoom = zoom_of(&self.app, &label);
         // One that can be resized may come back with the size it had, so only its contents grow.
         let grow = if window.resizable && !fits { 1.0 } else { zoom };
-        let glass = panel::glass(&self.app).filter(|_| !window.transparent);
         let place = window.remember.then(|| self.data_dir().join(format!("window-{}.json", window.name)));
         let left = place.as_deref().and_then(Left::read);
         let (width, height) = left.as_ref().map_or((window.width, window.height), |l| (l.width, l.height));
@@ -417,22 +416,13 @@ impl Host for AppHost {
             .always_on_top(window.always_on_top)
             .focused(window.focus)
             .focusable(window.focus)
-            .transparent(window.transparent || glass.is_some())
+            .transparent(window.transparent)
             .shadow(!window.transparent)
             .decorations(false)
             .skip_taskbar(!window.decorations)
             .visible(false);
-        if glass.is_some() {
-            builder = builder.initialization_script("window.niwcastGlass = true;");
-        } else if !window.transparent {
-            // Before the page has drawn, the window would flash white.
-            let state = self.app.state::<App>();
-            let light = match state.settings().appearance.as_str() {
-                "system" => self.app.get_webview_window("panel").and_then(|w| w.theme().ok()) == Some(tauri::Theme::Light),
-                chosen => chosen == "light",
-            };
-            let shade = if light { 0xf7 } else { 0x1f };
-            builder = builder.background_color(tauri::window::Color(shade, shade, shade, 255));
+        if !window.transparent {
+            builder = builder.background_color(panel::backdrop(&self.app));
         }
         if window.decorations {
             let bar = json!({ "title": window.title, "resizable": window.resizable });
@@ -457,9 +447,6 @@ impl Host for AppHost {
             }
         });
         let _ = built.set_zoom(zoom);
-        if let Some(Err(e)) = glass.map(|glass| built.set_effects(glass)) {
-            self.log(&format!("glass look failed: {e}"));
-        }
         if let Some((x, y)) = window.position {
             let _ = built.set_position(PhysicalPosition::new(x, y));
         }

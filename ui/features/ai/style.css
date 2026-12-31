@@ -212,12 +212,11 @@
 .f-ai ::highlight(ai-found) { background: rgb(250 204 21 / .35); }
 .f-ai ::highlight(ai-now) { background: rgb(250 204 21 / .85); color: #000; }
 
-/* As tall as its text, from Tinycast's sizes: a body of 44 to 320, and a fade of 40 where there is more. */
+/* As tall as its text, from Tinycast's sizes: a body of 44 to 320. */
 .f-ai .sheet { display: flex; flex-direction: column; border: 1px solid var(--line); }
 .f-ai .sheet-top { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 12px 0 18px; flex: none; }
 .f-ai .sheet-icon { display: flex; color: var(--dim); }
-.f-ai .sheet .answer { flex: none; min-height: 44px; max-height: 320px; padding: 2px 18px 12px; --above: #000; --below: #000; mask-image: linear-gradient(var(--above), #000 40px, #000 calc(100% - 40px), var(--below)); }
-.f-ai .sheet .answer.more-above { --above: transparent; } .f-ai .sheet .answer.more-below { --below: transparent; }
+.f-ai .sheet .answer { flex: none; min-height: 44px; max-height: 320px; padding: 2px 18px 12px; }
 .f-ai .sheet .bottom { border-top: 0; background: none; height: 52px; padding: 0 12px; }
 .f-ai .working { display: flex; align-items: center; gap: 9px; color: var(--dim); }
 .f-ai .spin { width: 14px; height: 14px; flex: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: f-ai-spin .8s linear infinite; }
