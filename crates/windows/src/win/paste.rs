@@ -9,7 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
-use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, ICON_BIG, IMAGE_ICON, IsWindow, LR_SHARED, LoadImageW, SendMessageW, SetForegroundWindow, WM_SETICON,
@@ -25,6 +25,19 @@ pub fn round_corners(window: isize) {
             DWMWA_WINDOW_CORNER_PREFERENCE,
             (&raw const round).cast(),
             size_of_val(&round) as u32,
+        )
+    };
+}
+
+pub fn animate_window(window: isize, on: bool) {
+    let still = i32::from(!on);
+    // SAFETY: Windows reads four bytes from `still`, and checks the window itself.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            HWND(window as _),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            (&raw const still).cast(),
+            size_of_val(&still) as u32,
         )
     };
 }

@@ -1053,7 +1053,6 @@ $('back').append(drawing('back'));
 $('glass').append(drawing('search'));
 $('menu-button').append(drawing('menu'));
 const { listen } = window.__TAURI__.event;
-let closed = true; // The panel opens with an animation, but not when it only changes its page.
 
 // A page draws its own list. This tells screen readers which row is selected.
 let waiting = 0;
@@ -1071,12 +1070,6 @@ new MutationObserver(() => { if (custom) follow(); }).observe($('list'), { child
 listen('panel-reset', async ({ payload }) => {
   const { view: next, query, keep, ask: wanted } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
-  if (closed) {
-    closed = false;
-    $('panel').classList.remove('enter');
-    void $('panel').offsetWidth; // Starts the animation again.
-    $('panel').classList.add('enter');
-  }
   if (!keep) { drawInputs(); given.clear(); asked = null; trail = []; }
   if (wanted) return ask(wanted);
   if (!keep) return open(next, query);
@@ -1085,6 +1078,6 @@ listen('panel-reset', async ({ payload }) => {
   if (!custom && rows.length) select(Math.min(at, rows.length - 1));
 });
 listen('look-changed', async () => { info = await invoke('info'); if (niwcast.language.follow(info.language)) return; look(); if (!custom && !menu) search(true); });
-listen('panel-hidden', () => { closed = true; $('menu').hidden = true; closeCustom(); });
+listen('panel-hidden', () => { $('menu').hidden = true; closeCustom(); });
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
 invoke('info').then(async (i) => { info = i; if (niwcast.language.follow(i.language)) return new Promise(() => {}); look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));

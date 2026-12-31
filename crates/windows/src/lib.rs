@@ -110,6 +110,11 @@ pub fn round_corners(window: isize) {
     win::paste::round_corners(window)
 }
 
+/// Whether Windows animates this window as it opens and closes. It also needs animations to be on in Windows itself.
+pub fn animate_window(window: isize, on: bool) {
+    win::paste::animate_window(window, on)
+}
+
 /// The program's own icon in full size, for the taskbar and Alt+Tab. Tauri sets only the small one.
 pub fn set_large_icon(window: isize) {
     win::paste::set_large_icon(window)
