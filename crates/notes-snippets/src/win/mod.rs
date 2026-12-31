@@ -2,6 +2,7 @@
 
 mod clipboard;
 pub mod deliver;
+pub mod folder_watch;
 pub mod listen;
 pub mod note_window;
 mod screen;

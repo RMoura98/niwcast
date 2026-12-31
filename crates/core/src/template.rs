@@ -1,10 +1,11 @@
 //! `{argument}`, `{clipboard}`, `{date}` and friends inside a quicklink.
 //!
 //! Ported from Tinycast: Features/Snippets/Model/SnippetTemplateEngine.swift, without snippet references.
-//! Dates are always written in English.
+//! Dates follow the region the caller supplies, or American English without one.
 
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub const DEFAULT_ARGUMENT: &str = "Argument";
 
@@ -20,6 +21,25 @@ pub struct LocalTime {
     pub second: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DateStyle {
+    Date,
+    Time,
+    DateTime,
+    Weekday,
+}
+
+/// How dates are written where the user is.
+pub trait DateWords: std::fmt::Debug + Send + Sync {
+    /// The usual way to write it. `locale` is a tag such as `fr-FR`, or None for the user's own.
+    fn style(&self, at: LocalTime, style: DateStyle, locale: Option<&str>) -> String;
+    /// `month` is 1 to 12.
+    fn month(&self, month: u32, short: bool) -> String;
+    /// `day` is 0 to 6 from Sunday.
+    fn weekday(&self, day: u32, short: bool) -> String;
+    fn half(&self, afternoon: bool) -> String;
+}
+
 /// What placeholders can read.
 #[derive(Debug, Clone, Default)]
 pub struct Context {
@@ -27,6 +47,8 @@ pub struct Context {
     pub clipboard: Vec<String>,
     pub selection: String,
     pub now: LocalTime,
+    /// None writes American English.
+    pub words: Option<Arc<dyn DateWords>>,
 }
 
 /// An `{argument}` a form asks for; an optional one still resolves when left empty.
@@ -55,7 +77,7 @@ pub(crate) fn expand(text: &str, context: &Context, arguments: &HashMap<String, 
             Segment::Cursor => continue,
             Segment::Clipboard(offset, m) => (context.clipboard.get(offset).cloned().unwrap_or_default(), m),
             Segment::Selection(m) => (context.selection.clone(), m),
-            Segment::Date(token, m) => (token.format(context.now), m),
+            Segment::Date(token, m) => (token.format(context), m),
             Segment::Uuid(m) => (uuid(), m),
             Segment::Argument { name, default, source, modifiers, .. } => {
                 match arguments.get(&name).cloned().or(default) {
@@ -217,8 +239,15 @@ fn segment(body: &str, source: &str) -> Option<Segment> {
             if (format.is_some() && locale.is_some()) || blank(format.as_ref()) || blank(locale) {
                 return None;
             }
+            let locale = locale.cloned();
+            let style = match command.as_str() {
+                "date" => DateStyle::Date,
+                "time" => DateStyle::Time,
+                "datetime" => DateStyle::DateTime,
+                _ => DateStyle::Weekday,
+            };
             let offsets = parameters.get("offset").map_or(Some(vec![]), |raw| parse_offsets(raw))?;
-            Some(Segment::Date(DateToken { kind: command, offsets, format }, modifiers))
+            Some(Segment::Date(DateToken { style, offsets, format, locale }, modifiers))
         }
         // `query` is Raycast's spelling of the same token.
         "argument" | "query" if has_only(&["name", "default", "options"]) => {
@@ -355,10 +384,11 @@ fn decode_quoted(text: &str, closing: char) -> Option<(String, &str)> {
 // ---- Dates ----
 
 struct DateToken {
-    kind: String,
+    style: DateStyle,
     /// Signed amounts, applied in written order.
     offsets: Vec<(i64, char)>,
     format: Option<String>,
+    locale: Option<String>,
 }
 
 /// `"+2y +5M"` or `"-3d"`.
@@ -402,7 +432,8 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 }
 
 impl DateToken {
-    fn format(&self, now: LocalTime) -> String {
+    fn format(&self, context: &Context) -> String {
+        let now = context.now;
         let month = i64::from(now.month.clamp(1, 12));
         let mut days = days_from_civil(now.year.into(), month, now.day.into());
         let mut minutes = i64::from(now.hour) * 60 + i64::from(now.minute);
@@ -425,22 +456,53 @@ impl DateToken {
         }
         days += minutes.div_euclid(1440);
         let minutes = minutes.rem_euclid(1440);
-        let pattern = match (&self.format, self.kind.as_str()) {
-            (Some(format), _) => format,
-            (None, "date") => "MMM d, yyyy",
-            (None, "time") => "h:mm\u{202F}a",
-            (None, "datetime") => "MMM d, yyyy 'at' h:mm\u{202F}a",
-            _ => "EEEE",
+        let (year, month, day) = civil_from_days(days);
+        let at = LocalTime {
+            year: year.clamp(i32::MIN.into(), i32::MAX.into()) as i32,
+            month: month as u32,
+            day: day as u32,
+            hour: (minutes / 60) as u32,
+            minute: (minutes % 60) as u32,
+            second: now.second,
         };
-        write_date(pattern, civil_from_days(days), days, minutes, now.second)
+        let words = context.words.as_deref();
+        match &self.format {
+            Some(format) => write_date(format, at, words.unwrap_or(&English)),
+            None => words.unwrap_or(&English).style(at, self.style, self.locale.as_deref()),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct English;
+
+impl DateWords for English {
+    fn style(&self, at: LocalTime, style: DateStyle, _: Option<&str>) -> String {
+        let pattern = match style {
+            DateStyle::Date => "MMM d, yyyy",
+            DateStyle::Time => "h:mm\u{202F}a",
+            DateStyle::DateTime => "MMM d, yyyy 'at' h:mm\u{202F}a",
+            DateStyle::Weekday => "EEEE",
+        };
+        write_date(pattern, at, self)
+    }
+    fn month(&self, month: u32, short: bool) -> String {
+        let name = MONTHS[(month as usize + 11) % 12];
+        if short { &name[..3] } else { name }.into()
+    }
+    fn weekday(&self, day: u32, short: bool) -> String {
+        let name = WEEKDAYS[day as usize % 7];
+        if short { &name[..3] } else { name }.into()
+    }
+    fn half(&self, afternoon: bool) -> String {
+        if afternoon { "PM" } else { "AM" }.into()
     }
 }
 
 /// The common letters of Unicode's date patterns; any other text is written as it is.
-fn write_date(pattern: &str, (year, month, day): (i64, i64, i64), days: i64, minutes: i64, second: u32) -> String {
-    let (hour, minute) = (minutes / 60, minutes % 60);
-    let month_name = MONTHS[(month - 1) as usize];
-    let weekday = WEEKDAYS[(days + 4).rem_euclid(7) as usize];
+fn write_date(pattern: &str, at: LocalTime, words: &dyn DateWords) -> String {
+    let (year, hour) = (i64::from(at.year), i64::from(at.hour));
+    let weekday = (days_from_civil(year, at.month.into(), at.day.into()) + 4).rem_euclid(7) as u32;
     let mut out = String::new();
     let chars: Vec<char> = pattern.chars().collect();
     let mut index = 0;
@@ -464,17 +526,15 @@ fn write_date(pattern: &str, (year, month, day): (i64, i64, i64), days: i64, min
             _ if quoted => out.push(c),
             'y' if count == 2 => out.push_str(&format!("{:02}", year.rem_euclid(100))),
             'y' => out.push_str(&number(year)),
-            'M' | 'L' if count == 3 => out.push_str(&month_name[..3]),
-            'M' | 'L' if count > 3 => out.push_str(month_name),
-            'M' | 'L' => out.push_str(&number(month)),
-            'd' => out.push_str(&number(day)),
-            'E' if count > 3 => out.push_str(weekday),
-            'E' => out.push_str(&weekday[..3]),
+            'M' | 'L' if count > 2 => out.push_str(&words.month(at.month, count == 3)),
+            'M' | 'L' => out.push_str(&number(at.month.into())),
+            'd' => out.push_str(&number(at.day.into())),
+            'E' => out.push_str(&words.weekday(weekday, count < 4)),
             'H' => out.push_str(&number(hour)),
             'h' => out.push_str(&number((hour + 11) % 12 + 1)),
-            'm' => out.push_str(&number(minute)),
-            's' => out.push_str(&number(second.into())),
-            'a' => out.push_str(if hour < 12 { "AM" } else { "PM" }),
+            'm' => out.push_str(&number(at.minute.into())),
+            's' => out.push_str(&number(at.second.into())),
+            'a' => out.push_str(&words.half(hour >= 12)),
             _ => out.extend(std::iter::repeat_n(c, count)),
         }
     }

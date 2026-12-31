@@ -124,10 +124,11 @@ impl Results {
             let Some(key) = favorite_key(&row.id) else { continue };
             let ranked = engine.usage.usage(key, now()).frecency > 0.0;
             let window = features.settings_window();
-            // A quicklink's own switch for the main search is in its editor.
+            // A quicklink has its own switch for the main search, which its editor shows too.
             if row.id.starts_with("link:") {
                 row.actions.extend(window.map(|_| Action { keys: vec![], ..act("copy-deeplink") }));
                 row.actions.extend(ranked.then(|| act("reset-ranking")));
+                row.actions.push(act("hide"));
             } else if let Some(window) = window {
                 let command = command_key(&row.id);
                 if window.has_link(&command) {
@@ -141,8 +142,8 @@ impl Results {
                     row.actions.push(act("reset-ranking"));
                 }
                 row.actions.push(act("hide"));
-            } else if ranked {
-                row.actions.push(act("reset-ranking"));
+            } else {
+                row.actions.extend(ranked.then(|| act("reset-ranking")));
             }
             if row.id.starts_with("app:") {
                 let running = self.windows_of(&row.id, &open);
@@ -210,6 +211,7 @@ impl Results {
                 self.0.save_memory();
                 Ok(Outcome::Refresh)
             }
+            "hide" if row.starts_with("link:") => features.run(&format!("quicklinks/{key}"), "hide", ""),
             "hide" => {
                 features.call("settings", "setHidden", json!({ "command": command_key(row), "on": true })).map(|_| Outcome::Refresh)
             }

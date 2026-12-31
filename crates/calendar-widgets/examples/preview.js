@@ -7,7 +7,8 @@ let list = [], focused = false;
 const ctx = { ...feature, back() {}, open: (v) => { window.opened = v; }, setQuery: (t) => { $('query').value = t; }, searchVisible() {},
   status: (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'error' : ''; },
   actions: (a) => { list = window.actions = a; $('actions-button').textContent = a[0]?.label ?? ''; } };
-const home = name === 'home', view = home ? views.home : views.default[name], root = home ? $('home') : document.createElement('div');
+const home = name === 'home', view = home ? views.home : views.default[name], root = document.createElement('div');
+if (home) $('strips').append(root);
 root.classList.add('f-calendar-widgets');
 if (!home) { $('list').classList.add('custom'); $('list').append(root); $('query').placeholder = view.placeholder; }
 view.mount(root, ctx);

@@ -19,6 +19,10 @@ fn main() {
                 *system.file.lock().unwrap() = ask["args"]["path"].as_str().map(Into::into);
                 Ok(Value::Null)
             }
+            "test.gone" => {
+                system.gone.lock().unwrap().push(ask["args"]["path"].as_str().unwrap().into());
+                Ok(Value::Null)
+            }
             "test.opened" => Ok(json!(*system.opened.lock().unwrap())),
             _ => it.call(method, ask["args"].clone()),
         };

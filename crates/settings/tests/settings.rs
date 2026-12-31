@@ -201,6 +201,9 @@ fn backup_leaves_private_things_out_and_restores_the_rest() {
     b.ok("setShortcut", json!({ "command": "app:notepad", "text": "Ctrl+Alt+P" }));
     b.ok("setSecret", json!({ "area": "ai", "key": "apiKey", "value": "sk-secret" }));
     b.ok("setField", json!({ "area": "notes-snippets", "key": "fontSize", "value": 22 }));
+    b.ok("setField", json!({ "area": "general", "key": "clipboardHistory", "value": false }));
+    b.ok("setLanguage", json!({ "language": "pt" }));
+    b.ok("setLaunchAtLogin", json!({ "on": true }));
     let file = b.dir.join("Niwcast.niwcast");
     b.system.picks.lock().unwrap().push(file.clone());
     let made = b.ok("exportBackup", json!({ "categories": ["settings", "notes-snippets/notes"] }));
@@ -219,7 +222,11 @@ fn backup_leaves_private_things_out_and_restores_the_rest() {
     assert_eq!(other.settings.shortcut("app:notepad").unwrap(), ["Ctrl", "Alt", "P"]);
     assert_eq!(other.shell.setting("notes-snippets", "fontSize"), 22);
     assert_eq!(other.shell.setting("notes-snippets", "renderMarkdown"), true);
-    // A file never switches a feature on.
+    // These are the person's choice, and none of them is a consent.
+    assert_eq!(other.shell.setting("general", "clipboardHistory"), false);
+    assert_eq!(other.settings.language(), "pt");
+    assert!(*other.system.login.lock().unwrap());
+    // A file never switches on a feature it isn't known to be harmless for.
     assert_eq!(other.shell.setting("notes-snippets", "enableNotes"), false);
     assert!(!other.shell.secrets.lock().unwrap().contains("ai/apiKey"));
 
@@ -232,13 +239,16 @@ fn backup_leaves_private_things_out_and_restores_the_rest() {
 #[test]
 fn importing_something_that_runs_asks_first() {
     let b = bench();
-    b.shell.items.lock().unwrap().get_mut("niwcast/custom-commands").unwrap().insert("c".into(), json!({ "run": "x" }));
+    b.shell.items.lock().unwrap().get_mut("niwcast/custom-commands").unwrap().insert("c".into(), json!({ "name": "Clean Up" }));
+    b.ok("setShortcut", json!({ "command": "app:notepad", "text": "Ctrl+Alt+P" }));
     let file = b.dir.join("b.niwcast");
     b.system.picks.lock().unwrap().extend([file.clone(), file]);
-    let categories = json!(["niwcast/custom-commands"]);
+    let categories = json!(["niwcast/custom-commands", "shortcuts"]);
     b.ok("exportBackup", json!({ "categories": categories }));
     b.ok("chooseBackup", json!({}));
-    assert_eq!(b.ok("importBackup", json!({ "categories": categories })), json!({ "confirm": true }));
+    let ask = b.ok("importBackup", json!({ "categories": categories }));
+    assert_eq!((&ask["confirm"], &ask["commands"]), (&json!(true), &json!(["Clean Up"])));
+    assert!(ask["shortcuts"].as_array().unwrap().contains(&json!(["Notepad", "Ctrl+Alt+P"])));
     let report = b.ok("importBackup", json!({ "categories": categories, "confirmed": true }));
     assert_eq!(report["applied"][0][1], 1);
 }

@@ -2,8 +2,9 @@
 //! Ported from Tinycast (AGPL-3.0): Tinycast/Features/Notes/Service/NotesRepository.swift and
 //! Tinycast/Features/Notes/Model/{NoteTitle,NoteSearch}.swift
 use crate::{files, fold};
+use niwcast_core::text::tier_match;
 use serde::{Deserialize, Serialize};
-use std::{io::Read, path::PathBuf};
+use std::{collections::BTreeMap, io::Read, path::PathBuf};
 
 pub const UNTITLED: &str = "Untitled";
 
@@ -154,24 +155,32 @@ impl Notes {
         Ok(notes)
     }
 
-    /// Every word must be in the title or the text. Notes with more words in the title come first.
+    /// Every word must be in the title, where letters may be skipped, or as it is in the text. Notes with every
+    /// word in the title come first, then those with some, and within each the better matches.
     pub fn search(&self, query: &str) -> Result<Vec<Note>, String> {
         let query = fold(query);
         let words: Vec<&str> = query.split_whitespace().collect();
-        let mut found: Vec<(usize, Note)> = vec![];
+        let mut found: Vec<(i64, Note)> = vec![];
         for note in self.list()? {
             let title = fold(&note.title);
-            let missing: Vec<&&str> = words.iter().filter(|w| !title.contains(**w)).collect();
+            let (mut missing, mut score) = (vec![], 0);
+            for word in &words {
+                match tier_match(word, &title) {
+                    Some(hit) => score += hit.score(),
+                    None => missing.push(*word),
+                }
+            }
             if !missing.is_empty() {
                 let Ok(text) = self.read(&note.id).map(|t| fold(&t)) else { continue };
-                if missing.iter().any(|w| !text.contains(**w)) {
+                if missing.iter().any(|w| !text.contains(w)) {
                     continue;
                 }
             }
-            found.push((missing.len(), note));
+            let band = if missing.is_empty() { 2 } else { i64::from(missing.len() < words.len()) };
+            found.push((band * 1_000_000 + score, note));
         }
-        // Stable, so newest first stays within each group.
-        found.sort_by_key(|(missing, _)| *missing);
+        // Stable, so equal ones stay newest first.
+        found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
         Ok(found.into_iter().map(|(_, note)| note).take(200).collect())
     }
 
@@ -208,11 +217,23 @@ impl Notes {
         Ok(name)
     }
 
-    /// A note as it is on another PC or in a backup.
+    /// A note as it is on another PC. The same file name is the same note there.
     pub fn put(&self, id: &str, text: &str) -> Result<(), String> {
         valid_title(stem(id))?;
         let path = files::inside(&self.folder, id)?;
         if path.exists() && self.read(id)? == text { Ok(()) } else { self.save(id, text) }
+    }
+
+    /// A note from a backup. A different note with that name stays, and this one gets a number.
+    pub fn restore(&self, id: &str, text: &str) -> Result<(), String> {
+        let title = valid_title(stem(id))?;
+        let here: BTreeMap<String, String> = files::list(&self.folder)?.into_iter().map(|f| (fold(&f.name), f.name)).collect();
+        let mut same_title = (1..).map_while(|n| here.get(&fold(&numbered(&title, n))));
+        // Restoring the same backup again adds nothing.
+        if same_title.any(|name| self.read(name).is_ok_and(|t| t == text)) {
+            return Ok(());
+        }
+        files::create(&self.folder, |n| numbered(&title, n), text).map(drop)
     }
 
     /// Goes to the Recycle Bin.
@@ -262,6 +283,9 @@ mod tests {
         assert_eq!((first.as_str(), second.as_str()), ("Untitled.md", "Untitled 2.md"));
         assert_eq!(notes.search("pao shop").unwrap()[0].title, "Shopping");
         assert!(notes.search("bread").unwrap().is_empty());
+        // Letters may be skipped in a title, not in the text.
+        assert_eq!(notes.search("shpng").unwrap()[0].title, "Shopping");
+        assert!(notes.search("mlk").unwrap().is_empty());
 
         let named = notes.rename(&second, "Plán").unwrap();
         assert_eq!(notes.rename(&first, "plan").unwrap(), "plan 2.md");
