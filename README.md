@@ -49,9 +49,9 @@ not made or endorsed by Tinycast's authors.
 admin rights needed. Installing with winget comes after that.
 
 Right now, the `main` branch only has the panel, its hotkey and its menu. The other features are in
-[open pull requests](https://github.com/RMoura98/niwcast/pulls) and land here once they are tested.
+[one pull request](https://github.com/RMoura98/niwcast/pull/72) and land here once they are tested.
 
-The first release opens with **Alt+Space**, or **Alt+Shift+Space** while another app such as Raycast uses that.
+The first release opens with **Alt+Space**.
 
 <details>
 <summary><b>Build it yourself</b></summary>
@@ -64,8 +64,7 @@ cd niwcast
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
 
-This builds Niwcast and starts it. Today's `main` opens with **Alt+Shift+Space**. More in the
-[development notes](docs/development.md).
+This builds Niwcast and starts it. The [development notes](docs/development.md) say which keys open today's `main`.
 
 </details>
 

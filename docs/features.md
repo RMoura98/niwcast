@@ -2,11 +2,11 @@
 
 Niwcast is in development. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
 sample content, and the table says so. Most of them are still in
-[open pull requests](https://github.com/RMoura98/niwcast/pulls), so a build of `main` doesn't have them yet.
+[one pull request](https://github.com/RMoura98/niwcast/pull/72), so a build of `main` doesn't have them yet.
 
 | Feature | What it does | State |
 |---|---|---|
-| Panel | Opens with a hotkey, closes with Esc, and has a menu of actions for every result | Works |
+| Panel | Opens with Alt+Space, closes with Esc, and has a menu of actions for every result | Works |
 | App search | Finds and opens desktop and Store apps, and learns which ones you use | Works |
 | Calculator | `20% off 50`, `5 km in miles`, `12 eur to nok` with daily exchange rates | Works |
 | Clipboard history | Search, pin and paste what you copied. Encrypted, and kept on your PC | Works |
@@ -17,8 +17,8 @@ sample content, and the table says so. Most of them are still in
 | Notes and snippets | Quick notes, and text you use often | Works, tested with sample content |
 | Calendar and widgets | Your next meetings, and small cards above the search | Works, tested with sample content |
 | AI chat | Ask a question from the panel | Works with a pretend model, not yet tried with a real one |
-| Settings | Hotkeys, aliases, looks and backup | Being tested |
-| Dictation | Turns speech into text on your PC | Being tested |
+| Settings | Hotkeys, aliases, looks and backup | Works, tested with sample content |
+| Dictation | Turns speech into text on your PC | Not yet tried with real speech |
 | Camera | A quick look at yourself before a call | Not tested yet |
 | Extensions | See the [README](../README.md#install) | Not in the first version |
 
@@ -35,12 +35,14 @@ Window management isn't planned for now, because Windows already has it built in
 
 | Key | Does |
 |---|---|
-| Alt+Space | Open or close Niwcast. Alt+Shift+Space while another app uses Alt+Space |
+| Alt+Space | Open or close Niwcast |
 | ↑ ↓ | Move |
 | Enter | Run the main action |
 | Ctrl+K | Show all actions |
 | Ctrl+, | Open settings |
 | Esc | Clear the text, go back, then close |
+
+If another app already uses Alt+Space, Niwcast opens with Alt+Shift+Space until it is free again.
 
 ## Where the logic comes from
 
