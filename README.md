@@ -86,8 +86,10 @@ Niwcast is free and stays free. If it earns a place on your PC, consider sponsor
 
 ## Privacy and code signing
 
-What Niwcast stores and when it goes online: [privacy policy](PRIVACY.md). Who builds and signs the setup file:
-[code signing policy](CODE_SIGNING.md).
+What Niwcast stores and when it goes online: [privacy policy](PRIVACY.md).
+
+We are applying for free code signing provided by [SignPath.io](https://about.signpath.io), with a certificate by
+[SignPath Foundation](https://signpath.org). Who builds and signs the setup file: [code signing policy](CODE_SIGNING.md).
 
 ## License
 
