@@ -48,7 +48,10 @@ not made or endorsed by Tinycast's authors.
 **The download is coming with the first release.** It will be one setup file for Windows 11: open it and you're done, no
 admin rights needed. Installing with winget comes after that.
 
-Once it runs, press **Alt+Space**. If another app, such as Raycast, already uses it, press **Alt+Shift+Space**.
+Right now, the `main` branch only has the panel, its hotkey and its menu. The other features are in
+[open pull requests](https://github.com/RMoura98/niwcast/pulls) and land here once they are tested.
+
+The first release opens with **Alt+Space**, or **Alt+Shift+Space** while another app such as Raycast uses that.
 
 <details>
 <summary><b>Build it yourself</b></summary>
@@ -61,7 +64,7 @@ cd niwcast
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
 
-This builds Niwcast and starts it. Add `-Installer` to make the setup file too. More in the
+This builds Niwcast and starts it. Today's `main` opens with **Alt+Shift+Space**. More in the
 [development notes](docs/development.md).
 
 </details>
