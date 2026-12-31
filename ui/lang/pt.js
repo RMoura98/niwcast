@@ -1470,7 +1470,7 @@ niwcast.language.add('pt', {
 "Open New Window":"Abrir nova janela",
 "Open Niwcast":"Abrir Niwcast",
 "Open Notes Folder (Ctrl+O)":"Abrir pasta de notas (Ctrl+O)",
-"Open Quick AI":"Abrir IA rápida",
+"Open Quick AI":"Abrir IA Rápida",
 "Open Quicklink":"Abrir link rápido",
 "Open Recycle Bin":"Abrir Lixeira",
 "Open Settings":"Abrir Ajustes",

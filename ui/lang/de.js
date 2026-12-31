@@ -1454,7 +1454,7 @@ niwcast.language.add('de', {
 "Open New Window":"Neues Fenster öffnen",
 "Open Niwcast":"Niwcast öffnen",
 "Open Notes Folder (Ctrl+O)":"Notizenordner öffnen (Ctrl+O)",
-"Open Quick AI":"Schnelle KI öffnen",
+"Open Quick AI":"Quick AI öffnen",
 "Open Quicklink":"Quicklink öffnen",
 "Open Recycle Bin":"Papierkorb öffnen",
 "Open Settings":"Einstellungen öffnen",
