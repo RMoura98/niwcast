@@ -23,7 +23,7 @@ impl Shell for AppShell {
         let state = self.state();
         let area = |id: &str, title: &str| Area { id: id.into(), title: title.into(), settings: json!({}), ..Area::default() };
         let mut all = vec![
-            Area { schema: general::schema(), settings: general::values(&state.settings()), ..area(GENERAL, "General") },
+            Area { schema: general::schema_for(&state.settings()), settings: general::values(&state.settings()), ..area(GENERAL, "General") },
             Area {
                 commands: state.results.own_commands(),
                 collections: own_collections(state.results.clipboard().is_some()),

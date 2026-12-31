@@ -42,6 +42,7 @@ const server = createServer((req, res) => {
   try {
     res.setHeader('content-type', types[extname(path)] ?? 'text/html');
     if (path === '/features/sample/view.js') return res.end(SAMPLE);
+    if (path === '/features/ai/view.js') return res.end('export function handOver(files) { window.done.push(["hand", files.map((f) => f.name)]); } export default {};');
     res.end(readFileSync(join(ui, path === '/' ? 'index.html' : path)));
   } catch { res.statusCode = 404; res.end(); }
 }).listen(0);
@@ -77,6 +78,8 @@ await page.addInitScript(() => {
       if (cmd === 'run') { window.done.push(['run', a.id, a.action, a.values]); return window.next?.shift() ?? { kind: 'refresh' }; }
       if (cmd === 'hide') window.done.push(['hide']);
       if (cmd === 'viewing') window.viewing = a.view;
+      if (cmd === 'slim') window.barNow = a;
+      if (cmd === 'drag') window.done.push(['drag', a.phase]);
       return null;
     } },
     event: { listen: async (n, fn) => { (listeners[n] ??= []).push(fn); return () => {}; } },
@@ -315,6 +318,82 @@ await key('Escape');
 assert.equal(await query(), '');
 assert.equal(await page.evaluate(() => document.body.classList.contains('slim')), true);
 step('the compact bar hides the cards, and one Escape returns to it');
+
+await page.evaluate(() => { window.info.compactWidgets = true; window.fire('look-changed'); });
+await settle();
+await open('root');
+await page.waitForTimeout(100);
+assert.deepEqual(await page.evaluate(() => window.barNow), { on: true, widgets: 68 });
+assert.equal(await page.$eval('#slots', (n) => getComputedStyle(n).display), 'none');
+assert.equal(await page.$eval('#card', (n) => getComputedStyle(n).visibility), 'visible');
+assert.equal(await page.$eval('#list', (n) => getComputedStyle(n).visibility), 'hidden');
+await page.screenshot({ path: join(shots, 'compact-widgets.png'), clip: { x: 0, y: 0, width: 750, height: 124 } });
+await done();
+await key('Enter', 'ArrowUp');
+const slimNow = () => page.evaluate(() => document.body.classList.contains('slim'));
+assert.equal(await slimNow(), true);
+assert.deepEqual(await done(), []);
+await key('ArrowDown');
+assert.equal(await slimNow(), false);
+assert.equal((await page.evaluate(() => window.barNow)).on, false);
+await key('Escape');
+assert.deepEqual(await page.evaluate(() => window.barNow), { on: true, widgets: 68 });
+await type('log');
+assert.equal(await slimNow(), false);
+await page.evaluate(() => { window.cards = false; });
+await open('root');
+await page.waitForTimeout(500);
+assert.deepEqual(await page.evaluate(() => window.barNow), { on: true, widgets: 0 });
+step('the compact bar can show the widgets, and shrinks when there are none');
+await page.evaluate(() => { window.info.compact = false; window.fire('look-changed'); });
+await settle();
+await open('root');
+
+// Dragging
+const header = async (x, y, dx, dy) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 4 }); await page.mouse.up(); await settle(); };
+await done();
+await header(300, 28, 60, 40);
+assert.deepEqual(await done(), []);
+await page.evaluate(() => { window.info.dragToMove = true; window.fire('look-changed'); });
+await settle();
+for (const x of [300, 28, 6]) {
+  await header(x, 28, 60, 40);
+  const phases = (await done()).map((d) => d[1]);
+  assert.deepEqual([phases[0], phases[1], phases.at(-1)], ['start', 'move', 'end']);
+}
+await header(300, 28, 1, 1);
+assert.deepEqual(await done(), []);
+assert.equal(await focus(), 'Search');
+await type('log');
+await header(300, 28, 60, 40);
+assert.deepEqual(await done(), []);
+step('the empty search bar drags the panel only when that is on, and a press alone is a click');
+
+// Icon style
+const tile = () => page.$eval('.icon.tile svg', (n) => getComputedStyle(n).backgroundImage);
+const dark = await tile();
+await page.evaluate(() => { window.info.iconStyle = 'colorful'; window.fire('look-changed'); });
+await settle();
+await open('root');
+assert.notEqual(await tile(), dark);
+await shot('icons-colorful');
+step('the icon tiles can be colourful in the dark look');
+
+// Pasting files
+const paste = (text) => page.evaluate((text) => {
+  const data = new DataTransfer();
+  data.items.add(new File(['x'], 'plan.pdf'));
+  if (text) data.setData('text/plain', text);
+  document.querySelector('#query').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}, text);
+await done();
+await paste('cells');
+await settle();
+assert.deepEqual(await done(), []);
+await paste('');
+await settle();
+assert.deepEqual((await done()).map((d) => d.slice(0, 3)), [['hand', ['plan.pdf']], ['run', 'f:ai/quick-ai', 'open']]);
+step('a pasted file goes to Quick AI, and text beside a picture stays text');
 
 // The message at the bottom of the screen
 const note = await browser.newPage({ viewport: { width: 460, height: 56 }, deviceScaleFactor: 2 });
