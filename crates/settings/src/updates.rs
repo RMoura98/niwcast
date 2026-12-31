@@ -2,8 +2,8 @@
 //! Ported from Tinycast (AGPL-3.0): Features/Updates/Model/{AppVersion,ReleaseFeed}.swift and
 //! Service/{UpdateDownloader,UpdateSignature,UpdateInstaller}.swift. In place of an app in a zip, this runs Niwcast's setup file.
 //!
-//! Off until there is a public place for releases: set [`FEED`] and [`KEY`] together. `examples/sign_update.rs` makes the
-//! key and the signatures.
+//! Off while [`KEY`] is `None`. `examples/sign_update.rs` makes the key and the signatures, and `.github/workflows/release.yml`
+//! signs each release with it.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
 use niwcast_feature::Result;
@@ -11,10 +11,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{fmt, fs, io::{Read, Write}, path::{Path, PathBuf}, time::Duration};
 
-/// GitHub's list of releases, such as `https://api.github.com/repos/<owner>/<repo>/releases`. The repository is private
-/// and has none, so this is off.
-pub const FEED: Option<&str> = None;
-/// The public half of the update key, in base64.
+/// GitHub's list of releases.
+pub const FEED: &str = "https://api.github.com/repos/RMoura98/niwcast/releases";
+/// The public half of the update key, in base64. Installed copies only accept updates signed with the other half.
 pub const KEY: Option<&str> = None;
 /// Setup files are only fetched from here.
 const DOWNLOADS: &str = "https://github.com/";
@@ -34,7 +33,7 @@ pub struct Source {
 impl Source {
     /// `None` while updates aren't set up.
     pub fn official() -> Option<Self> {
-        Some(Self { feed: FEED?.into(), downloads: DOWNLOADS.into(), key: public_key(KEY?)?, first_look: std::time::Duration::from_secs(30) })
+        Some(Self { feed: FEED.into(), downloads: DOWNLOADS.into(), key: public_key(KEY?)?, first_look: std::time::Duration::from_secs(30) })
     }
 }
 
@@ -142,6 +141,12 @@ pub fn signed_text(version: &Version, file: &[u8; 32]) -> String {
     format!("niwcast-update\n{version}\n{hex}\n")
 }
 
+/// Whether `signature`, the text of a `.sig` file, was made for this version of this file.
+pub fn is_signed(key: &VerifyingKey, version: &Version, file: &[u8; 32], signature: &str) -> bool {
+    let bytes = STANDARD.decode(signature.trim()).ok().and_then(|b| Signature::from_slice(&b).ok());
+    bytes.is_some_and(|s| key.verify_strict(signed_text(version, file).as_bytes(), &s).is_ok())
+}
+
 /// Downloads the setup file and checks its signature. `progress` answers whether to go on.
 pub fn download(source: &Source, release: &Release, folder: &Path, mut progress: impl FnMut(u64, u64) -> bool) -> Result<PathBuf> {
     // Whatever an earlier try left.
@@ -150,10 +155,7 @@ pub fn download(source: &Source, release: &Release, folder: &Path, mut progress:
     let path = folder.join(format!("Niwcast_{}{SETUP}", release.version));
     let result = fetch(&release.signature).and_then(|signature| {
         let hash = receive(release, &path, &mut progress)?;
-        let bytes = STANDARD.decode(signature.trim()).ok().and_then(|b| Signature::from_slice(&b).ok());
-        let text = signed_text(&release.version, &hash);
-        let good = bytes.is_some_and(|s| source.key.verify_strict(text.as_bytes(), &s).is_ok());
-        good.then_some(()).ok_or_else(|| "The downloaded update isn't signed by Niwcast. Nothing was installed.".to_string())
+        is_signed(&source.key, &release.version, &hash, &signature).then_some(()).ok_or_else(|| "The downloaded update isn't signed by Niwcast. Nothing was installed.".to_string())
     });
     match result {
         Ok(()) => Ok(path),
@@ -221,6 +223,14 @@ mod tests {
         assert_eq!(found("0.1.0").as_deref(), Some("0.2.0"));
         assert_eq!(found("0.2.0"), None);
         assert!(newer("{}", "0.1.0", DOWNLOADS).is_err());
-        assert!(Source::official().is_none(), "nothing is published yet");
+    }
+
+    #[test]
+    fn this_build_is_set_up_right() {
+        assert_eq!(Source::official().is_some(), KEY.is_some(), "KEY can be read");
+        // With two different versions, an updated copy would offer the same update again.
+        let app: serde_json::Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap();
+        assert_eq!(app["version"], env!("CARGO_PKG_VERSION"));
+        assert!(!Version::parse(env!("CARGO_PKG_VERSION")).unwrap().is_beta());
     }
 }

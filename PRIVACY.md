@@ -26,6 +26,8 @@ memory, and never saves or sends them.
 
 ## When Niwcast goes online
 
+- **Updates:** asks GitHub for the list of Niwcast's versions when it starts and about every 12 hours. An update is downloaded
+  only when you ask for it. To stop the checks, turn off **Automatically check for updates** in Settings.
 - **Currency conversions:** typing one downloads the day's rates from the European Central Bank. What you typed isn't sent.
 - **Weather card:** sends the position of the city you chose to MET Norway.
 - **Flight card:** sends the flight number, the date and your own key to AeroDataBox, through api.market.
@@ -43,7 +45,7 @@ Microsoft if it is missing.
 
 ## Your control
 
-Niwcast goes online only for the features you use. You can turn clipboard history off, and delete your clipboard history,
+Apart from the update check, Niwcast goes online only for the features you use. You can turn clipboard history off, and delete your clipboard history,
 calculations, notes, snippets and chats in Niwcast.
 
 Questions? [Open an issue on GitHub](https://github.com/RMoura98/niwcast/issues). Issues are public, so leave out anything

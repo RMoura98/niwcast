@@ -84,6 +84,11 @@ Niwcast is free and stays free. If it earns a place on your PC, consider sponsor
   <a href="https://github.com/sponsors/RMoura98"><img alt="Sponsor Niwcast on GitHub" src="https://shieldcn.dev/badge/SUPPORT-NIWCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;labelTextColor=768390&amp;valueColor=3B82F6&amp;logoColor=3B82F6"></a>
 </p>
 
+## Privacy and code signing
+
+What Niwcast stores and when it goes online: [privacy policy](PRIVACY.md). Who builds and signs the setup file:
+[code signing policy](CODE_SIGNING.md).
+
 ## License
 
 Niwcast is licensed under the [AGPL-3.0 license](LICENSE), like Tinycast. Parts are Copyright (C) 2026 Abue Ammar.

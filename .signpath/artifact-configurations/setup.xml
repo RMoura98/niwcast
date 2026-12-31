@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "setup": the second request in .github/workflows/release.yml. The programs inside were signed
+     by the first one, because SignPath can't open this kind of setup file. Paste it into the SignPath project as well. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Niwcast_${version}_x64-setup.exe" product-name="Niwcast" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
