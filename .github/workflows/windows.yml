@@ -1,69 +1,83 @@
-# Tries Niwcast on a Windows machine at GitHub. Windows minutes cost ten times as much as Linux ones, so nothing here runs by
-# itself: push the commit to test to a branch named `cloud-test/screen`, or `cloud-test/all` for the automated tests as well.
+# Tests Niwcast on GitHub's Windows machines, on made-up content: the automated tests, every feature without a window, and the real app on
+# screen with real keys and clicks. Each script has a machine of its own. Reports and pictures are kept with the run for two weeks.
+# docs/development.md says what only a person's PC can show.
 name: Windows
 on:
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', '.github/FUNDING.yml']
   push:
-    branches: ['cloud-test/**']
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', '.github/FUNDING.yml']
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: windows
+  group: windows-${{ github.ref }}
   cancel-in-progress: true
+defaults: { run: { shell: powershell } }
 jobs:
-  try:
+  build:
     runs-on: windows-2025
-    timeout-minutes: 45
-    defaults: { run: { shell: powershell } }
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        id: cache
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target/release
             !target/release/bundle
-          key: release-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: release-${{ hashFiles('Cargo.lock') }}-
-      - name: Build
-        run: ./run.ps1 -NoStart
-      # Saved even if a check fails later, once for each Cargo.lock.
-      - uses: actions/cache/save@v6
-        if: steps.cache.outputs.cache-matched-key == ''
+          key: release-${{ hashFiles('Cargo.lock') }}
+      - run: ./run.ps1 -NoStart
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs
+          path: |
+            target/release/*.exe
+            target/release/*.dll
+          if-no-files-found: error
+          retention-days: 3
+
+  automated:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-            target/release
-            !target/release/bundle
-          key: release-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-      - name: Automated tests
-        if: endsWith(github.ref, '/all') && !cancelled()
-        run: |
-          cmd /c "cargo test --workspace --locked --no-fail-fast 2>&1" | Tee-Object logs\tests.txt
+            target/debug
+            !target/debug/incremental
+          key: debug-${{ hashFiles('Cargo.lock') }}
+      - run: |
+          cmd /c "cargo test --workspace --locked --no-fail-fast 2>&1"
           exit $LASTEXITCODE
+        env: { CARGO_PROFILE_DEV_DEBUG: 0 }
+
+  app:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { script: prove-quiet, folder: quiet }
+          - { script: prove, folder: proof, more: -App Notepad -AppProcess notepad } # A server has no Calculator app.
+          - { script: prove-windows, folder: windows }
+          - { script: prove-areas, folder: areas }
+          - { script: prove-languages, folder: languages }
+    name: ${{ matrix.script }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: programs, path: target/release }
       - name: Screen size
+        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "$_" }; Start-Sleep 2
+      - run: ./scripts/${{ matrix.script }}.ps1 ${{ matrix.more }}
+      - uses: actions/upload-artifact@v7
         if: '!cancelled()'
-        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }; Start-Sleep 2
-      - name: Windows and shortcuts
-        if: '!cancelled()'
-        timeout-minutes: 8
-        run: ./scripts/prove-windows.ps1
-      - name: Launcher
-        if: '!cancelled()'
-        timeout-minutes: 8
-        run: ./scripts/prove.ps1 -App Notepad -AppProcess notepad
-      # One branch with only the newest results: reports and pictures of the cloud machine's screen.
-      - name: Hand over the results
-        if: '!cancelled()'
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $to = Join-Path $env:RUNNER_TEMP results; New-Item -ItemType Directory $to | Out-Null
-          Copy-Item logs\windows, logs\proof, logs\build.log, logs\tests.txt $to -Recurse -ErrorAction SilentlyContinue
-          Set-Content "$to\commit.txt" "${{ github.sha }} run ${{ github.run_id }}"
-          Set-Location $to; git init -q -b cloud-results
-          git config user.name 'github-actions[bot]'; git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A; git commit -q -m 'Results from the cloud machine'
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" cloud-results
-          exit $LASTEXITCODE
+        with: { name: 'results-${{ matrix.folder }}', path: 'logs/${{ matrix.folder }}', retention-days: 14 }
