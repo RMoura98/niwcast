@@ -404,11 +404,13 @@ fn main() {
                 if let Some(window) = window {
                     window.started();
                 }
-                // Someone who starts Niwcast wants to see it. Windows does so at login.
-                let by_hand = !welcomes && !std::env::args().any(|a| a == niwcast_settings::AT_LOGIN);
+                // Someone who starts Niwcast wants to see it. At login it stays out of the way, even while another
+                // program holds its shortcut: the panel says so when it is opened.
+                let at_login = std::env::args().any(|a| a == niwcast_settings::AT_LOGIN);
+                let wanted = !welcomes || !state.problems().is_empty() || std::env::args().any(|a| a == "--show");
                 match (link_in(std::env::args()), window) {
                     (Some(link), Some(window)) => window.open_link(&link),
-                    _ if by_hand || !state.problems().is_empty() || std::env::args().any(|a| a == "--show") => {
+                    _ if wanted && !at_login => {
                         panel::show(&handle, "startup");
                     }
                     _ => {}

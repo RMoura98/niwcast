@@ -31,7 +31,7 @@ $env:NIWCAST_DATA = $data
 # Which shortcut this run may press. Alt+Space may belong to another program on this PC, which must not notice the test.
 $hold = {
     param($mods, $key)
-    $p = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(@"
+    $p = Start-Process (Get-Process -Id $PID).Path -PassThru @hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(@"
 Add-Type -Name K -Namespace H -MemberDefinition '[DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint m, uint k);'
 if (-not [H.K]::RegisterHotKey([IntPtr]::Zero, 1, $mods, $key)) { exit 3 }
 Start-Sleep 40
@@ -46,17 +46,15 @@ Part 'The shortcut is taken' {
     Note "      Alt+Space was $(if ($free) { 'free, so this test held it' } else { 'held by another program' })"
     if (-not $free) {
         Start-App $null
-        Shot '1-taken-message'
         Press Alt Shift Space
         Check 'Alt+Shift+Space opens the panel while another program holds Alt+Space' (Wait-For { Shows 'Niwcast' })
-        Start-Sleep -Milliseconds 400; Close-Panel
+        Start-Sleep -Milliseconds 500; Shot '1-taken-message'; Close-Panel
         # The way back is tried with a shortcut that nobody uses.
         $holder = & $hold 3 0x78
         $want = 'Ctrl', 'Alt', 'F9'; $settings = '{"hotkey":"Ctrl+Alt+F9","defaults":2}'
         if ($holder.HasExited) { throw 'Ctrl+Alt+F9 is taken too.' }
     } else { $want = 'Alt', 'Space'; $settings = $null }
     Start-App $settings
-    Shot '1-held-message'
     Press Alt Shift Space
     Check 'Alt+Shift+Space opens the panel meanwhile' (Wait-For { Shows 'Niwcast' })
     Start-Sleep -Milliseconds 500; Shot '1-held-panel'; Close-Panel

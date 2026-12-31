@@ -4,6 +4,8 @@ Set-Content $report "Niwcast $script:about, $(Get-Date -Format s)" -Encoding utf
 . (Join-Path $PSScriptRoot 'keys.ps1')
 $script:failed = 0; $script:passed = 0; $script:proc = $null; $script:target = $null; $script:clip = $null; $script:model = $null
 
+$hidden = @{}; if ($env:SystemRoot) { $hidden.WindowStyle = 'Hidden' }
+
 function Note($t) { Write-Host $t; Add-Content $report $t -Encoding utf8 }
 function Check($name, [bool]$ok, $extra = '') {
     if ($ok) { $script:passed++ } else { $script:failed++ }
