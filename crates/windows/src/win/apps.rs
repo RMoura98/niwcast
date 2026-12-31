@@ -90,6 +90,8 @@ fn add_shortcuts(apps: &mut Vec<App>, folders: &[String]) {
     // By name and by program: when the shortcut arrived, the oldest first. An update may add another.
     let mut arrived: HashMap<String, u64> = HashMap::new();
     for dir in folders {
+        // The shell refuses a path with `/` in it, which someone may type.
+        let dir = &dir.replace('/', "\\");
         collect_shortcuts(Path::new(dir), 0, &mut files);
         collect_programs(Path::new(dir), 0, &mut files);
     }
