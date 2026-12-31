@@ -1,6 +1,6 @@
 # Features
 
-Version 0.1.0 is the first release. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
+This is the state of version 0.2.0. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
 sample content, and the table says so.
 
 | Feature | What it does | State |
@@ -17,7 +17,8 @@ sample content, and the table says so.
 | Calendar and widgets | Your next meetings, and small cards above the search | Works, tested with sample content |
 | AI chat | Ask a question from the panel | Works with a pretend model, not yet tried with a real one |
 | Settings | Hotkeys, aliases, looks and backup | Works, tested with sample content |
-| Languages | English, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian and Simplified Chinese. Follows Windows, or your choice | Not tested on Windows yet |
+| Languages | English, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian and Simplified Chinese. Follows Windows, or your choice | Works. No native speaker has checked the texts yet |
+| Updates | Tells you about a new version and installs it when you ask. Looks for one about every 12 hours, which you can turn off | New in 0.2.0 |
 | Dictation | Turns speech into text on your PC | Not yet tried with real speech |
 | Camera | A quick look at yourself before a call | Not tested yet |
 | Extensions | See the [README](../README.md#install) | Not in the first version |
