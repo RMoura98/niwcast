@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rmoura98.github.io/niwcast-website/roadmap.html"><img alt="Status: in development" src="https://shieldcn.dev/badge/STATUS-IN%20DEVELOPMENT.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Hammer&amp;labelTextColor=768390&amp;valueColor=3B82F6"></a>
+  <a href="https://github.com/RMoura98/niwcast/releases/latest"><img alt="Latest release" src="https://shieldcn.dev/github/release/RMoura98/niwcast.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;label=RELEASE&amp;logo=lu:Tag&amp;labelTextColor=768390&amp;valueColor=3B82F6"></a>
   <a href="https://github.com/abue-ammar/tinycast"><img alt="Inspired by Tinycast" src="https://shieldcn.dev/badge/INSPIRED%20BY-TINYCAST.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Sparkles&amp;labelTextColor=768390&amp;valueColor=8B5CF6"></a>
   <a href="https://github.com/sponsors/RMoura98"><img alt="Sponsor Niwcast" src="https://shieldcn.dev/badge/SPONSOR-RMOURA98.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;labelTextColor=768390&amp;valueColor=EC4899"></a>
   <br>
@@ -45,8 +45,11 @@ not made or endorsed by Tinycast's authors.
 
 ## Install
 
-**The download is coming with the first release.** It will be one setup file for Windows 11: open it and you're done, no
-admin rights needed. Installing with winget comes after that.
+**[Download Niwcast for Windows 11](https://github.com/RMoura98/niwcast/releases/latest)**. Get the setup file from that
+page and open it. No admin rights needed.
+
+Windows may say the publisher is unknown, because the setup file isn't signed yet. Choose **More info**, then
+**Run anyway**.
 
 Press **Alt+Space** to open it.
 

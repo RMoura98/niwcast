@@ -1,6 +1,6 @@
 # Features
 
-Niwcast is in development. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
+Version 0.1.0 is the first release. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
 sample content, and the table says so.
 
 | Feature | What it does | State |
