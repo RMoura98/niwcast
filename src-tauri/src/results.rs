@@ -1,6 +1,6 @@
 //! Turns what was typed into rows, and runs the row that was picked.
 use crate::{
-    features::Features,
+    features::{toast, Features},
     log::Log,
     calculations, clips, panel, paths,
     region,
@@ -35,11 +35,18 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 const RESULTS: usize = 30;
-const RESCAN_AFTER: Duration = Duration::from_secs(300);
+/// Apps are read each time the panel opens, but not twice in a row.
+const RESCAN_AFTER: Duration = Duration::from_secs(3);
+/// Some uninstallers remove their shortcuts a little after they say they are done.
+const RESCAN_LATE: Duration = Duration::from_secs(15);
+/// An app that went longer ago than this didn't go because of the uninstaller that just ended.
+const GONE_FOR: Duration = Duration::from_secs(1800);
 /// Programs without an icon this large give a smaller one, which the panel centres.
 const ICON_SIZE: u32 = 64;
+/// Also the preview of a picture the panel can't draw itself, such as a photo from an iPhone.
+const CLIP_ICON_SIZE: u32 = 256;
 /// Clipboard entries listed at once. Searching reaches the older ones.
-const CLIPS: usize = 300;
+const CLIPS: usize = 1000;
 /// Commands for one quicklink each, there for their hotkeys. Search finds the quicklinks themselves.
 const SINGLE_LINK: &str = "f:quicklinks/link.";
 
@@ -86,6 +93,7 @@ pub fn act(id: &str) -> Action {
         "copy-deeplink" => ("Copy Deeplink", "Ctrl+Shift+C"),
         "reset-ranking" => ("Reset Ranking", ""),
         "hide" => ("Hide from Search", "Ctrl+Shift+H"),
+        "new-window" => ("Open New Window", "Ctrl+N"),
         "restart-app" => ("Restart Application", "Ctrl+R"),
         "quit-app" => ("Quit Application", "Ctrl+Shift+Q"),
         "force-quit-app" => ("Force Quit Application", "Ctrl+Alt+Shift+Q"),
@@ -127,7 +135,10 @@ pub(crate) struct Shared {
     pub app: AppHandle,
     pub engine: Mutex<Engine>,
     pub apps: RwLock<HashMap<String, windows::App>>,
+    /// When the last scan ended. The lock is held during one, so there is one at a time.
     scanned: Mutex<Option<Instant>>,
+    /// Apps that a scan no longer found, since when, and their program.
+    gone: Mutex<HashMap<String, (Instant, Option<String>)>>,
     app_items: Mutex<Vec<Item>>,
     /// Pages of the Windows Settings app.
     pages: Vec<windows::SettingsPage>,
@@ -167,12 +178,93 @@ impl Shared {
         lock(&self.clipboard).as_ref().map(|(history, _)| history.clone())
     }
 
+    /// However short ago the last time was, and after one that is still going.
+    fn read_apps_now(&self, app: &AppHandle) {
+        let mut scanned = lock(&self.scanned);
+        self.read_apps(app, scanned.is_none());
+        *scanned = Some(Instant::now());
+    }
+
+    /// Call with `scanned` locked.
+    fn read_apps(&self, app: &AppHandle, first: bool) {
+        let start = Instant::now();
+        let folders = app.state::<App>().settings().app_folders;
+        let folders: Vec<String> = folders.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+        let mut found = windows::installed_apps_and(&folders);
+        if let Some(names) = paths::sample_apps() {
+            found.retain(|a| names.contains(&a.name.to_lowercase()));
+        }
+        let before = self.apps.read().unwrap_or_else(|e| e.into_inner()).clone();
+        // Windows didn't answer. The apps can't all have gone.
+        let none = |kind: AppKind| before.values().any(|a| a.kind == kind) && !found.iter().any(|a| a.kind == kind);
+        if none(AppKind::Store) || none(AppKind::Desktop) {
+            return;
+        }
+        date_new_apps(&mut found, (!first).then_some(&before), now() as u64);
+        let store = found.iter().filter(|a| a.kind == AppKind::Store).count();
+        let items: Vec<Item> = found
+            .iter()
+            .map(|a| Item {
+                id: format!("app:{}", a.id),
+                title: a.name.clone(),
+                subtitle: a.subtitle.clone(),
+                alternate_titles: a.other_names.clone(),
+                keywords: a.keywords.clone(),
+                installed_at: a.installed_at.map(|at| at as f64),
+                priority: 4,
+                ..Item::default()
+            })
+            .collect();
+        let count = found.len();
+        let found: HashMap<String, windows::App> = found.into_iter().map(|a| (format!("app:{}", a.id), a)).collect();
+        if !first && found == before {
+            return;
+        }
+        {
+            let mut gone = lock(&self.gone);
+            gone.retain(|id, _| !found.contains_key(id));
+            gone.extend(before.into_iter().filter(|(id, _)| !found.contains_key(id)).map(|(id, a)| (id, (Instant::now(), a.path))));
+        }
+        *self.apps.write().unwrap_or_else(|e| e.into_inner()) = found;
+        *lock(&self.app_items) = items;
+        let state = app.state::<App>();
+        state.features.refresh_settings_window(app);
+        self.refresh_items(&state.features);
+        state.log.write(format!("apps found={count} store={store} ms={}", start.elapsed().as_millis()));
+        let _ = app.emit("results-changed", "root");
+    }
+
+    fn forget_gone(&self, features: &Features) {
+        let mut gone = std::mem::take(&mut *lock(&self.gone));
+        // One whose program is still there has only lost its shortcut.
+        gone.retain(|_, (at, path)| at.elapsed() < GONE_FOR && !path.as_ref().is_some_and(|p| Path::new(p).exists()));
+        if gone.is_empty() {
+            return;
+        }
+        {
+            let mut engine = lock(&self.engine);
+            for id in gone.keys() {
+                engine.usage.reset(id);
+                if engine.favorites.contains(id) {
+                    engine.favorites.toggle(id);
+                }
+            }
+        }
+        self.save_memory();
+        if let Some(window) = features.settings_window() {
+            gone.keys().for_each(|id| window.forget(&command_key(id)));
+        }
+        self.refresh_items(features);
+        let _ = self.app.emit("results-changed", "root");
+    }
+
     fn refresh_items(&self, features: &Features) {
         let mut items = command_items(&self.app.state::<App>().settings(), &features.commands());
         items.extend(lock(&self.app_items).iter().cloned());
         items.extend(self.pages.iter().map(|p| Item {
             id: format!("win:{}", p.id),
             title: p.name.clone(),
+            alternate_titles: p.other_names.clone(),
             keywords: p.keywords.clone(),
             priority: 2,
             ..Item::default()
@@ -219,9 +311,10 @@ impl Results {
             app: app.clone(),
             engine: Mutex::new(engine),
             apps: RwLock::default(),
-            scanned: Mutex::new(None),
+            scanned: Mutex::default(),
+            gone: Mutex::default(),
             app_items: Mutex::default(),
-            pages: windows::settings_pages(),
+            pages: windows::settings_pages(&language),
             clipboard: Mutex::default(),
             before: AtomicIsize::new(0),
             target: Mutex::default(),
@@ -373,8 +466,8 @@ impl Results {
 
     /// The folders to look for apps in changed.
     pub fn rescan(&self, app: &AppHandle) {
-        *lock(&self.0.scanned) = None;
-        self.scan(app);
+        let (shared, app) = (self.0.clone(), app.clone());
+        std::thread::spawn(move || shared.read_apps_now(&app));
     }
 
     pub fn has_ranking(&self) -> bool {
@@ -428,42 +521,28 @@ impl Results {
 
     /// Reads the installed apps in the background, unless that was done moments ago.
     pub fn scan(&self, app: &AppHandle) {
-        {
-            let mut scanned = lock(&self.0.scanned);
-            if scanned.is_some_and(|at| at.elapsed() < RESCAN_AFTER) {
-                return;
-            }
-            *scanned = Some(Instant::now());
-        }
         let (shared, app) = (self.0.clone(), app.clone());
         std::thread::spawn(move || {
-            let start = Instant::now();
-            let folders = app.state::<App>().settings().app_folders;
-            let folders: Vec<String> = folders.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
-            let mut found = windows::installed_apps_and(&folders);
-            if let Some(names) = paths::sample_apps() {
-                found.retain(|a| names.contains(&a.name.to_lowercase()));
+            // Another one is at it.
+            let Ok(mut scanned) = shared.scanned.try_lock() else { return };
+            if scanned.is_none_or(|at| at.elapsed() >= RESCAN_AFTER) {
+                shared.read_apps(&app, scanned.is_none());
+                *scanned = Some(Instant::now());
             }
-            let store = found.iter().filter(|a| a.kind == AppKind::Store).count();
-            let mut items: Vec<Item> = vec![];
-            items.extend(found.iter().map(|a| Item {
-                id: format!("app:{}", a.id),
-                title: a.name.clone(),
-                subtitle: a.subtitle.clone(),
-                keywords: a.keywords.clone(),
-                priority: 4,
-                ..Item::default()
-            }));
-            let count = found.len();
-            *shared.apps.write().unwrap_or_else(|e| e.into_inner()) =
-                found.into_iter().map(|a| (format!("app:{}", a.id), a)).collect();
-            *lock(&shared.app_items) = items;
-            app.state::<App>().features.refresh_settings_window(&app);
-            shared.refresh_items(&app.state::<App>().features);
-            app.state::<App>()
-                .log
-                .write(format!("apps found={count} store={store} ms={}", start.elapsed().as_millis()));
-            let _ = app.emit("results-changed", "root");
+        });
+    }
+
+    /// Whatever Niwcast's own uninstaller removed takes its shortcut, alias, ranking and place among the favorites along.
+    /// An app that went any other way keeps them, since it may only be updating.
+    /// Ported from Tinycast (AGPL-3.0): Tinycast/Features/Uninstall/UI/UninstallCoordinator.swift
+    pub fn after_uninstall(&self, app: &AppHandle) {
+        let (shared, app) = (self.0.clone(), app.clone());
+        std::thread::spawn(move || {
+            for wait in [Duration::ZERO, RESCAN_LATE] {
+                std::thread::sleep(wait);
+                shared.read_apps_now(&app);
+                shared.forget_gone(&app.state::<App>().features);
+            }
         });
     }
 
@@ -841,7 +920,7 @@ impl Results {
 
     pub(crate) fn clip(&self, id: &str) -> Option<ClipItem> {
         let history = self.0.history()?;
-        history.search("", ClipFilter::All).into_iter().find(|c| c.id == id)
+        history.get(id)
     }
 
     pub fn clip_detail(&self, id: &str) -> Option<serde_json::Value> {
@@ -867,7 +946,13 @@ impl Results {
             features.icon(rest)?
         } else if let Some(clip) = id.strip_prefix("clip:") {
             let item = self.clip(clip)?;
-            return clips::picture(&item, self.0.history()?.image_png(clip));
+            if let Some(picture) = clips::picture(&item, self.0.history()?.image_png(clip)) {
+                return Some(picture);
+            }
+            if item.kind != ClipKind::File {
+                return None;
+            }
+            windows::file_png(&item.text, CLIP_ICON_SIZE)?
         } else {
             let app = self.0.apps.read().unwrap_or_else(|e| e.into_inner()).get(id)?.clone();
             windows::icon_png(&app, ICON_SIZE)?
@@ -911,9 +996,11 @@ impl Results {
                     "folder" => show_in_folder(found.path.as_deref().ok_or("This app has no folder.")?)?,
                     "copy-path" => windows::set_clipboard_text(found.path.as_deref().ok_or("This app has no path.")?)?,
                     "admin" => windows::launch_as_admin(&found)?,
+                    "new-window" => windows::launch(&found)?,
+                    _ if self.bring_forward(id) => {}
                     _ => windows::launch(&found)?,
                 }
-                if matches!(action, "open" | "admin") {
+                if matches!(action, "open" | "new-window" | "admin") {
                     self.used(query, id, learns);
                 }
                 Ok(Outcome::Close)
@@ -957,7 +1044,8 @@ impl Results {
                     let engine = lock(&self.0.engine);
                     engine.emoji().get(rest).map(|e| e.with_tone(engine.skin_tone)).ok_or("That emoji is not known.")?
                 };
-                windows::set_clipboard_text(&text)?;
+                // As in Tinycast, it doesn't push a copy down the history.
+                windows::set_clipboard_text_unrecorded(&text)?;
                 self.used("", rest, learns);
                 match action {
                     "copy" => Ok(Outcome::Close),
@@ -983,10 +1071,10 @@ impl Results {
                     }
                     // Its page asks first, or has a window of its own. None of these may end in a paste.
                     "delete-all" | "edit" | "quick-look" => Err("Open Clipboard History for that.".into()),
-                    "copy-text" => match history.text_inside(rest)? {
-                        text if text.trim().is_empty() => Ok(Outcome::Status("No text found".into())),
-                        text => windows::set_clipboard_text(&text).map(|_| Outcome::Close),
-                    },
+                    "copy-text" => {
+                        copy_text_inside(app, history, rest);
+                        Ok(Outcome::Close)
+                    }
                     "plain" => {
                         history.copy_plain(rest)?;
                         self.paste(app)
@@ -1130,7 +1218,11 @@ impl Results {
                 let target = if open { self.before() } else { windows::focused_window() };
                 panel::hide(app, "paste");
                 let pasted = history.paste_next(target)?;
-                Ok(if pasted { Outcome::Close } else { Outcome::Status("Nothing left to paste".into()) })
+                if !pasted {
+                    // The panel is closed by now, so its own line at the bottom would go unseen.
+                    toast(app, "Nothing left to paste");
+                }
+                Ok(Outcome::Close)
             }
             "log" => open_file(state.log.path()),
             "quit" => {
@@ -1330,6 +1422,38 @@ pub(crate) fn favorite_key(row: &str) -> Option<&str> {
     }
 }
 
+/// Copy Text. Reading can take seconds, so the panel makes way and messages say how it goes.
+/// Ported from Tinycast (AGPL-3.0): `copyImageText` in Tinycast/Features/Clipboard/UI/ClipboardCoordinator.swift
+fn copy_text_inside(app: &AppHandle, history: ClipboardHistory, id: &str) {
+    panel::hide(app, "action");
+    toast(app, "Reading text…");
+    let (app, id, before) = (app.clone(), id.to_owned(), windows::clipboard_change());
+    std::thread::spawn(move || {
+        let said = match history.text_inside(&id) {
+            Ok(text) if text.trim().is_empty() => "No text found",
+            // Something copied meanwhile is newer than what was asked for here.
+            Ok(_) if windows::clipboard_change() != before => "Clipboard changed, text not copied",
+            Ok(text) if windows::set_clipboard_text(&text).is_ok() => "Copied text",
+            other => {
+                app.state::<App>().log.write(format!("copy text failed: {}", other.err().unwrap_or("the clipboard is busy".into())));
+                "Couldn’t read the text"
+            }
+        };
+        toast(&app, said);
+    });
+}
+
+/// Fills in when apps came that Windows gives no date for. `before` is None at the first scan, which can't tell.
+fn date_new_apps(found: &mut [windows::App], before: Option<&HashMap<String, windows::App>>, now: u64) {
+    let Some(before) = before else { return };
+    let known = |a: &windows::App| before.get(&format!("app:{}", a.id));
+    // Many at once were there all along, and Windows left them out the last time.
+    let some_new = (1..=3).contains(&found.iter().filter(|a| a.installed_at.is_none() && known(a).is_none()).count());
+    for app in found.iter_mut().filter(|a| a.installed_at.is_none()) {
+        app.installed_at = known(app).map_or(some_new.then_some(now), |known| known.installed_at);
+    }
+}
+
 /// The error comes with whether the PC seems to be offline, which is tried again sooner.
 fn download(url: &str) -> Result<String, (bool, String)> {
     let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).build();
@@ -1385,5 +1509,25 @@ mod tests {
         ] {
             assert_eq!((command_key(row).as_str(), row_of(key).as_str()), (key, row));
         }
+    }
+
+    #[test]
+    fn only_apps_that_just_came_get_a_date() {
+        use super::*;
+        let app = |id: &str| windows::App { id: id.into(), ..windows::App::default() };
+        let list = |apps: &[windows::App]| apps.iter().map(|a| (format!("app:{}", a.id), a.clone())).collect::<HashMap<_, _>>();
+        let mut found = [app("a"), app("b")];
+        date_new_apps(&mut found, None, 9);
+        assert_eq!(found[0].installed_at, None);
+        let before = list(&found[..1]);
+        date_new_apps(&mut found, Some(&before), 9);
+        assert_eq!((found[0].installed_at, found[1].installed_at), (None, Some(9)));
+        let before = list(&found);
+        let mut again = [app("a"), app("b")];
+        date_new_apps(&mut again, Some(&before), 50);
+        assert_eq!(again[1].installed_at, Some(9));
+        let mut many = ["c", "d", "e", "f"].map(app);
+        date_new_apps(&mut many, Some(&before), 50);
+        assert!(many.iter().all(|a| a.installed_at.is_none()));
     }
 }

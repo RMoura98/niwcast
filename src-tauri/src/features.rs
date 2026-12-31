@@ -29,7 +29,8 @@ const AREAS: &[(&str, Create)] = &[
     ("notes-snippets", niwcast_notes_snippets::create),
     ("quicklinks", niwcast_quicklinks::create),
     ("dictation", niwcast_dictation::create),
-    ("extensions", niwcast_extensions::create),
+    // Not in the first version. With this line back the area runs again, and Settings needs its old page: see crates/extensions/README.md.
+    // ("extensions", niwcast_extensions::create),
     ("ai", niwcast_ai::create),
     ("calendar-widgets", niwcast_calendar_widgets::create),
 ];
@@ -333,6 +334,9 @@ impl Host for AppHost {
         if event == "home" {
             let _ = self.app.emit("results-changed", "root");
         }
+        if event == "app-uninstalled" {
+            self.app.state::<App>().results.after_uninstall(&self.app);
+        }
         if let ("command-gone", Some(id)) = (event, payload.as_str()) {
             if let Some(window) = self.app.state::<App>().features.settings_window() {
                 window.forget(&format!("{}:{id}", self.area));
@@ -387,9 +391,12 @@ impl Host for AppHost {
         // One that can be resized may come back with the size it had, so only its contents grow.
         let grow = if window.resizable && !fits { 1.0 } else { zoom };
         let glass = panel::glass(&self.app).filter(|_| !window.transparent);
+        let place = window.remember.then(|| self.data_dir().join(format!("window-{}.json", window.name)));
+        let left = place.as_deref().and_then(Left::read);
+        let (width, height) = left.as_ref().map_or((window.width, window.height), |l| (l.width, l.height));
         let mut builder = WebviewWindowBuilder::new(&self.app, label, url)
             .title(&window.title)
-            .inner_size(window.width * grow, if fits { 200.0 } else { window.height * grow })
+            .inner_size(width * grow, if fits { 200.0 } else { height * grow })
             .resizable(window.resizable)
             .always_on_top(window.always_on_top)
             .focused(window.focus)
@@ -415,6 +422,9 @@ impl Host for AppHost {
             let bar = json!({ "title": window.title, "resizable": window.resizable });
             builder = builder.initialization_script(format!("window.niwcastBar = {bar};"));
         }
+        if let Some((w, h)) = window.minimum {
+            builder = builder.min_inner_size(w, h);
+        }
         if window.position.is_none() {
             builder = builder.center();
         }
@@ -425,6 +435,12 @@ impl Host for AppHost {
         }
         if let Some((x, y)) = window.position {
             let _ = built.set_position(PhysicalPosition::new(x, y));
+        }
+        if let Some(l) = left {
+            l.apply(&built);
+        }
+        if let Some(path) = place {
+            Left::follow(&built, path);
         }
         #[cfg(windows)]
         if !window.transparent {
@@ -604,6 +620,47 @@ fn toast_window(app: &AppHandle) -> Option<WebviewWindow> {
     let _ = window.set_size(LogicalSize::new(460.0, 56.0));
     let _ = loaded.recv_timeout(Duration::from_secs(5));
     Some(window)
+}
+
+/// How the person left a window: its place in physical pixels, and its size before scaling.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Left {
+    x: i32,
+    y: i32,
+    width: f64,
+    height: f64,
+}
+impl Left {
+    fn read(path: &Path) -> Option<Self> {
+        let left: Self = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        ((100.0..20_000.0).contains(&left.width) && (100.0..20_000.0).contains(&left.height)).then_some(left)
+    }
+    /// Only where a screen still is: one that was unplugged would leave the window out of reach.
+    fn apply(&self, window: &WebviewWindow) {
+        let on = |m: &tauri::Monitor| {
+            let (at, size) = (m.position(), m.size());
+            let (x, y) = (self.x + 60, self.y + 10);
+            (at.x..at.x + size.width as i32).contains(&x) && (at.y..at.y + size.height as i32).contains(&y)
+        };
+        if window.available_monitors().is_ok_and(|all| all.iter().any(on)) {
+            let _ = window.set_position(PhysicalPosition::new(self.x, self.y));
+            // The screen it moved to may have another scale.
+            let _ = window.set_size(LogicalSize::new(self.width, self.height));
+        }
+    }
+    fn follow(window: &WebviewWindow, path: PathBuf) {
+        let own = window.clone();
+        window.on_window_event(move |event| {
+            if !matches!(event, tauri::WindowEvent::CloseRequested { .. }) || own.is_maximized().unwrap_or(true) || own.is_minimized().unwrap_or(true) {
+                return;
+            }
+            if let (Ok(at), Ok(size), Ok(scale)) = (own.outer_position(), own.inner_size(), own.scale_factor()) {
+                let size = size.to_logical::<f64>(scale);
+                let left = Left { x: at.x, y: at.y, width: size.width, height: size.height };
+                let _ = fs::write(&path, json!(left).to_string());
+            }
+        });
+    }
 }
 
 /// Keeps the title bar's maximise button right: its picture, and on Windows the part that offers Snap Layouts.

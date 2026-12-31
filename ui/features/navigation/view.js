@@ -59,6 +59,7 @@ const page = () => {
       action('quit', 'Quit Application', ['Ctrl', 'Shift', 'Q']),
     ].filter(Boolean));
   };
+  // Pressing the shortcut again goes round. The arrow keys stop at the ends, as in Tinycast.
   const step = (by) => { if (rows.length) select((((at + by) % rows.length) + rows.length) % rows.length); };
   const filter = async (keep) => {
     const mine = ++ticket;
@@ -114,10 +115,8 @@ const page = () => {
     key(e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return false;
       if (e.key === 'Tab') return true;
-      const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (by) { step(by); return true; }
-      const far = { PageDown: 8, PageUp: -8 }[e.key];
-      if (far && rows.length) { select(Math.max(0, Math.min(rows.length - 1, at + far))); return true; }
+      const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+      if (by) { if (rows.length) select(Math.max(0, Math.min(rows.length - 1, at + by))); return true; }
       return false;
     },
   };

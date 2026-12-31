@@ -265,7 +265,7 @@ mod tests {
         let (mut a, b) = (chat("about 100% cotton", 1), chat("dogs", 2));
         h.save(&a).unwrap();
         h.save(&b).unwrap();
-        assert_eq!(h.load(&a.id).unwrap().unwrap().entries[1].text, "Response interrupted.");
+        assert_eq!(h.load(&a.id).unwrap().unwrap().entries[1].error.as_deref(), Some("Response interrupted."));
         a.entries[1].text = "wool".into();
         a.entries[1].finish(Ok(()));
         h.save(&a).unwrap();

@@ -200,7 +200,7 @@ export const settings = {
     const state = (a) => {
       if (!a.enabled) return 'Off';
       const s = a.status;
-      const ready = [s.account, s.plan, `${s.models.length} ${s.models.length === 1 ? 'model' : 'models'}`].filter(Boolean).join(' · ');
+      const ready = [s.plan, `${s.models.length} ${s.models.length === 1 ? 'model' : 'models'}`].filter(Boolean).join(' · ');
       return { ready, idle: 'Not checked yet', checking: 'Checking…', signInRequired: `Sign in: run “${a.signIn}” in a terminal`, notInstalled: 'Not installed', failed: s.message }[s.phase] ?? '';
     };
     return [
@@ -234,7 +234,13 @@ export const settings = {
     const found = () => {
       const q = typed.value.trim().toLowerCase();
       const match = catalog.filter((m) => !models.includes(m.id) && `${m.id} ${m.name}`.toLowerCase().includes(q)).slice(0, 30);
-      hits.replaceChildren(...match.map((m) => button(m.id, () => add(m.id))));
+      const all = catalog.filter((m) => !models.includes(m.id));
+      const own = typed.value.trim(), known = [...models, ...catalog.map((m) => m.id)].includes(own);
+      const more = all.filter((m) => `${m.id} ${m.name}`.toLowerCase().includes(q)).length - match.length;
+      hits.replaceChildren(...match.map((m) => button(m.id, () => add(m.id))),
+        ...(own && !known ? [button(`Use “${own}” anyway`, () => add(own))] : []),
+        ...(more > 0 ? [el('small', {}, `${more} more. Type to narrow the list.`)] : []),
+        ...(catalog.length && !all.length ? [el('small', {}, 'All models added')] : []));
     };
     const drawModels = () => list.replaceChildren(...models.map((m) => {
       const now = new Set(levels[m] ?? at.efforts[m]?.levels ?? []);
@@ -272,15 +278,26 @@ export const settings = {
     const listed = this.shownModels(a);
     const save = () => this.store('saveApp', { id: a.id, installed: { enabled: on.box.checked, path: path.value, shown: listed.read() }, environment: env.read() });
     const said = el('p', { className: 'dim' });
+    // Someone may be looking along, so the address shows only when asked for.
+    let open = false;
+    const who = el('p', { className: 'dim', hidden: true });
+    const account = (name) => {
+      who.hidden = !name;
+      if (name) who.replaceChildren('Account ', button(open ? name : '••••••••', () => { open = !open; account(name); }, 'secret-name'));
+      who.lastElementChild?.setAttribute('title', open ? 'Click to hide the signed-in account' : 'Click to reveal the signed-in account');
+    };
     const refresh = () => {
       listed.draw();
       const s = this.data.apps.find((x) => x.id === a.id).status;
+      account(s.account);
       said.textContent = [s.version && `Version ${s.version}`, s.phase === 'checking' && 'Checking…', s.phase === 'failed' && s.message, s.phase === 'signInRequired' && 'Not signed in', s.phase === 'notInstalled' && 'Not installed', s.phase === 'ready' && 'Ready'].filter(Boolean).join(' · ');
     };
     refresh();
     this.edit(a.title, el('div', { className: 'form' }, on, said,
       el('div', { className: 'add' }, button('Check Again', () => this.run(() => this.call('checkApp', { id: a.id }))), button('How to Install', () => this.run(() => this.call('openLink', { url: a.install })))),
-      el('p', { className: 'dim' }, 'To sign in, run ', el('code', {}, a.signIn), ' in a terminal.'),
+      who,
+      el('div', { className: 'line' }, el('p', { className: 'dim' }, 'To sign in, run ', el('code', {}, a.signIn), ' in a terminal.'),
+        el('span', { className: 'add' }, button('Copy Sign-In Command', () => this.run(() => this.call('copyText', { text: a.signIn }), 'Copied')))),
       listed.node,
       field('Command path', path, 'Only needed when Niwcast can\'t find it.'),
       el('details', { open: a.environment.length > 0 }, el('summary', {}, 'Environment variables'), env)), save, { refresh });
@@ -372,7 +389,7 @@ export const settings = {
       await this.run(() => this.call('testServer', read()), (m) => m);
       test.disabled = false;
     });
-    this.edit(at.id ? at.name : 'Add MCP Server', el('div', { className: 'form' }, field('Name', name, 'Start a message with @ and this name to ask only this server.'), field('Kind', type), kind, field('When a chat wants to use a tool', trust), on, el('div', { className: 'add' }, test)),
+    this.edit(at.id ? at.name : 'Add MCP Server', el('div', { className: 'form' }, field('Name', name, at.slug ? `Start a message with @${at.slug} to ask only this server.` : 'Start a message with @ and this name to ask only this server.'), field('Kind', type), kind, field('When a chat wants to use a tool', trust), on, el('div', { className: 'add' }, test)),
       () => this.store('saveServer', read()), { remove: at.id && sure('Remove…', 'Press again to remove it', () => this.store('removeServer', { id: at.id })), refresh: () => { const now = this.data.servers.find((x) => x.server.id === at.id); if (now && now.signedIn !== s.signedIn) { s.signedIn = now.signedIn; draw(); } } });
   },
 
