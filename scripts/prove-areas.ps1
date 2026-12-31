@@ -63,9 +63,17 @@ Part 'System commands' {
     Command 'f:files-system/sys.restart'
     Check 'Restart asks first' (Wait-For { (Words) -match 'Restart' -and (Call 'files-system' 'question') } 4000); Start-Sleep -Milliseconds 300; Shot '4-restart-question' @('Niwcast')
     Press Esc; Check 'Esc says no' (Wait-For { -not (Call 'files-system' 'question') } 3000)
-    $level = (Call 'files-system' 'volume').percent
-    [void](Call 'files-system' 'setVolume' @{ percent = $level })
-    if (Wait-For { Shows 'Niwcast volume' } 5000) { Start-Sleep -Milliseconds 200; Shot '4-volume' @('Niwcast volume'); Check 'the volume box shows' $true } else { Check 'the volume box shows' $false }
+    if (@(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue).Count) {
+        $level = (Call 'files-system' 'volume').percent
+        [void](Call 'files-system' 'setVolume' @{ percent = $level })
+        $shown = Wait-For { Shows 'Niwcast volume' } 5000
+        if ($shown) { Start-Sleep -Milliseconds 200; Shot '4-volume' @('Niwcast volume') }
+        Check 'the volume box shows' $shown
+    } else {
+        # GitHub's machines have no sound output, so the box can't be tested there.
+        $said = try { Call 'files-system' 'volume' } catch { "$_" }
+        Check 'it says that this machine has no sound output' ("$said" -match 'No sound output was found')
+    }
 }
 Part 'Command output' {
     $id = ((Call 'files-system' 'commands' @{ query = '' }).rows | Where-Object { $_.name -eq 'Proof Command' }).id

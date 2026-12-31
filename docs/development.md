@@ -19,8 +19,8 @@ To run the same tests on your PC:
 - `scripts\prove-round.ps1` runs all the tests on the screen, in about seven minutes. It takes over the keyboard and mouse,
   and stops when you touch either.
 
-These need a person's PC: the camera, a real microphone, a real AI account, a real calendar, the tray menu's look, and how
-Niwcast looks on Windows 11. GitHub's machines run Windows Server.
+These need a person's PC: the camera, a real microphone, a real AI account, a real calendar, the volume box, the
+tray menu's look, and how Niwcast looks on Windows 11. GitHub's machines run Windows Server and have no sound.
 
 ## Settings and log
 
