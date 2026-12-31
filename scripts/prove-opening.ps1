@@ -1,5 +1,5 @@
-# Films the launcher as it opens, over a plain window of the test's own, and checks that it opens as one piece: every frame
-# is the finished launcher, only fainter, so nothing inside moves, comes late or is left from before. It saves the frames of each opening as one picture. Run it with Windows PowerShell.
+# Films the launcher as it opens, over a plain window of the test's own, and checks that it opens at once and as one piece:
+# the first frame is the finished launcher, so nothing fades, moves, comes late or is left from before. It saves the frames of each opening as one picture. Run it with Windows PowerShell.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $exe = if ($env:NIWCAST_EXE) { $env:NIWCAST_EXE } else { Join-Path $root 'target\release\niwcast.exe' }
@@ -21,9 +21,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 public class Film {
   [DllImport("dwmapi.dll")] static extern int DwmFlush();
-  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint what, uint n, int[] value, uint f);
-  // Whether animations are on in Windows.
-  public static bool WindowsAnimates() { var v = new int[1]; return SystemParametersInfo(0x1042, 0, v, 0) && v[0] != 0; }
   public List<Bitmap> Frames = new List<Bitmap>(); public List<long> Times = new List<long>();
   Thread thread; System.Diagnostics.Stopwatch clock;
   public long Now { get { return clock.ElapsedMilliseconds; } }
@@ -92,7 +89,7 @@ Add-Content $others $script:target.Id
 if (-not (Wait-For { Target-Active } 10000)) { throw 'The plain window is not in front.' }
 
 function Close-WithHotkey { Press Alt Shift Space; if (-not (Wait-For { Is-Closed })) { throw 'The hotkey did not close the launcher.' }; Start-Sleep -Milliseconds 700 }
-# Returns how many frames show the launcher fading in, and the most that was out of step in any frame, per thousand.
+# Returns how many frames came before the launcher was solid, and the most that was out of step in any frame, per thousand.
 function Film-Opening($name) {
     if (-not (Wait-For { Target-Active } 3000)) { throw 'The plain window is not in front.' }
     $film = New-Object Film ($place.L - 40), ($place.T - 40), ($place.R - $place.L + 80), ($place.B - $place.T + 80), 1100
@@ -107,29 +104,25 @@ function Film-Opening($name) {
     $all[$first..([Math]::Min($all.Count - 1, $solid + 3))] | ForEach-Object { Note ("      {0,4} ms  {1,3}% solid, {2} per thousand out of step" -f ($_[0] - $all[$first][0]), $_[1], $_[2]) }
     Note "      seen $($all[$first][0] - $pressed) ms after the shortcut, complete after $($all[$solid][0] - $pressed) ms"
     Note "      saved $name.png"
-    $back = 0; for ($i = 1; $i -lt $all.Count; $i++) { $back = [Math]::Max($back, $all[$i - 1][1] - $all[$i][1]) }
-    @{ Back = $back; Fading = $solid - $first; Off = ($all | ForEach-Object { $_[2] } | Measure-Object -Maximum).Maximum }
+    @{ Fading = $solid - $first; Off = ($all | ForEach-Object { $_[2] } | Measure-Object -Maximum).Maximum }
 }
-function One-Piece($seen) { Check 'every frame is the finished launcher, only fainter' ($seen.Off -le 3) "at most $($seen.Off) per thousand out of step"; Check 'it never gets fainter again' ($seen.Back -le 2) "$($seen.Back)%" }
+function At-Once($seen) { Check 'it is complete in its first frame' ($seen.Fading -eq 0 -and $seen.Off -le 3) "$($seen.Fading) unfinished frames, at most $($seen.Off) per thousand out of step" }
 
-$animates = [Film]::WindowsAnimates()
-Note "      Animations are on in Windows: $animates"
-Part 'With animations' {
+Part 'As it was' {
     Open-Panel; $script:place = [Win]::Frame((Named 'Niwcast')); Close-WithHotkey
-    $seen = Film-Opening 'animated'
-    $script:fading = $seen.Fading; One-Piece $seen
+    At-Once (Film-Opening 'as-it-was')
 }
 Part 'After a search' {
     Open-Panel; Send-Text 'proof'; Close-WithHotkey
-    $seen = Film-Opening 'after-a-search'
-    One-Piece $seen
-    # The fade is so short that one film alone can miss it.
-    if ($animates) { $script:fading += $seen.Fading; Check 'both fade in' ($script:fading -ge 1) "$script:fading frames" }
+    At-Once (Film-Opening 'after-a-search')
 }
-Part 'Without animations' {
-    [void](Js $page "invoke('feature_call', { area: 'settings', method: 'setField', args: { area: 'general', key: 'animations', value: false } }).then(() => 1)")
-    Start-Sleep -Milliseconds 500
-    $seen = Film-Opening 'still'
-    Check 'it appears at once' ($seen.Fading -eq 0) "$($seen.Fading) frames"; One-Piece $seen
+Part 'After a list' {
+    Open-Panel; [void](Js $page "open('emoji').then(() => 1)"); Start-Sleep -Milliseconds 400; Close-WithHotkey
+    At-Once (Film-Opening 'after-a-list')
+}
+# Such a page may still be at work after closing, so it is replaced only while the launcher opens.
+Part "After a feature's page" {
+    Open-Panel; [void](Js $page "open('files-system/command-editor').then(() => 1)"); Start-Sleep -Milliseconds 400; Close-WithHotkey
+    At-Once (Film-Opening 'after-a-page')
 }
 Finish

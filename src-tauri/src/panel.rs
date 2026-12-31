@@ -169,12 +169,17 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
         }
     }
     let opening = !state.visible.load(Ordering::SeqCst);
+    let rested = RESTED.swap(false, Ordering::SeqCst) && view == "root" && query.is_empty() && ask.is_none();
     if opening {
-        veil(app);
+        // Also ends a rest that hasn't begun.
+        TURN.fetch_add(1, Ordering::SeqCst);
+        if !keep && !rested {
+            veil(app);
+        }
     }
     let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep, "ask": ask }));
     *state.opened_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    let shown = win.show().and_then(|_| if opening { lift(app) } else { Ok(()) }).and_then(|_| win.set_focus());
+    let shown = win.show().and_then(|_| if VEILED.load(Ordering::SeqCst) { lift(app) } else { Ok(()) }).and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);
     if opening && !settings.input_layout.is_empty() {
         niwcast_windows::switch_layout(&settings.input_layout);
@@ -187,14 +192,14 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
 
 /// Set from the moment the panel opens until it may be seen.
 static VEILED: AtomicBool = AtomicBool::new(false);
-/// Counts the openings and closings, so that a fade stops when the panel closes.
+/// Counts the openings and closings, so that what waits for one of them can tell if it is still the last.
 static TURN: AtomicU32 = AtomicU32::new(0);
 
 /// Opens the panel unseen. Otherwise its last page would show until the new one is drawn.
 fn veil(app: &AppHandle) {
     /// The panel opens even if its page doesn't answer.
     const LONGEST: Duration = Duration::from_millis(250);
-    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let turn = TURN.load(Ordering::SeqCst);
     VEILED.store(true, Ordering::SeqCst);
     // Showing a window makes it solid again for a moment, so it is also kept off the screen until `lift`.
     #[cfg(windows)]
@@ -224,28 +229,37 @@ fn lift(app: &AppHandle) -> tauri::Result<()> {
     })
 }
 
-/// The page has drawn what the panel opens with: the whole window fades in, contents included.
+/// The page has drawn what the panel opens with.
 pub fn unveil(app: &AppHandle) {
-    const FADE: Duration = Duration::from_millis(60);
-    if !VEILED.swap(false, Ordering::SeqCst) {
-        return;
+    if VEILED.swap(false, Ordering::SeqCst) {
+        solid(app, 255);
     }
-    if !app.state::<App>().settings().animations || !niwcast_windows::animations_on() {
-        return solid(app, 255);
-    }
+}
+
+/// Whether the closed panel's page already shows an empty main search, so that it can open at once.
+static RESTED: AtomicBool = AtomicBool::new(false);
+
+/// Once the panel no longer opens where it was left, its page goes back to the main search while nobody sees it.
+fn rest(app: &AppHandle) {
     let turn = TURN.load(Ordering::SeqCst);
+    let wait = Duration::from_secs(app.state::<App>().settings().pop_to_root);
     let app = app.clone();
     std::thread::spawn(move || {
-        let start = Instant::now();
-        while TURN.load(Ordering::SeqCst) == turn {
-            let left = 1.0 - (start.elapsed().as_secs_f64() / FADE.as_secs_f64()).min(1.0);
-            solid(&app, (255.0 * (1.0 - left * left)).round() as u8);
-            if left == 0.0 {
-                break;
-            }
-            niwcast_windows::next_frame();
+        std::thread::sleep(wait);
+        if TURN.load(Ordering::SeqCst) == turn {
+            let _ = app.emit("panel-rest", ());
         }
     });
+}
+
+pub fn rested(app: &AppHandle) {
+    let state = app.state::<App>();
+    if !state.visible.load(Ordering::SeqCst) {
+        if state.settings().is_compact() {
+            resize(app, true, None);
+        }
+        RESTED.store(true, Ordering::SeqCst);
+    }
 }
 
 #[cfg_attr(not(windows), allow(unused_variables))]
@@ -312,6 +326,7 @@ pub fn hide(app: &AppHandle, reason: &str) {
         let _ = win.hide();
     }
     let _ = app.emit("panel-hidden", ());
+    rest(app);
     state.log.write(format!("panel hidden by {reason}"));
 }
 

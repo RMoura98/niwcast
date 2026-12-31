@@ -1067,9 +1067,11 @@ function follow() {
   });
 }
 new MutationObserver(() => { if (custom) follow(); }).observe($('list'), { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
-// The panel stays unseen until its page has been drawn.
-const showNow = () => requestAnimationFrame(() => requestAnimationFrame(() => invoke('panel_drawn')));
-listen('panel-reset', ({ payload }) => reset(payload).finally(showNow));
+// The panel stays unseen until its page has been drawn. To open at once, it goes back to the main search while it is closed.
+// A feature's own page is left alone, because it may still be at work.
+const onceDrawn = (name) => () => requestAnimationFrame(() => requestAnimationFrame(() => invoke(name)));
+listen('panel-reset', ({ payload }) => reset(payload).finally(onceDrawn('panel_drawn')));
+listen('panel-rest', () => custom || reset('root').then(onceDrawn('panel_rested')));
 async function reset(payload) {
   const { view: next, query, keep, ask: wanted } = typeof payload === 'string' ? { view: payload } : payload; // Page tests send only a name.
   pointer = null;
@@ -1083,4 +1085,4 @@ async function reset(payload) {
 listen('look-changed', async () => { info = await invoke('info'); if (niwcast.language.follow(info.language)) return; look(); if (!custom && !menu) search(true); });
 listen('panel-hidden', () => { $('menu').hidden = true; closeCustom(); });
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
-invoke('info').then(async (i) => { info = i; if (niwcast.language.follow(i.language)) return new Promise(() => {}); look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));
+invoke('info').then(async (i) => { info = i; if (niwcast.language.follow(i.language)) return new Promise(() => {}); look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready')).then(onceDrawn('panel_rested'));

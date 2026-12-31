@@ -354,6 +354,11 @@ fn panel_drawn(app: AppHandle) {
 }
 
 #[tauri::command]
+fn panel_rested(app: AppHandle) {
+    panel::rested(&app);
+}
+
+#[tauri::command]
 fn ui_ready(state: State<App>) {
     state.log.write("ui ready");
 }
@@ -367,7 +372,7 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, row, hide, viewing, slim, drag, ui_ready, panel_drawn, feature_call, features::fit_window])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, row, hide, viewing, slim, drag, ui_ready, panel_drawn, panel_rested, feature_call, features::fit_window])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));
