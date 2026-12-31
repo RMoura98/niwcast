@@ -9,6 +9,8 @@
   --ink: 0 0 0; --bg: #f7f7f7; --bar: #efefef; --raised: #fff; --text: #1a1a1a; --accent: #0f766e;
   color-scheme: light;
 }
+/* Windows' Japanese, Korean and Chinese letters have no weight between regular and bold, so the Latin ones beside them are regular too. */
+:root:is(:lang(ja), :lang(ko), :lang(zh)) { font-weight: 400; }
 * { box-sizing: border-box; margin: 0; }
 html { background: transparent; }
 body { background: var(--bg); }

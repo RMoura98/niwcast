@@ -3,7 +3,7 @@
 import { el } from './dom.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const number = (n) => n.toLocaleString();
+const number = (n) => n.toLocaleString(niwcast.language.locale);
 const bytes = (n) => (n < 1000 ? tr`${n} bytes` : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} KB`);
 
 export class Gauge {

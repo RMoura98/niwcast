@@ -184,7 +184,7 @@
 .f-calendar-widgets .cw-field-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-calendar-widgets .faint { color: var(--faint); font-weight: 400; }
 .f-calendar-widgets .cw-options { display: flex; gap: 6px; }
-.f-calendar-widgets .cw-options button { height: 28px; padding: 0 12px; border-radius: 6px; background: var(--hover); }
+.f-calendar-widgets .cw-options button { height: 28px; padding: 0 12px; border-radius: 6px; background: var(--hover); white-space: nowrap; }
 .f-calendar-widgets .cw-options button[aria-pressed=true] { background: var(--accent); color: #0b2b27; }
 .f-calendar-widgets.cw-create .cw-hint { margin-top: 10px; padding: 0 12px; }
 

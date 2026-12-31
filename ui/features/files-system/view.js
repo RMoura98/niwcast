@@ -96,12 +96,12 @@ const files = () => {
     state = answer.status;
     draw();
   };
-  const status = () => ctx.status(!state.on ? '' : state.building ? tr`Indexing… ${state.count.toLocaleString()} items` : tr`${state.count.toLocaleString()} items`);
+  const status = () => ctx.status(!state.on ? '' : state.building ? tr`Indexing… ${state.count.toLocaleString(niwcast.language.locale)} items` : tr`${state.count.toLocaleString(niwcast.language.locale)} items`);
   /** Why there is no row, or null while a first answer is on its way. */
   const reason = () => {
     const blank = !text.trim();
     if (!state.on) return ['search', tr('File Search is turned off'), tr('Turn on “Enable File Search” in Settings.')];
-    if (state.building) return ['archive', tr('Indexing your files…'), tr`${state.count.toLocaleString()} items so far. Results appear when it finishes.`];
+    if (state.building) return ['archive', tr('Indexing your files…'), tr`${state.count.toLocaleString(niwcast.language.locale)} items so far. Results appear when it finishes.`];
     if (state.failed) return ['warning', tr('Couldn’t build the file index'), tr('None of the folders in Search Scopes can be read. Check them in Settings, then run Rebuild File Index.')];
     return [null, blank && filter === 'all' ? tr('Type to search files and folders') : FILTERS.find((f) => f[0] === filter)[3]];
   };

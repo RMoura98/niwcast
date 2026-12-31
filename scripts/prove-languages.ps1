@@ -41,6 +41,7 @@ foreach ($code in $script:codes | Where-Object { $_ -ne 'en' }) {
         Picture-View 'clipboard' "$code-3-clipboard"
         Picture-View 'files-system/files' "$code-4-files"
         Picture-View 'files-system/command-editor' "$code-5-command-editor"
+        Picture-View 'calendar-widgets/create' "$code-5-new-event"
         Close-Panel
     }
 }
@@ -56,7 +57,7 @@ Part 'Settings' {
         $left = @(); $cut = @()
         foreach ($tab in $tabs) {
             [Win]::Alone(); [void](Call 'settings' 'showSettings' @{ tab = $tab }); Start-Sleep -Milliseconds 220
-            $seen = Js $settings "words.look(true, '$tab')" | ConvertFrom-Json
+            $seen = Js $settings "words.look('$tab')" | ConvertFrom-Json
             $left += $seen.english | ForEach-Object { "$tab`: $_" }; $cut += $seen.cut | ForEach-Object { "$tab`: $_" }
             if ($tab -in 'general', 'clipboard') { [Win]::OursInFront(); Save-Picture ([Win]::Frame([Win]::GetForegroundWindow())) (Join-Path $out "$code-6-settings-$tab.png") }
         }

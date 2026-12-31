@@ -144,7 +144,7 @@ export class Chat {
   }
   time(e, more) {
     const at = new Date(e.sentAt);
-    return el('time', { dateTime: at.toISOString(), title: [at.toLocaleString(), more].filter(Boolean).join(' · ') }, timeOf(e.sentAt));
+    return el('time', { dateTime: at.toISOString(), title: [at.toLocaleString(niwcast.language.locale), more].filter(Boolean).join(' · ') }, timeOf(e.sentAt));
   }
   copyButton(text, label) { return el('button', { type: 'button', title: tr('Copy'), aria: { label }, onclick: () => this.copy(text) }, this.ctx.icon('copy')); }
 

@@ -148,7 +148,7 @@ const list = {
     mark(this.rows, s.id);
     if (s === this.found[0]) this.rows.scrollTop = 0;
     const facts = [[tr('Name'), s.name], [tr('Keyword'), s.keyword], [tr('Shortcut'), s.shortcut?.join('+')], [tr('File'), s.id],
-      [tr('Characters'), [...new Intl.Segmenter().segment(s.text)].length.toLocaleString()], [tr('Status'), s.enabled ? null : tr('Disabled')]].filter(([, v]) => v);
+      [tr('Characters'), [...new Intl.Segmenter().segment(s.text)].length.toLocaleString(niwcast.language.locale)], [tr('Status'), s.enabled ? null : tr('Disabled')]].filter(([, v]) => v);
     this.preview.replaceChildren(el('pre', { textContent: s.text }),
       el('dl', {}, el('h2', { textContent: tr('Information') }), ...facts.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));
     this.actions(s);

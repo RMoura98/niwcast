@@ -36,7 +36,7 @@ export function confirm(root, text, label, run) {
   no.focus();
 }
 
-export const timeOf = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export const timeOf = (at) => new Date(at).toLocaleTimeString(niwcast.language.locale, { hour: 'numeric', minute: '2-digit' });
 /** The heading a day's chats stand under. */
 export function day(at) {
   const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());

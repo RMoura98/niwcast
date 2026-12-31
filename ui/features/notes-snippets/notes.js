@@ -103,7 +103,7 @@ count.now = () => {
   let w = 0, c = 0;
   for (const s of words.segment(text)) if (s.isWordLike) w++;
   for (const _ of letters.segment(text)) c++;
-  const parts = note ? [w === 1 ? tr('1 word') : tr`${w.toLocaleString()} words`, ` · ${c === 1 ? tr('1 character') : tr`${c.toLocaleString()} characters`}`] : [];
+  const parts = note ? [w === 1 ? tr('1 word') : tr`${w.toLocaleString(niwcast.language.locale)} words`, ` · ${c === 1 ? tr('1 character') : tr`${c.toLocaleString(niwcast.language.locale)} characters`}`] : [];
   // Only what fits whole is shown.
   $('count').replaceChildren(...parts.map((textContent) => Object.assign(document.createElement('span'), { textContent })));
   $('count').title = parts.join('');

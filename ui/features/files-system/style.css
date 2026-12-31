@@ -66,7 +66,7 @@
 .f-files-system .ask p { color: var(--dim); font-weight: 400; }
 .f-files-system .ask pre { max-height: 170px; min-height: 0; overflow: auto; text-align: left; padding: 10px 12px; border-radius: 8px; background: var(--hover); font: 400 12px/17px "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .f-files-system .buttons { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
-.f-files-system .buttons button, .f-files-system .form button:not(.symbol) { height: 30px; padding: 0 14px; border-radius: 7px; background: var(--select); }
+.f-files-system .buttons button, .f-files-system .form button:not(.symbol) { flex: none; height: 30px; padding: 0 14px; border-radius: 7px; background: var(--select); white-space: nowrap; }
 .f-files-system .buttons button { min-width: 130px; }
 .f-files-system .buttons .danger { background: #b42318; color: #fff; }
 .f-files-system .buttons .main { background: #0f766e; color: #fff; }

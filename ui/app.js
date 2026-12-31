@@ -305,7 +305,7 @@ async function preview() {
   else if (src) stage.append(picture(src));
   else stage.append(drawing(SHAPES[d.symbol] ? d.symbol : 'image'));
   const facts = [
-    [tr('Source'), d.source?.name, d.source?.id], [tr('Type'), tr(d.type)], [tr('Characters'), d.characters?.toLocaleString()], [tr('Words'), d.words?.toLocaleString()],
+    [tr('Source'), d.source?.name, d.source?.id], [tr('Type'), tr(d.type)], [tr('Characters'), d.characters?.toLocaleString(niwcast.language.locale)], [tr('Words'), d.words?.toLocaleString(niwcast.language.locale)],
     [tr('Dimensions'), d.size?.join('×')], [tr('Path'), d.path, null, 'path'], [tr('Size'), d.missing ? tr('File not found') : bytes(d.bytes)], [tr('Copied'), copied(d.copiedAt)],
   ];
   const table = el('dl');
@@ -324,13 +324,13 @@ function bytes(n) {
   const units = [tr('bytes'), 'KB', 'MB', 'GB', 'TB'];
   let at = 0;
   while (n >= 1000 && at < 4) { n /= 1024; at++; }
-  return `${n.toLocaleString(undefined, { maximumFractionDigits: at > 1 ? 1 : 0 })} ${units[at]}`;
+  return `${n.toLocaleString(niwcast.language.locale, { maximumFractionDigits: at > 1 ? 1 : 0 })} ${units[at]}`;
 }
 function copied(ms) {
   const at = new Date(ms), day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const ago = Math.round((day(new Date()) - day(at)) / 864e5);
   const date = ago === 0 ? tr('Today') : ago === 1 ? tr('Yesterday') : at.toLocaleDateString(niwcast.language.locale, { dateStyle: 'medium' });
-  return tr`${date} at ${at.toLocaleTimeString()}`;
+  return tr`${date} at ${at.toLocaleTimeString(niwcast.language.locale)}`;
 }
 
 // Fields beside the search field, for a row or a page that needs values. The words above `ctx.inputs` say how a page uses them.
