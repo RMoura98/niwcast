@@ -1,8 +1,7 @@
 # Features
 
 Niwcast is in development. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
-sample content, and the table says so. Most of them are still in
-[one pull request](https://github.com/RMoura98/niwcast/pull/72), so a build of `main` doesn't have them yet.
+sample content, and the table says so.
 
 | Feature | What it does | State |
 |---|---|---|
@@ -31,7 +30,7 @@ Window management isn't planned for now, because Windows already has it built in
   <img src="images/light.png" alt="A search in the light look" width="49%">
 </p>
 
-## Keys in the first release
+## Keys
 
 | Key | Does |
 |---|---|

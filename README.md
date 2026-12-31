@@ -48,10 +48,7 @@ not made or endorsed by Tinycast's authors.
 **The download is coming with the first release.** It will be one setup file for Windows 11: open it and you're done, no
 admin rights needed. Installing with winget comes after that.
 
-Right now, the `main` branch only has the panel, its hotkey and its menu. The other features are in
-[one pull request](https://github.com/RMoura98/niwcast/pull/72) and land here once they are tested.
-
-The first release opens with **Alt+Space**.
+Press **Alt+Space** to open it.
 
 <details>
 <summary><b>Build it yourself</b></summary>
@@ -64,7 +61,8 @@ cd niwcast
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
 
-This builds Niwcast and starts it. The [development notes](docs/development.md) say which keys open today's `main`.
+This builds Niwcast and starts it. Add `-Installer` to make the setup file too. More in the
+[development notes](docs/development.md).
 
 </details>
 
