@@ -119,6 +119,13 @@ pub mod paste {
         Err(super::NO.into())
     }
 }
+pub mod layout {
+    pub fn all() -> Vec<(String, String)> {
+        vec![]
+    }
+    pub fn switch(_: &str) {}
+    pub fn restore() {}
+}
 pub mod snap {
     pub fn add(_: isize, _: Box<dyn Fn(bool)>) {}
     pub fn place(_: isize, _: i32, _: i32, _: i32) {}

@@ -9,6 +9,7 @@ mod general;
 mod log;
 mod panel;
 mod paths;
+mod placement;
 mod region;
 mod results;
 mod row_actions;
@@ -102,6 +103,9 @@ fn info(app: AppHandle, state: State<App>) -> Value {
         "appearance": settings.appearance,
         "glass": settings.glass && region::see_through(),
         "compact": settings.is_compact(),
+        "compactWidgets": settings.compact_widgets,
+        "dragToMove": settings.drag_to_move,
+        "iconStyle": settings.icon_style,
         "bar": bar,
         "animations": settings.animations,
         "version": env!("CARGO_PKG_VERSION"),
@@ -332,10 +336,16 @@ fn viewing(state: State<App>, view: String) {
     panel::lock_screen(&state).now = view;
 }
 
-/// The slim bar grew or shrank.
+/// The slim bar grew or shrank. `widgets` is the height of what it shows under the search field.
 #[tauri::command]
-fn slim(app: AppHandle, on: bool) {
-    panel::resize(&app, on);
+fn slim(app: AppHandle, on: bool, widgets: Option<f64>) {
+    panel::resize(&app, on, widgets);
+}
+
+/// The person drags the panel by its search bar: `start`, `move` and `end`. `by` is how far the pointer went before `start`.
+#[tauri::command]
+fn drag(app: AppHandle, phase: String, by: Option<(f64, f64)>) {
+    let _ = panel::drag(&app, &phase, by.unwrap_or_default());
 }
 
 #[tauri::command]
@@ -347,7 +357,7 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
-        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, row, hide, viewing, slim, ui_ready, feature_call, features::fit_window])
+        .invoke_handler(tauri::generate_handler![info, search, icon, clip_detail, clip_tool, run, row, hide, viewing, slim, drag, ui_ready, feature_call, features::fit_window])
         .setup(|app| {
             let handle = app.handle().clone();
             let log = Log::open(&paths::logs(&handle));

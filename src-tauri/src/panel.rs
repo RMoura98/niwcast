@@ -1,23 +1,23 @@
 //! Showing, placing and hiding the panel.
-//! Placement ported from Tinycast (AGPL-3.0): Tinycast/Palette/PalettePlacement.swift
-use crate::App;
+use crate::{
+    paths,
+    placement::{Area, Drag, Places},
+    App,
+};
 use niwcast_feature::Values;
 use serde_json::{json, Value};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
-        MutexGuard,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
 use tauri::{
     utils::config::WindowEffectsConfig,
     window::{Color, Effect},
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewWindow,
+    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewWindow,
 };
-
-/// How far down the work area the panel's top edge sits.
-const TOP_MARGIN: f64 = 0.18;
 
 /// Which screen the panel shows, and which command opened it.
 #[derive(Default)]
@@ -71,12 +71,47 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("panel")
 }
 
-/// Centred, with the top edge a fraction of the way down. Kept inside the work area.
-pub fn anchor(area: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
-    let (x, y, w, h) = area;
-    let left = x + (w as i32 - size.0 as i32) / 2;
-    let top = y + (h as f64 * TOP_MARGIN).round() as i32;
-    (left.max(x), top.min(y + h as i32 - size.1 as i32).max(y))
+fn area_of(m: &Monitor) -> Area {
+    let area = m.work_area();
+    let (at, size) = (area.position.cast::<f64>(), area.size.cast::<f64>());
+    Area { x: at.x, y: at.y, w: size.width, h: size.height, scale: m.scale_factor() }
+}
+
+fn name_of(m: &Monitor) -> String {
+    m.name().cloned().unwrap_or_else(|| "primary".into())
+}
+
+fn places_file(app: &AppHandle) -> std::path::PathBuf {
+    paths::data(app).join("panel-places.json")
+}
+
+/// The drag that is going on.
+static DRAG: Mutex<Option<Drag>> = Mutex::new(None);
+
+/// The page says when the pointer takes the panel, moves and lets go.
+pub fn drag(app: &AppHandle, phase: &str, by: (f64, f64)) -> Option<()> {
+    let state = app.state::<App>();
+    let mut drag = DRAG.lock().unwrap_or_else(|e| e.into_inner());
+    if phase == "end" {
+        let mut places = Places::load(&places_file(app));
+        drag.take()?.end(&mut places);
+        if let Err(e) = places.save(&places_file(app)) {
+            state.log.write(format!("panel's place not saved: {e}"));
+        }
+        return Some(());
+    }
+    let win = window(app)?;
+    let pointer = app.cursor_position().ok()?;
+    let monitor = win.current_monitor().ok()??;
+    let (name, area) = (name_of(&monitor), area_of(&monitor));
+    if phase == "start" {
+        let corner = win.outer_position().ok()?.cast::<f64>();
+        let size = state.settings().panel_size(false);
+        *drag = state.settings().drag_to_move.then(|| Drag::new((pointer.x - by.0, pointer.y - by.1), (corner.x, corner.y), name, area, size));
+        return Some(());
+    }
+    let (x, y) = drag.as_mut()?.to((pointer.x, pointer.y), &name, area, Instant::now());
+    win.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32)).ok()
 }
 
 pub fn show(app: &AppHandle, reason: &str) {
@@ -120,34 +155,42 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
         .or_else(|| app.primary_monitor().ok().flatten());
     if let Some(m) = monitor {
         // Move first, so the size below is already in the target screen's scale.
-        let area = m.work_area();
-        let _ = win.set_position(area.position);
+        let _ = win.set_position(m.work_area().position);
         // Placed as if at full height, so the slim bar grows downwards from the same spot.
-        let (width, height) = settings.panel_size(false);
-        let scaled = |v: f64| (v * m.scale_factor()).round() as u32;
-        let (x, y) = anchor(
-            (area.position.x, area.position.y, area.size.width, area.size.height),
-            (scaled(width), scaled(height)),
-        );
-        let _ = win.set_position(PhysicalPosition::new(x, y));
+        let bar = settings.panel_size(true).1;
+        let (x, y) = Places::load(&places_file(app)).corner(&name_of(&m), area_of(&m), settings.panel_size(false), bar);
+        let _ = win.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
         // Left as it was, the page knows which size it needs.
         if !keep {
-            resize(app, slim);
+            resize(app, slim, None);
         }
     }
     let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep, "ask": ask }));
     *state.opened_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    let opening = !state.visible.load(Ordering::SeqCst);
     let shown = win.show().and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);
+    if opening && !settings.input_layout.is_empty() {
+        niwcast_windows::switch_layout(&settings.input_layout);
+    }
     match shown {
         Ok(()) => state.log.write(format!("panel shown by {reason}")),
         Err(e) => state.log.write(format!("panel failed to show: {e}")),
     }
 }
 
-/// Switches between the slim bar and the full panel.
-pub fn resize(app: &AppHandle, slim: bool) {
-    let (width, height) = app.state::<App>().settings().panel_size(slim);
+/// Switches between the slim bar and the full panel. `widgets` is how much taller the widgets make the bar, and is
+/// remembered, so that the panel opens at the right size before the page has drawn them.
+pub fn resize(app: &AppHandle, slim: bool, widgets: Option<f64>) {
+    static WIDGETS: AtomicU32 = AtomicU32::new(0);
+    let settings = app.state::<App>().settings();
+    let (width, mut height) = settings.panel_size(slim);
+    if let Some(more) = widgets.filter(|_| slim) {
+        WIDGETS.store(more.clamp(0.0, 200.0).round() as u32, Ordering::SeqCst);
+    }
+    if slim && settings.compact_widgets {
+        height += f64::from(WIDGETS.load(Ordering::SeqCst)) * zoom(app);
+    }
     if let Some(win) = window(app) {
         let _ = win.set_size(LogicalSize::new(width, height));
     }
@@ -186,6 +229,7 @@ pub fn hide(app: &AppHandle, reason: &str) {
         return;
     }
     *state.closed_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    niwcast_windows::restore_layout();
     if let Some(win) = window(app) {
         let _ = win.hide();
     }
@@ -253,18 +297,5 @@ pub fn toggle(app: &AppHandle, reason: &str) {
         hide(app, reason);
     } else {
         show(app, reason);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::anchor;
-
-    #[test]
-    fn placement() {
-        assert_eq!(anchor((0, 0, 1920, 1040), (750, 475)), (585, 187));
-        // A second screen to the left, and one too small for the panel.
-        assert_eq!(anchor((-1280, 0, 1280, 720), (750, 475)), (-1015, 130));
-        assert_eq!(anchor((0, 0, 640, 400), (750, 475)), (0, 0));
     }
 }

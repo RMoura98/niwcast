@@ -4,6 +4,7 @@ pub mod apps;
 pub mod clip;
 pub mod drag;
 pub mod image;
+pub mod layout;
 pub mod ocr;
 pub mod snap;
 pub mod paste;
