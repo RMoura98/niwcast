@@ -889,7 +889,6 @@ niwcast.language.add('zh-Hans', {
 "Unset matching Raycast shortcuts to avoid conflicts.":"取消设置相同的 Raycast 快捷键，以避免冲突。",
 "Upcoming meetings in launcher":"在启动器中显示即将开始的会议",
 "Update":"更新",
-"Updates aren't set up yet, because there are no published versions.":"由于尚无已发布版本，更新功能还未设置。",
 "Updates aren't set up yet.":"更新功能还未设置。",
 "Use OneDrive":"使用 OneDrive",
 "Use placeholders for the clipboard, current date, arguments and more.":"可使用占位符插入剪贴板、当前日期、参数等内容。",

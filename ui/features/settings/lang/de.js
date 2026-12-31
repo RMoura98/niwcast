@@ -858,7 +858,6 @@ niwcast.language.add('de', {
 "Unset matching Raycast shortcuts to avoid conflicts.":"Entferne übereinstimmende Raycast-Kurzbefehle, um Konflikte zu vermeiden.",
 "Upcoming meetings in launcher":"Anstehende Besprechungen im Launcher",
 "Update":"Aktualisieren",
-"Updates aren't set up yet, because there are no published versions.":"Updates sind noch nicht eingerichtet, weil es keine veröffentlichten Versionen gibt.",
 "Updates aren't set up yet.":"Updates sind noch nicht eingerichtet.",
 "Use OneDrive":"OneDrive verwenden",
 "Use placeholders for the clipboard, current date, arguments and more.":"Verwende Platzhalter für die Zwischenablage, das aktuelle Datum, Argumente und mehr.",

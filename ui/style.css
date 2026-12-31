@@ -98,7 +98,7 @@ body:not(.pointing) #body .row:not([aria-selected=true]):hover { background: non
 .meeting .title { display: block; font-size: 18px; line-height: 24px; font-weight: 600; }
 .meeting small { display: flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 400; color: var(--dim); }
 .meeting small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar { flex: none; width: 3px; height: 16px; border-radius: 2px; }
+i.bar { flex: none; width: 3px; height: 16px; border-radius: 2px; }
 .meeting .bar { width: 8px; height: 8px; border-radius: 50%; }
 .meeting .pill { flex: none; padding: 2px 8px; border-radius: 6px; background: rgb(var(--ink) / .09); }
 

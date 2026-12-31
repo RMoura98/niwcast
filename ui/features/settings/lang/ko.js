@@ -889,7 +889,6 @@ niwcast.language.add('ko', {
 "Unset matching Raycast shortcuts to avoid conflicts.":"충돌을 방지하려면 같은 Raycast 단축키의 설정을 해제하십시오.",
 "Upcoming meetings in launcher":"런처에서 예정된 회의 표시",
 "Update":"업데이트",
-"Updates aren't set up yet, because there are no published versions.":"공개된 버전이 없어 업데이트가 아직 설정되지 않았습니다.",
 "Updates aren't set up yet.":"업데이트가 아직 설정되지 않았습니다.",
 "Use OneDrive":"OneDrive 사용",
 "Use placeholders for the clipboard, current date, arguments and more.":"클립보드, 현재 날짜, 인수 등에 자리표시자를 사용하십시오.",

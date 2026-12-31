@@ -300,7 +300,7 @@ const CUSTOM = {
   },
   autoUpdates: () => row('Automatically check for updates', 'You can still check for updates manually.', toggle(state.updates && state.autoUpdates, (on) => act('setAutoUpdates', { on }), { disabled: !state.updates, label: 'Automatically check for updates', key: 'autoupdates' }), { off: !state.updates, why: 'Updates aren’t set up yet.' }),
   dictationModels: () => models.map((m) => {
-    const mb = (n) => `${Math.round(n / 1e6).toLocaleString(niwcast.language.code)} MB`;
+    const mb = (n) => `${Math.ceil(n / 1e6).toLocaleString(niwcast.language.code)} MB`;
     const go = (method) => async () => { try { await dictation.call(method, { id: m.id }); } catch (e) { say(message(e), true); } await readModels(); };
     if (m.progress) {
       const { received, unpacking } = m.progress, part = Math.min(1, received / m.downloadBytes);
@@ -357,7 +357,7 @@ const CUSTOM = {
 function updateRow() {
   const u = state.update;
   const go = (method) => () => act(method);
-  if (!state.updates) return row('Check for Updates', 'Updates aren’t set up yet, because there are no published versions.', button('Check', () => {}, { disabled: true, label: 'Check for updates' }), { off: true, why: 'Updates aren’t set up yet.' });
+  if (!state.updates) return row('Check for Updates', 'Updates aren’t set up yet.', button('Check', () => {}, { disabled: true, label: 'Check for updates' }), { off: true, why: 'Updates aren’t set up yet.' });
   if (u.stage === 'available') {
     return row(`Version ${u.version} is available.`, state.installed ? 'Niwcast checks its signature before anything is installed.' : 'This copy wasn’t installed with the setup file, so it can’t update itself.', button('Download', go('downloadUpdate'), { main: true, disabled: !state.installed, key: 'updates' }));
   }
@@ -579,6 +579,8 @@ function drawTabs() {
   }
   box.scrollTop = top;
   if (focus && !words.length) box.querySelector(`[data-tab="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  // Only a new page brings its entry into view, so the list stays where the person scrolled it.
+  if (!words.length && drawTabs.last !== tab) { drawTabs.last = tab; box.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }
 }
 function searchAll(words) {
   const hits = [];

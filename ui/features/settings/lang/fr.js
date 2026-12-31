@@ -849,7 +849,6 @@ niwcast.language.add('fr', {
 "Untitled":"Sans titre",
 "Upcoming meetings in launcher":"Réunions à venir dans le lanceur",
 "Update":"Mettre à jour",
-"Updates aren't set up yet, because there are no published versions.":"Les mises à jour ne sont pas encore configurées, faute de versions publiées.",
 "Updates aren't set up yet.":"Les mises à jour ne sont pas encore configurées.",
 "Use OneDrive":"Utiliser OneDrive",
 "Use placeholders for the clipboard, current date, arguments and more.":"Utilisez des variables pour le presse-papiers, la date actuelle, les arguments et plus encore.",

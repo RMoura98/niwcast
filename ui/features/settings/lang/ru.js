@@ -887,7 +887,6 @@ niwcast.language.add('ru', {
 "Unset matching Raycast shortcuts to avoid conflicts.":"Удалите совпадающие сочетания клавиш Raycast, чтобы избежать конфликтов.",
 "Upcoming meetings in launcher":"Ближайшие встречи в лаунчере",
 "Update":"Обновить",
-"Updates aren't set up yet, because there are no published versions.":"Обновления пока не настроены: опубликованных версий нет.",
 "Updates aren't set up yet.":"Обновления пока не настроены.",
 "Use OneDrive":"Использовать OneDrive",
 "Use placeholders for the clipboard, current date, arguments and more.":"Используйте подстановки для буфера обмена, текущей даты, аргументов и другого.",

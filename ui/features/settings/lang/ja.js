@@ -888,7 +888,6 @@ niwcast.language.add('ja', {
 "Unset matching Raycast shortcuts to avoid conflicts.":"競合を避けるため、同じRaycastショートカットの設定を解除してください。",
 "Upcoming meetings in launcher":"ランチャーに今後の会議を表示",
 "Update":"アップデート",
-"Updates aren't set up yet, because there are no published versions.":"公開された版がまだないため、アップデートは設定されていません。",
 "Updates aren't set up yet.":"アップデートはまだ設定されていません。",
 "Use OneDrive":"OneDriveを使う",
 "Use placeholders for the clipboard, current date, arguments and more.":"クリップボード、現在の日付、引数などのプレースホルダを使用できます。",
