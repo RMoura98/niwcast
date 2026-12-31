@@ -4,10 +4,23 @@ The steps to build it are in the [README](../README.md#install), under "Build it
 
 `run.ps1` builds Niwcast, starts it, and saves the output in `logs\build.log`.
 
-`scripts\prove.ps1` tests the running app with real key presses. It takes over the keyboard for a short while.
-
 Add `-Installer` to `run.ps1` to make a setup file in `installer\`. It installs for the current user without admin
 rights, and adds WebView2 if it is missing. `scripts\prove-installer.ps1` tests it.
+
+## Tests
+
+GitHub tests every pull request on its own Windows machines (`.github/workflows/windows.yml`): the automated tests, then
+the real app with real keys and clicks, on made-up content. Reports and pictures are kept with each run for two weeks.
+Anyone can see them.
+
+To run the same tests on your PC:
+
+- `scripts\prove-quiet.ps1` tests every feature without showing a window.
+- `scripts\prove-round.ps1` runs all the tests on the screen, in about seven minutes. It takes over the keyboard and mouse,
+  and stops when you touch either.
+
+These need a person's PC: the camera, a real microphone, a real AI account, a real calendar, the tray menu's look, and how
+Niwcast looks on Windows 11. GitHub's machines run Windows Server.
 
 ## Settings and log
 

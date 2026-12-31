@@ -1,6 +1,6 @@
 # Checks Niwcast's own title bar, its dialogs, the welcome guide and the Alt+Space fallback with a real mouse and keyboard.
 # On a person's PC it starts only after nobody touched it for a minute, stops at the first key or mouse move that isn't its own, and is
-# ended by a second program after four minutes at most. It pictures only Niwcast's windows there, and the whole screen on the cloud machine.
+# ended by a second program after four minutes at most. It pictures only Niwcast's windows there, and the whole screen on GitHub's.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $exe = if ($env:NIWCAST_EXE) { $env:NIWCAST_EXE } else { Join-Path $root 'target\release\niwcast.exe' }
