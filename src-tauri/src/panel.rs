@@ -174,7 +174,7 @@ fn place(app: &AppHandle, view: &str, query: &str, ask: Option<Value>, reason: &
     }
     let _ = app.emit("panel-reset", json!({ "view": view, "query": query, "keep": keep, "ask": ask }));
     *state.opened_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    let shown = win.show().and_then(|_| win.set_focus());
+    let shown = win.show().and_then(|_| if opening { lift(app) } else { Ok(()) }).and_then(|_| win.set_focus());
     state.visible.store(true, Ordering::SeqCst);
     if opening && !settings.input_layout.is_empty() {
         niwcast_windows::switch_layout(&settings.input_layout);
@@ -196,7 +196,11 @@ fn veil(app: &AppHandle) {
     const LONGEST: Duration = Duration::from_millis(250);
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
     VEILED.store(true, Ordering::SeqCst);
-    solid(app, 0);
+    // Showing a window makes it solid again for a moment, so it is also kept off the screen until `lift`.
+    #[cfg(windows)]
+    if let Some(handle) = window(app).and_then(|w| w.hwnd().ok()) {
+        niwcast_windows::cloak(handle.0 as isize, true);
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(LONGEST);
@@ -204,6 +208,20 @@ fn veil(app: &AppHandle) {
             unveil(&app);
         }
     });
+}
+
+/// The window is open now: it goes on the screen, still unseen. This runs after `show`, which may only be waiting for the main thread.
+fn lift(app: &AppHandle) -> tauri::Result<()> {
+    let here = app.clone();
+    app.run_on_main_thread(move || {
+        if VEILED.load(Ordering::SeqCst) {
+            solid(&here, 0);
+        }
+        #[cfg(windows)]
+        if let Some(handle) = window(&here).and_then(|w| w.hwnd().ok()) {
+            niwcast_windows::cloak(handle.0 as isize, false);
+        }
+    })
 }
 
 /// The page has drawn what the panel opens with: the whole window fades in, contents included.

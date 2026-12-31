@@ -9,7 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
-use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmFlush, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmFlush, DwmSetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, ICON_BIG, IMAGE_ICON, IsWindow, LR_SHARED, LWA_ALPHA, LoadImageW,
@@ -41,6 +41,12 @@ pub fn see_through(window: isize, solid: u8) {
         }
         let _ = SetLayeredWindowAttributes(window, COLORREF(0), solid, LWA_ALPHA);
     }
+}
+
+pub fn cloak(window: isize, on: bool) {
+    let on = BOOL::from(on);
+    // SAFETY: Windows reads four bytes from `on`, and checks the window itself.
+    let _ = unsafe { DwmSetWindowAttribute(HWND(window as _), DWMWA_CLOAK, (&raw const on).cast(), size_of_val(&on) as u32) };
 }
 
 pub fn animations_on() -> bool {

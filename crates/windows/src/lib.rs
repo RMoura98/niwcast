@@ -120,6 +120,11 @@ pub fn see_through(window: isize, solid: u8) {
     win::paste::see_through(window, solid)
 }
 
+/// Keeps a window off the screen, although it is open.
+pub fn cloak(window: isize, on: bool) {
+    win::paste::cloak(window, on)
+}
+
 /// Whether the person has animations on in Windows itself.
 pub fn animations_on() -> bool {
     win::paste::animations_on()

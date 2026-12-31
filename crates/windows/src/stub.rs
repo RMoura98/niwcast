@@ -113,6 +113,7 @@ pub mod paste {
     pub fn round_corners(_: isize) {}
     pub fn never_animate(_: isize) {}
     pub fn see_through(_: isize, _: u8) {}
+    pub fn cloak(_: isize, _: bool) {}
     pub fn animations_on() -> bool {
         true
     }

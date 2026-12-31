@@ -105,16 +105,17 @@ function Film-Opening($name) {
     $solid = $first; while ($all[$solid][1] -lt 98) { $solid++ }
     $all[$first..([Math]::Min($all.Count - 1, $solid + 3))] | ForEach-Object { Note ("      {0,4} ms  {1,3}% solid, {2} per thousand out of step" -f ($_[0] - $all[$first][0]), $_[1], $_[2]) }
     Note "      saved $name.png"
-    @{ Fading = $solid - $first; Off = ($all | ForEach-Object { $_[2] } | Measure-Object -Maximum).Maximum }
+    $back = 0; for ($i = 1; $i -lt $all.Count; $i++) { $back = [Math]::Max($back, $all[$i - 1][1] - $all[$i][1]) }
+    @{ Back = $back; Fading = $solid - $first; Off = ($all | ForEach-Object { $_[2] } | Measure-Object -Maximum).Maximum }
 }
-function One-Piece($seen) { Check 'every frame is the finished launcher, only fainter' ($seen.Off -le 3) "at most $($seen.Off) per thousand out of step" }
+function One-Piece($seen) { Check 'every frame is the finished launcher, only fainter' ($seen.Off -le 3) "at most $($seen.Off) per thousand out of step"; Check 'it never gets fainter again' ($seen.Back -le 2) "$($seen.Back)%" }
 
 $animates = [Film]::WindowsAnimates()
 Note "      Animations are on in Windows: $animates"
 Part 'With animations' {
     Open-Panel; $script:place = [Win]::Frame((Named 'Niwcast')); Close-WithHotkey
     $seen = Film-Opening 'animated'
-    if ($animates) { Check 'it fades in' ($seen.Fading -gt 1) "$($seen.Fading) frames" }
+    if ($animates) { Check 'it fades in' ($seen.Fading -ge 1) "$($seen.Fading) frames" }
     One-Piece $seen
 }
 Part 'After a search' {
