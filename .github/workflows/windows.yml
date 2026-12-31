@@ -28,7 +28,8 @@ jobs:
             ~/.cargo/registry/cache
             target/release
             !target/release/bundle
-          key: release-${{ hashFiles('Cargo.lock') }}
+            target/sherpa-onnx-prebuilt
+          key: release-2-${{ hashFiles('Cargo.lock') }}
       - run: ./run.ps1 -NoStart
       - uses: actions/upload-artifact@v7
         with:
@@ -51,7 +52,8 @@ jobs:
             ~/.cargo/registry/cache
             target/debug
             !target/debug/incremental
-          key: debug-${{ hashFiles('Cargo.lock') }}
+            target/sherpa-onnx-prebuilt
+          key: debug-2-${{ hashFiles('Cargo.lock') }}
       - run: |
           cmd /c "cargo test --workspace --locked --no-fail-fast 2>&1"
           exit $LASTEXITCODE
