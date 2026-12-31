@@ -162,6 +162,7 @@ niwcast.language.add('ja', {
 "Copy":"コピー",
 "Copy Answer":"答えをコピー",
 "Copy Color as…":"カラーを次の形式でコピー…",
+"Copy Deeplink":"ディープリンクをコピー",
 "Copy Definition":"定義をコピー",
 "Copy File":"ファイルをコピー",
 "Copy Link":"リンクをコピー",

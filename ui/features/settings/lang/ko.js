@@ -162,6 +162,7 @@ niwcast.language.add('ko', {
 "Copy":"복사",
 "Copy Answer":"답 복사",
 "Copy Color as…":"색상을 다음으로 복사…",
+"Copy Deeplink":"딥 링크 복사",
 "Copy Definition":"정의 복사",
 "Copy File":"파일 복사",
 "Copy Link":"링크 복사",
