@@ -126,7 +126,7 @@ Part 'Title bar' {
     $r = & $frame; [Win]::Drag($r.R + 3, $r.T + 300, $r.R + 63, $r.T + 300); $n = & $frame
     Check 'a snapped window resizes by its edge' ([Math]::Abs(($n.R - $r.R) - 60) -le 4) (Size $n)
     [Win]::Drag($n.L + 420, $n.T + 14, $n.L + 520, $n.T + 114); $n = & $frame; Shot '2-pulled-out'
-    Check 'dragging the bar pulls it out again' ($n.T -gt 60) (Size $n)
+    Check 'dragging the bar pulls it out again' ($n.T -gt 20 -and $n.L -gt 20) (Size $n)
     $r = & $frame; Click ($r.R - 110) ($r.T + 18); Check 'the minimise button works' ([Win]::IsIconic($h))
     [void][Win]::ShowWindow($h, 9); [void][Win]::SetForegroundWindow($h); Start-Sleep 1
     $r = & $frame; [Win]::Move($r.R - 22, $r.T + 18); Start-Sleep -Milliseconds 400; Shot '2-close-hover'

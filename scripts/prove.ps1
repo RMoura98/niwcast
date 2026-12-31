@@ -80,10 +80,10 @@ Part 'Emoji' {
 
 Part 'Clipboard history' {
     Keep-Clipboard; Open-Target $typed
-    foreach ($copy in 'A small, fast launcher for Windows.', 'https://github.com/abue-ammar/tinycast', '#FF7F62', '#9452FF') { Set-Clipboard $copy; Start-Sleep -Milliseconds 500 }
+    foreach ($copy in 'A small, fast launcher for Windows.', 'https://github.com/abue-ammar/tinycast', '#FF7F62', '#9452FF') { Copy-Text $copy; Start-Sleep -Milliseconds 500 }
     $sample = "Order $(Get-Random -Minimum 10000 -Maximum 99999) ships on Friday"
-    Set-Clipboard $sample; Start-Sleep -Milliseconds 500
-    Set-Clipboard 'Lunch on Thursday at 12:30?'; Start-Sleep -Milliseconds 500
+    Copy-Text $sample; Start-Sleep -Milliseconds 500
+    Copy-Text 'Lunch on Thursday at 12:30?'; Start-Sleep -Milliseconds 500
     Open-Panel; Send-Text 'clipboard history'; Send-Key Enter; Start-Sleep -Milliseconds 400; Shot '8a-clipboard-page'
     Send-Key Down; Send-Key Down; Shot '8b-clipboard-color'
     Send-Key Ctrl P; Shot '8c-clipboard-types'
