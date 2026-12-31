@@ -3,7 +3,7 @@ use crate::{
     calendar::model::TrayRule,
     widgets::{layout::Card, places::Place},
 };
-use niwcast_feature::{json, Control, Field, Value};
+use niwcast_feature::{json, lang, Control, Field, Value};
 use serde::{Deserialize, Serialize};
 
 /// Choices are kept as text because that is what the settings page stores.
@@ -45,9 +45,18 @@ pub struct Clock {
     pub zone: String,
 }
 
+/// There from the start, so the app names them and not the person.
+const FIRST: [(&str, &str); 3] = [("London", "Europe/London"), ("Tokyo", "Asia/Tokyo"), ("New York", "America/New_York")];
+
+impl Clock {
+    /// Its name in the language in use.
+    pub fn name(&self) -> String {
+        if FIRST.contains(&(&self.label, &self.zone)) { lang::tr(&self.label) } else { self.label.clone() }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
-        let clock = |label: &str, zone: &str| Clock { label: label.into(), zone: zone.into() };
         Self {
             calendar_enabled: true,
             show_in_launcher: true,
@@ -72,7 +81,7 @@ impl Default for Config {
             temperature: "auto".into(),
             sample_data: false,
             cards: vec![],
-            clocks: vec![clock("London", "Europe/London"), clock("Tokyo", "Asia/Tokyo"), clock("New York", "America/New_York")],
+            clocks: FIRST.map(|(label, zone)| Clock { label: label.into(), zone: zone.into() }).into(),
             weather_place: None,
             hidden_calendars: vec![],
         }

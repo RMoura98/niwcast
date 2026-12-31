@@ -354,6 +354,11 @@ fn ui_ready(state: State<App>) {
 }
 
 fn main() {
+    let mut context = tauri::generate_context!();
+    if paths::is_test() {
+        // Runs beside the person's own copy, with its own browser folder: a second launch reaches the copy of its kind.
+        context.config_mut().identifier.push_str(".test");
+    }
     tauri::Builder::default()
         // First, so a second launch opens the running panel and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| launched_again(app, args)))
@@ -439,7 +444,7 @@ fn main() {
             }
             _ => {}
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Niwcast could not start")
         .run(|app, event| match event {
             // Closing a feature's window must not quit the launcher. Only `app.exit` does.

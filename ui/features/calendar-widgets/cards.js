@@ -423,7 +423,7 @@ export class Strip {
       const rate = (n, cls, arrow, label) => h('span', '', h('i', cls, arrow), wide ? h('small', '', label) : null, n == null ? '—' : `${bytes(n)}/s`);
       head.append(rate(last?.rates?.down, 'down', '↓', `${tr('Download')} `), rate(last?.rates?.up, 'up', '↑', `${tr('Upload')} `));
     } else {
-      head.append(h('small', 'cw-name', draw(KINDS[id].icon), id === 'cpu' ? 'CPU' : tr('Memory')));
+      head.append(h('small', 'cw-name', draw(KINDS[id].icon), id === 'cpu' ? tr('CPU') : tr('Memory')));
       const cpu = last?.cpu, mem = last?.memory;
       if (id === 'cpu') head.append(wide && cpu ? h('small', '', tr`User ${percent(cpu.user)}  System ${percent(cpu.system)}`) : '', h('b', '', cpu ? percent(cpu.user + cpu.system) : '—'));
       else head.append(wide && mem ? h('small', '', percent(mem.used / mem.total)) : '', h('b', '', mem ? bytes(mem.used, 1024) + (wide ? ` / ${bytes(mem.total, 1024)}` : '') : '—'));

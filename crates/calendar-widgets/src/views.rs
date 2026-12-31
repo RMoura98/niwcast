@@ -177,7 +177,7 @@ impl Inner {
         let mut rows: Vec<Row> = clocks
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.label.to_lowercase().contains(&query))
+            .filter(|(_, c)| [&c.label, &c.name()].iter().any(|n| n.to_lowercase().contains(&query)))
             .filter_map(|(i, c)| {
                 let zone: chrono_tz::Tz = c.zone.parse().ok()?;
                 let days = (now.with_timezone(&zone).date_naive() - now.with_timezone(&self.tz).date_naive()).num_days();
@@ -192,7 +192,7 @@ impl Inner {
                         Action::new("down", "Move Down", "Ctrl+Shift+ArrowDown"),
                         Action::new("remove", "Remove", "Ctrl+Delete"),
                     ],
-                    ..row(format!("clock:{i}"), &c.label, "clock")
+                    ..row(format!("clock:{i}"), c.name(), "clock")
                 })
             })
             .collect();
@@ -504,7 +504,7 @@ impl Inner {
         let cards = Layout::new(config.cards).0;
         json!({
             "undo": self.undoable(&cards).is_some(), "cards": cards, "kinds": KINDS, "shown": config.show_widgets, "hideTitles": config.hide_titles,
-            "h24": h24, "fahrenheit": fahrenheit, "clocks": config.clocks,
+            "h24": h24, "fahrenheit": fahrenheit, "clocks": config.clocks.iter().map(|c| json!({ "label": c.name(), "zone": c.zone })).collect::<Vec<_>>(),
             "calendar": calendar, "agenda": agenda, "due": due.is_some(),
             // These also tell the page when what it kept belongs to another city or flight.
             "city": if sample { Some("sample".into()) } else { config.weather_place.map(|p| format!("{} {}", p.city, p.zone)) },

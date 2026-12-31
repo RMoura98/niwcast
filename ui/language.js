@@ -30,14 +30,15 @@
     language.locale = match(navigator.language) === language.code ? navigator.language : language.code;
     words = loaded[next] || {};
     seen.clear();
-    // `Version {0}` also translates "Version 0.1.0", for messages that arrive whole. The longest wording is tried first.
+    // `Version {0}` also translates "Version 0.1.0", for messages that arrive whole. One that starts with words comes before
+    // one that starts with a value, so “Alias for Search Quicklinks” is an alias and not some quicklinks. Then the longest.
     patterns = Object.entries(words).filter(([key]) => /\{\d\}/.test(key)).map(([key, to]) => {
       const parts = key.split(/\{\d\}/);
       const order = [...key.matchAll(/\{(\d)\}/g)].map((m) => m[1]);
       // What stands in quotes is a name or what the person typed.
       const names = parts.slice(0, -1).map((p) => /[“"]$/.test(p));
-      return { size: parts.join('').length, end: key, to, order, names, test: new RegExp(`^${parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)')}$`, 's') };
-    }).filter((p) => p.size > 3).sort((a, b) => b.size - a.size);
+      return { size: parts.join('').length, end: key, to, order, names, open: !parts[0], test: new RegExp(`^${parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)')}$`, 's') };
+    }).filter((p) => p.size > 3).sort((a, b) => a.open - b.open || b.size - a.size);
     document.documentElement.lang = language.code;
   }
   let first = 'en';

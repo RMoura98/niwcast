@@ -65,7 +65,7 @@
 .s-window input[type=text], .s-window input[type=password], .s-window input[type=number], .w-window input[type=password] { height: 28px; width: 200px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--select); font-weight: 400; user-select: text; }
 .s-window input[type=number] { width: 80px; }
 .s-window input.s-alias { width: 98px; }
-.s-window select { font: inherit; color: var(--text); height: 28px; max-width: 290px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); }
+.s-window select { font: inherit; color: var(--text); height: 28px; max-width: 320px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); }
 .s-window select:disabled, .s-window input:disabled { opacity: .45; }
 .s-switch { appearance: none; position: relative; width: 36px; height: 20px; border-radius: 10px; background: rgb(var(--ink) / .22); transition: background .12s; }
 .s-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .12s; }

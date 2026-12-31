@@ -7,6 +7,10 @@ fn test_folder() -> Option<PathBuf> {
     std::env::var_os("NIWCAST_DATA").filter(|p| !p.is_empty()).map(PathBuf::from)
 }
 
+pub fn is_test() -> bool {
+    test_folder().is_some()
+}
+
 /// Only these apps are found when a test folder names them in `apps.txt`, one a line. Pictures of a test run
 /// then show nothing about whose PC it is.
 pub fn sample_apps() -> Option<Vec<String>> {

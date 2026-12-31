@@ -149,7 +149,8 @@ $VK = @{ Alt = 0x12; Shift = 0x10; Ctrl = 0x11; Space = 0x20; Esc = 0x1B; Enter 
 
 # Waits until nobody has touched the PC for a while, then starts a second program that ends the test after `$seconds`, or as soon as
 # this script is gone for any reason. It stops only copies of Niwcast started from $exe since now, and what is listed in $others.
-# The person's own copy, if it was running, is started again.
+# The person's own copy, if it was running, is closed first, because it would hold the hotkey and keep what the test copies. It is started
+# again at the end, hidden.
 function Start-Watched([int]$seconds, [string]$exe, [string]$others) {
     if (-not $env:GITHUB_ACTIONS) {
         $end = (Get-Date).AddMinutes(20)
@@ -160,8 +161,8 @@ function Start-Watched([int]$seconds, [string]$exe, [string]$others) {
             Start-Sleep 2
         }
     }
-    $mine = @(Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
-    $again = $mine.Count -gt 0
+    $mine = @(Get-Process niwcast -ErrorAction SilentlyContinue)
+    $again = "$($mine.Path | Where-Object { $_ } | Select-Object -First 1)"
     $mine | Stop-Process -Force
     Set-Content $others '' -Encoding ascii
     $code = @"
@@ -177,7 +178,7 @@ Get-Content '$others' | Where-Object { `$_ } | ForEach-Object { Stop-Process -Id
     Get-Process niwcast | Where-Object { `$_.Path -eq '$exe' -and `$_.StartTime -ge `$from } | Stop-Process -Force
     Start-Sleep -Milliseconds 400
 }
-if ('$again' -eq 'True') { Start-Process '$exe' }
+if ('$again') { Start-Process '$again' '--at-login' }
 "@
     Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
     Start-Sleep -Milliseconds 1500

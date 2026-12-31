@@ -41,3 +41,16 @@ function Js($socket, [string]$code, [int]$seconds = 60) {
         return $answer.result.result.value
     }
 }
+
+# Niwcast in another language, while it runs. Its panel starts again by itself.
+$script:codes = 'de', 'es', 'fr', 'pt', 'ru', 'ja', 'ko', 'zh-Hans', 'en'
+function Set-Language($page, [string]$code) {
+    [void](Js $page "invoke('feature_call', { area: 'settings', method: 'setLanguage', args: { language: '$code' } }), 1") # The page goes away before it could answer.
+    $end = (Get-Date).AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 200
+        try { $now = Js $page "typeof info === 'object' && !!info && pages.size > 5 && niwcast.language.code" 5 } catch { $now = '' }
+    } until ($now -eq $code -or (Get-Date) -gt $end)
+    [void](Js $page ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'languages.js'))))
+    $now -eq $code
+}

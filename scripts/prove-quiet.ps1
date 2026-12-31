@@ -24,7 +24,8 @@ function Finish {
     exit $script:failed
 }
 trap { $script:failed++; Note "STOP  $_"; Finish }
-if (Get-Process niwcast -ErrorAction SilentlyContinue) { Note 'Niwcast is already running on this PC. Quit it and run this again. Nothing was started.'; exit 9 }
+# The person's own copy may run beside it. Two test copies may not.
+if (Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Resolve-Path $Exe).Path }) { Note 'A test copy of Niwcast is still running. Quit it and run this again. Nothing was started.'; exit 9 }
 
 $script:hotkey = 'Ctrl+Alt+Shift+F11' # Nobody presses this one.
 . (Join-Path $PSScriptRoot 'made.ps1')
@@ -41,6 +42,26 @@ foreach ($name in (Js $page 'quiet.names.join("|")') -split '\|') {
     foreach ($r in $results) {
         if ($r.ok) { $script:passed++ } else { $script:failed++ }
         Note ("{0}  {1} {2}" -f $(if ($r.ok) { 'PASS' } else { 'FAIL' }), $r.title, $r.note)
+    }
+}
+function Check($title, [bool]$ok, $note = '') { if ($ok) { $script:passed++ } else { $script:failed++ }; Note ("{0}  {1} {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $title, $note) }
+if (-not $Only -or $Only -contains 'Languages') {
+    Note "`nLanguages"
+    $cut = @{}
+    foreach ($code in @('en') + $script:codes) {
+        Check "it changes to $code while it runs" (Set-Language $page $code)
+        $left = @()
+        foreach ($name in (Js $page 'words.pages()') -split '\|') {
+            $seen = Js $page "words.open('$name')" | ConvertFrom-Json
+            $left += $seen.english | ForEach-Object { "$name`: $_" }
+            if (-not $cut.ContainsKey($name)) { $cut[$name] = @($seen.cut).Count } # English, for comparison.
+            elseif (@($seen.cut).Count -gt $cut[$name]) { Note "      $name in $code may be cut off: $(@($seen.cut) -join ' | ')" }
+        }
+        Check "no page in $code forgot English words" ($left.Count -eq 0) (($left | Select-Object -First 12) -join '; ')
+        foreach ($name in 'Create Quicklink', 'Settings', 'Search Files') {
+            $found = Js $page "words.found('$name')" | ConvertFrom-Json
+            Check "$name is found in $code and in English" ($found.own -and $found.own -eq $found.english -and $found.own -notmatch '^fallback') $found.said
+        }
     }
 }
 if ($env:SystemRoot) {
