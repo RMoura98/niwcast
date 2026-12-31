@@ -72,6 +72,7 @@ jobs:
           - { script: prove-windows, folder: windows }
           - { script: prove-areas, folder: areas }
           - { script: prove-languages, folder: languages }
+          - { script: prove-opening, folder: opening }
     name: ${{ matrix.script }}
     steps:
       - uses: actions/checkout@v7

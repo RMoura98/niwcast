@@ -4,7 +4,7 @@ $folder = Join-Path (Split-Path $PSScriptRoot) 'logs/round'
 New-Item -ItemType Directory -Force $folder | Out-Null
 $start = Get-Date; $all = @()
 $env:NIWCAST_ROUND = ''
-foreach ($test in 'prove', 'prove-windows', 'prove-areas', 'prove-languages') {
+foreach ($test in 'prove', 'prove-windows', 'prove-areas', 'prove-languages', 'prove-opening') {
     $log = Join-Path $folder "$test.txt"
     & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "$test.ps1") *>&1 | Tee-Object $log | Write-Host
     $text = @(Get-Content $log)
