@@ -24,14 +24,10 @@ const mute = (e) => { if (e.ctrlKey && /^[rpfgjuosnhtw]$/i.test(e.key)) e.preven
 const search = {
   placeholder: 'Search quicklinks...',
   mount(root, ctx) {
-    Object.assign(this, { root, ctx, text: '', data: null, selected: null, fields: [], asking: null, shownFor: undefined });
+    Object.assign(this, { root, ctx, text: '', data: null, selected: null, asking: null });
     this.rows = el('div', { className: 'list' });
     this.rows.setAttribute('role', 'listbox');
     this.detail = el('div', { className: 'detail' });
-    // Beside the search field, which belongs to the app.
-    this.strip = el('div', { className: 'arguments' });
-    const header = document.querySelector('header')?.getBoundingClientRect();
-    if (header) Object.assign(this.strip.style, { top: `${header.top}px`, height: `${header.height}px`, right: `${innerWidth - header.right + 16}px` });
     ctx.on('changed', () => this.load());
     this.load();
   },
@@ -41,11 +37,10 @@ const search = {
       const data = await this.ctx.call('list');
       if (!this.root) return;
       this.data = data;
-      this.selected = data.waiting?.id ?? data.selected ?? this.selected;
-      if (data.waiting) this.shownFor = undefined;
-      this.draw(data.waiting?.values);
+      this.selected = data.selected ?? this.selected;
+      this.draw();
       if (data.problem) this.ctx.status(data.problem, true);
-      if (data.waiting) this.next();
+      if (data.missing) this.offer(data.missing);
     } catch (e) { this.ctx.status(message(e), true); }
   },
   query(text) {
@@ -57,7 +52,7 @@ const search = {
     const words = fold(this.text).split(/\s+/).filter(Boolean);
     return this.data.links.filter((l) => words.every((w) => `${fold(l.name)} ${fold(l.alias)}`.includes(w)));
   },
-  draw(values) {
+  draw() {
     if (!this.root || !this.data) return;
     if (this.asking) return;
     const { ctx } = this;
@@ -65,8 +60,7 @@ const search = {
     if (!this.found.some((l) => l.id === this.selected)) this.selected = this.found[0]?.id ?? null;
     if (!this.found.length) {
       const none = !this.data.enabled ? 'Quicklinks are turned off in Settings' : this.data.links.length ? 'No matching quicklinks' : 'No quicklinks yet';
-      this.shownFor = undefined;
-      this.fields = [];
+      ctx.inputs('', []);
       this.root.replaceChildren(el('div', { className: 'empty', textContent: none }));
       return ctx.actions(this.data.enabled ? [this.creating()] : []);
     }
@@ -86,11 +80,11 @@ const search = {
       row.ondblclick = () => this.open(l);
       return [...heading, row];
     }));
-    this.root.replaceChildren(el('div', { className: 'split' }, this.rows, this.detail), this.strip);
-    this.select(values);
+    this.root.replaceChildren(el('div', { className: 'split' }, this.rows, this.detail));
+    this.select();
   },
   current() { return this.found?.find((l) => l.id === this.selected); },
-  select(values) {
+  select() {
     const { ctx } = this, l = this.current();
     for (const row of this.rows.querySelectorAll('.row')) {
       const on = row.dataset.id === l.id;
@@ -102,7 +96,7 @@ const search = {
       ['Created', l.createdAt && new Date(l.createdAt * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })]];
     this.detail.replaceChildren(el('div', { className: 'stage' }, drawn(ctx, symbol(l))), el('h2', { textContent: 'Information' }),
       el('dl', {}, ...facts.filter(([, v]) => v).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));
-    this.ask(l, values);
+    ctx.inputs(l.id, l.arguments.map((a) => ({ id: a.name, label: a.name, options: a.options.map((o) => [o, o]), isOptional: a.isOptional })));
     ctx.actions([
       action('open', 'Open Quicklink', '', () => this.open(l)),
       l.openWith && action('open', 'Open With Default App', 'Ctrl+Enter', () => this.open(l, true)),
@@ -117,36 +111,10 @@ const search = {
     ].filter(Boolean));
   },
   creating() { return action('plus', 'Create Quicklink', 'Ctrl+N', () => this.ctx.call('create').then(() => this.ctx.open('editor'))); },
-  /** One field for each value the link needs. What was typed stays while the same link is selected. */
-  ask(l, values = {}) {
-    const key = `${l.id} ${JSON.stringify(l.arguments)}`;
-    if (key === this.shownFor) return;
-    this.shownFor = key;
-    this.fields = l.arguments.map((a) => {
-      const label = a.name + (a.isOptional ? ' (optional)' : '');
-      const field = a.options.length
-        ? el('select', {}, el('option', { value: '', textContent: label }), ...a.options.map((o) => el('option', { value: o, textContent: o })))
-        : el('input', { placeholder: label, autocomplete: 'off', spellcheck: false });
-      field.setAttribute('aria-label', label);
-      field.value = values[a.name] ?? '';
-      const check = () => field.classList.toggle('missing', !a.isOptional && !field.value.trim());
-      // Red only after it was left empty.
-      field.onblur = () => { if (document.hasFocus()) check(); };
-      field.oninput = () => { if (field.classList.contains('missing')) check(); };
-      return Object.assign(field, { argument: a });
-    });
-    this.strip.replaceChildren(...this.fields);
-  },
-  /** Goes to the first field that still needs a value. */
-  next() {
-    const field = this.fields.find((f) => !f.argument.isOptional && !f.value.trim());
-    field?.focus();
-    return !!field;
-  },
   async open(l, defaultApp = false) {
-    if (this.busy || this.next()) return;
+    if (this.busy || this.ctx.missing()) return;
     this.busy = true;
-    const values = Object.fromEntries(this.fields.map((f) => [f.argument.name, f.value.trim()]));
+    const values = Object.fromEntries(Object.entries(this.ctx.values()).map(([name, value]) => [name, value.trim()]));
     await this.follow(this.ctx.call('open', { id: l.id, values, defaultApp }));
     this.busy = false;
   },
@@ -157,42 +125,46 @@ const search = {
       const { kind, value } = await asked;
       if (kind === 'close') ctx.close();
       else if (kind === 'view') { if (value === 'search') this.load(); else ctx.open(value); }
+      else if (kind === 'ask') ctx.status('Fill in the fields beside the search box first.');
       else if (kind === 'status') ctx.status(value);
     } catch (e) { ctx.status(message(e), true); }
   },
+  /** The chosen program is gone. */
+  offer({ id, values, program }) {
+    const l = this.data.links.find((one) => one.id === id);
+    if (!l) return;
+    this.confirm(l, `Couldn’t open “${l.name}”`, `${program} isn’t installed any more.`, 'Open with Default', 'open',
+      () => this.follow(this.ctx.call('open', { id, values, defaultApp: true })));
+  },
   remove(l) {
-    const { ctx } = this;
     if (!this.data.confirmsDelete) return this.act(l, 'delete');
+    this.confirm(l, `Delete “${l.name}”?`, 'Its shortcut, favorite slot and learned ranking go with it.', 'Delete', 'delete', () => this.act(l, 'delete'));
+  },
+  confirm(l, title, text, yes, id, run) {
+    const { ctx } = this;
     this.asking = l;
-    const done = (sure) => { this.asking = null; if (sure) this.act(l, 'delete'); this.draw(); };
+    ctx.inputs('', []);
+    const done = (sure) => { this.asking = null; if (sure) run(); this.draw(); };
     const cancel = el('button', { type: 'button', textContent: 'Cancel', onclick: () => done(false) });
-    const sure = el('button', { type: 'button', className: 'danger', textContent: 'Delete', onclick: () => done(true) });
+    const sure = el('button', { type: 'button', className: id === 'delete' ? 'danger' : '', textContent: yes, onclick: () => done(true) });
     this.cancel = () => done(false);
-    this.root.replaceChildren(el('div', { className: 'ask' }, el('h1', { textContent: `Delete “${l.name}”?` }),
-      el('p', { textContent: 'Its shortcut, favorite slot and learned ranking go with it.' }), el('div', { className: 'buttons' }, cancel, sure)));
-    ctx.actions([action('delete', 'Delete Quicklink', '', () => done(true)), action('close', 'Cancel', '', () => done(false))]);
+    this.root.replaceChildren(el('div', { className: 'ask' }, el('h1', { textContent: title }),
+      el('p', { textContent: text }), el('div', { className: 'buttons' }, cancel, sure)));
+    ctx.actions([action(id, id === 'delete' ? 'Delete Quicklink' : yes, '', () => done(true)), action('close', 'Cancel', '', () => done(false))]);
   },
   back() {
     if (this.asking) { this.cancel(); return true; }
-    if (this.fields?.includes(document.activeElement)) { document.getElementById('query')?.focus(); return true; }
     return false;
   },
   key(e) {
     mute(e);
     if (this.asking) return e.key !== 'Enter' && !e.ctrlKey && !e.altKey;
-    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
-      const stops = [document.getElementById('query'), ...this.fields ?? []].filter(Boolean);
-      stops[(stops.indexOf(document.activeElement) + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]?.focus();
-      return true;
-    }
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key], n = this.found?.length;
-    if (!step || e.ctrlKey || e.altKey || e.shiftKey || document.activeElement.tagName === 'SELECT') return false;
+    if (!step || e.ctrlKey || e.altKey || e.shiftKey) return false;
     if (!n) return true;
     const at = this.found.findIndex((l) => l.id === this.selected);
     this.selected = this.found[Math.abs(step) === 1 ? (at + step + n) % n : Math.max(0, Math.min(n - 1, at + step))].id;
-    const typing = this.fields.includes(document.activeElement);
     this.select();
-    if (typing) document.getElementById('query')?.focus();
     return true;
   },
 };

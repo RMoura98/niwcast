@@ -91,10 +91,10 @@ impl Settings {
 /// What the open view was asked to show.
 #[derive(Default)]
 struct Page {
-    /// The quicklink to select, with the values it has so far. The view then asks for the rest.
-    waiting: Option<(String, HashMap<String, String>)>,
-    /// The one to select, without asking for anything.
+    /// The one to select.
     selected: Option<String>,
+    /// The one whose program is gone, with its values. The view offers the default program.
+    missing: Option<(String, HashMap<String, String>, String)>,
     /// The id being edited, or None for a new one.
     editing: Option<String>,
     /// What a new one starts with, from a link.
@@ -148,6 +148,9 @@ impl Inner {
             return Err("Quicklinks are turned off in Settings.".into());
         }
         let link = self.link(id)?;
+        if !link.is_enabled {
+            return Err(format!("{} is turned off in Settings.", link.name));
+        }
         let arguments = link.arguments();
         values.retain(|_, value| !value.is_empty());
 
@@ -162,11 +165,10 @@ impl Inner {
             }
         }
         if arguments.iter().any(|a| !a.is_optional && !values.contains_key(&a.name)) {
-            lock(&self.page).waiting = Some((link.id, values));
-            return Ok(Outcome::View("search".into()));
+            return Ok(Outcome::Ask { id: link.id, values: values.into_iter().collect() });
         }
 
-        let mut context = Context { now: self.system.local_time(), ..Context::default() };
+        let mut context = Context { now: self.system.local_time(), words: self.system.date_words(), ..Context::default() };
         if let Some(recent) = CLIPBOARD.get() {
             context.clipboard = recent(10);
         }
@@ -189,7 +191,8 @@ impl Inner {
         }
         let program = link.open_with.as_deref().filter(|_| way != Way::DefaultProgram);
         if let Some(program) = program.filter(|p| !self.system.exists(p)) {
-            return Err(format!("{} isn't installed any more. Ctrl+Enter in Search Quicklinks opens it with the default app.", self.program_name(program)));
+            lock(&self.page).missing = Some((link.id.clone(), values, self.program_name(program)));
+            return Ok(Outcome::View("search".into()));
         }
         let (target, web) = match &destination {
             Destination::Web(url) => (url, true),
@@ -238,6 +241,13 @@ impl Inner {
                     let mut link = library.get(id).cloned().ok_or_else(|| text(QuicklinkError::NotFound))?;
                     link.pinned_at = if link.pinned_at.is_some() { None } else { Some(now()) };
                     library.update(link).map_err(text)
+                })?;
+                Ok(Outcome::Refresh)
+            }
+            "hide" => {
+                self.change(|library| {
+                    let link = library.get(id).cloned().ok_or_else(|| text(QuicklinkError::NotFound))?;
+                    library.update(Quicklink { shows_in_root_search: false, ..link }).map_err(text)
                 })?;
                 Ok(Outcome::Refresh)
             }
@@ -303,9 +313,9 @@ impl Inner {
     }
 
     fn list(&self) -> Value {
-        let (waiting, selected) = {
+        let (selected, missing) = {
             let mut page = lock(&self.page);
-            (page.waiting.take(), page.selected.take())
+            (page.selected.take(), page.missing.take())
         };
         let (links, problem) = {
             let store = lock(&self.store);
@@ -322,8 +332,8 @@ impl Inner {
         });
         json!({
             "links": described.collect::<Vec<_>>(),
-            "waiting": waiting.map(|(id, values)| json!({ "id": id, "values": values })),
             "selected": selected,
+            "missing": missing.map(|(id, values, program)| json!({ "id": id, "values": values, "program": program })),
             "confirmsDelete": settings.quicklink_confirms_before_delete,
             "enabled": settings.quicklinks_enabled,
             "problem": problem,
@@ -589,10 +599,15 @@ impl Feature for Quicklinks {
     }
 
     fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
-        if action != "open" || lock(&self.0.store).library.get(id).is_none() {
+        let way = match action {
+            "open" => Way::Normal,
+            "default-app" => Way::DefaultProgram,
+            _ => return self.run(id, action, query),
+        };
+        if values.is_empty() || lock(&self.0.store).library.get(id).is_none() {
             return self.run(id, action, query);
         }
-        self.0.open(id, values.clone().into_iter().collect(), Way::Normal)
+        self.0.open(id, values.clone().into_iter().collect(), way)
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {

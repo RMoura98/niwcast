@@ -51,6 +51,10 @@ pub trait Shell: Send + Sync {
     fn set_secret(&self, area: &str, name: &str, value: Option<&str>) -> Result;
     fn export(&self, area: &str, collection: &str) -> Result<BTreeMap<String, Value>>;
     fn import(&self, area: &str, collection: &str, key: &str, value: Option<&Value>) -> Result;
+    /// One item from a backup: `Feature::restore`.
+    fn restore(&self, area: &str, collection: &str, key: &str, value: &Value) -> Result {
+        self.import(area, collection, key, Some(value))
+    }
     /// Runs a command as Enter would, showing the panel if it opens a view. `query` is empty for a hotkey.
     fn run(&self, command: &str, query: &str) -> Result;
     /// Whether a link may give this command that input.

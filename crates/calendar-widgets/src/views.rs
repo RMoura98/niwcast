@@ -6,7 +6,7 @@ use crate::{
     sys::{self, MediaCommand, Track},
     widgets::{
         flight::{self, Answer},
-        layout::{Layout, CLOCK_LIMIT, KINDS},
+        layout::{Card, Layout, CLOCK_LIMIT, KINDS},
         metrics, places, weather,
     },
 };
@@ -46,17 +46,32 @@ impl Inner {
             subtitle: subtitle.into_iter().flatten().collect::<Vec<_>>().join(" · "),
             accessory: model::row_pill(m, Utc::now(), self.tz).unwrap_or_default(),
             actions,
+            color: m.color.clone(),
             ..row(format!("meeting:{}", m.id), &m.title, if m.link.is_some() { "camera" } else { "calendar" })
         }
     }
 
     pub fn home_rows(&self) -> Vec<Row> {
         self.refresh_if_stale();
-        let (now, lead, h24) = (Utc::now(), self.config().lead(), self.h24());
-        let due = model::carded(&lock(&self.events), now, lead).cloned();
-        due.map(|m| Row { section: "Next Meeting".into(), accessory: model::countdown(m.start, now), ..self.meeting_row(&m, h24) })
-            .into_iter()
-            .collect()
+        let (now, config, h24) = (Utc::now(), self.config(), self.h24());
+        let (due, next): (Option<Meeting>, Vec<Meeting>) = {
+            let events = lock(&self.events);
+            let due = model::carded(&events, now, config.lead()).cloned();
+            let limit = if config.show_in_launcher { config.limit() } else { 0 };
+            let next = model::agenda(&events, now).into_iter().take(limit).filter(|m| due.as_ref().is_none_or(|d| d.id != m.id));
+            let next = next.cloned().collect();
+            (due, next)
+        };
+        // The app puts the due one first and draws it as a large card, which its id tells it to do.
+        let card = due.map(|m| Row {
+            id: format!("meeting-card:{}", m.id),
+            section: "Next Meeting".into(),
+            subtitle: format!("{} · {}", model::time_range(&m, self.tz, h24), m.link.as_ref().map_or("", |l| l.provider.title())),
+            accessory: model::countdown(m.start, now),
+            ..self.meeting_row(&m, h24)
+        });
+        let next = next.iter().map(|m| Row { section: "Meetings".into(), ..self.meeting_row(m, h24) });
+        card.into_iter().chain(next).collect()
     }
 
     pub fn search(&self, query: &str) -> Vec<Row> {
@@ -106,7 +121,7 @@ impl Inner {
         let agenda: Vec<Meeting> = model::agenda(&lock(&self.events), now).into_iter().cloned().collect();
         let mut rows: Vec<Row> = agenda
             .iter()
-            .filter(|m| m.title.to_lowercase().contains(&query))
+            .filter(|m| [&m.title, &m.calendar_name].iter().any(|t| t.to_lowercase().contains(&query)))
             .map(|m| Row { section: model::day_title(m.start, now, self.tz), ..self.meeting_row(m, h24) })
             .collect();
         if rows.is_empty() && query.is_empty() {
@@ -205,7 +220,8 @@ impl Inner {
             rows.push(Row {
                 section: "Setup".into(),
                 subtitle: "Add your AeroDataBox key in Settings".into(),
-                ..row("none", "Flight data needs a key", "lock")
+                actions: vec![Action::new("open", "Open Settings", "Enter")],
+                ..row("settings:widgets", "Flight data needs a key", "settings")
             });
         }
         rows
@@ -260,7 +276,11 @@ impl Inner {
         }
         let (kind, key) = id.split_once(':').unwrap_or((id, ""));
         match kind {
-            "meeting" => self.act_on_meeting(key, action),
+            "meeting" | "meeting-card" => self.act_on_meeting(key, action),
+            "settings" => {
+                self.open_settings(key)?;
+                Ok(Outcome::Close)
+            }
             "calendar" => {
                 match action {
                     "remove" => self.remove_calendar(key)?,
@@ -354,6 +374,15 @@ impl Inner {
                 let cover = sys::artwork(&track(args)?);
                 Ok(json!(cover.map(|(kind, bytes)| format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))))
             }
+            "playerIcon" => Ok(json!(sys::player_icon().map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))))),
+            "openPlayer" => {
+                sys::open_player()?;
+                self.finish(Outcome::Close)
+            }
+            "settings" => {
+                self.open_settings(text(args, "tab")?)?;
+                self.finish(Outcome::Close)
+            }
             "mediaCommand" => {
                 let command = match text(args, "command")? {
                     "toggle" => MediaCommand::Toggle,
@@ -374,20 +403,28 @@ impl Inner {
             }
             "copy" => {
                 self.host.copy_text(text(args, "text")?)?;
-                Ok(Value::Null)
+                self.host.toast("Copied to Clipboard");
+                self.finish(Outcome::Close)
             }
             "layout" => {
-                let id = text(args, "id")?;
+                let id = args["id"].as_str().unwrap_or("");
                 let mut layout = Layout::new(self.config().cards);
+                let before = layout.0.clone();
                 let by = args["by"].as_i64().unwrap_or(0);
                 match text(args, "do")? {
+                    "undo" => layout.0 = self.undoable(&before).ok_or("There is nothing to undo.")?,
+                    "replace" => layout.replace(id, text(args, "with")?)?,
                     "add" => layout.add(id)?,
                     "remove" => layout.remove(id),
                     "move" => layout.shift(id, by),
-                    "resize" => layout.resize(id, by),
+                    "resize" => layout.resize(id, u8::try_from(by).unwrap_or(0)),
                     _ => return Err("That can't be done to a widget.".into()),
                 }
-                self.edit(|c| c.cards = layout.0)?;
+                if layout.0 != before {
+                    let undone = args["do"] == "undo";
+                    self.edit(|c| c.cards = layout.0.clone())?;
+                    *lock(&self.changed) = (!undone).then_some((before, layout.0));
+                }
                 Ok(self.home())
             }
             "meeting" => self.finish(self.act_on_meeting(text(args, "id")?, text(args, "action")?)?),
@@ -431,6 +468,11 @@ impl Inner {
         })
     }
 
+    /// The cards before the last change, unless they were changed elsewhere since.
+    fn undoable(&self, now: &[Card]) -> Option<Vec<Card>> {
+        lock(&self.changed).as_ref().filter(|(_, after)| after == now).map(|(before, _)| before.clone())
+    }
+
     fn home(&self) -> Value {
         let (now, h24) = (Utc::now(), self.h24());
         let config = self.config();
@@ -458,11 +500,15 @@ impl Inner {
             "c" => false,
             _ => sys::uses_fahrenheit(),
         };
+        let sample = config.sample_data;
+        let cards = Layout::new(config.cards).0;
         json!({
-            "cards": Layout::new(config.cards).0, "kinds": KINDS, "shown": config.show_widgets, "hideTitles": config.hide_titles,
+            "undo": self.undoable(&cards).is_some(), "cards": cards, "kinds": KINDS, "shown": config.show_widgets, "hideTitles": config.hide_titles,
             "h24": h24, "fahrenheit": fahrenheit, "clocks": config.clocks,
-            "calendar": calendar, "agenda": agenda,
-            "city": config.sample_data || config.weather_place.is_some(),
+            "calendar": calendar, "agenda": agenda, "due": due.is_some(),
+            // These also tell the page when what it kept belongs to another city or flight.
+            "city": if sample { Some("sample".into()) } else { config.weather_place.map(|p| format!("{} {}", p.city, p.zone)) },
+            "flightNumber": if sample { "sample".into() } else { config.flight_number },
         })
     }
 

@@ -9,7 +9,7 @@ use std::{
 };
 
 fn main() {
-    let app = std::env::args().nth(1).unwrap_or_else(|| "../app-ui".into());
+    let app = std::env::args().nth(1).unwrap_or_else(|| "ui".into());
     let data = std::env::temp_dir().join(format!("niwcast-cw-preview-{}", std::process::id()));
     std::fs::create_dir_all(&data).unwrap();
     let feature = create(TestHost::new(data, json!({ "sampleData": true }))).unwrap();

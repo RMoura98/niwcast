@@ -1,5 +1,5 @@
-// Search Snippets, the snippet editor, snippet arguments and the dictionary.
-// Layout follows Tinycast (AGPL-3.0): Snippets/UI/SnippetsScreen.swift, SnippetEditorView.swift and SnippetArgumentFields.swift.
+// Search Snippets, the snippet editor and the dictionary.
+// Layout follows Tinycast (AGPL-3.0): Snippets/UI/{SnippetsScreen,SnippetEditorView}.swift and Dictionary/UI.
 
 import { ask } from './ask.js';
 import { glyph } from './glyphs.js';
@@ -35,7 +35,7 @@ function form(root, ctx, submit) {
   };
 }
 
-/** What the panel does after a snippet was used. The app opens the arguments view by itself. */
+/** What the panel does after a snippet was used. */
 function follow(ctx, outcome) {
   if (outcome?.kind === 'close') ctx.close();
   else if (outcome?.kind === 'status') ctx.status(outcome.value);
@@ -44,7 +44,7 @@ function follow(ctx, outcome) {
 const step = (e, at, n) => {
   const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
   if (!by || !n || e.ctrlKey || e.altKey || e.shiftKey) return null;
-  return Math.abs(by) === 1 ? (at + by + n) % n : Math.max(0, Math.min(n - 1, at + by));
+  return Math.max(0, Math.min(n - 1, at + by));
 };
 const mark = (rows, id) => {
   for (const row of rows.querySelectorAll('.row')) {
@@ -202,6 +202,13 @@ const editor = {
     const draft = this.draft = await ctx.call('snippets.draft') ?? {};
     const text = this.text = el('textarea', { value: draft.text ?? '', spellcheck: false });
     text.setAttribute('aria-label', 'Snippet template');
+    // Tab goes to the next field, so Ctrl+Tab types one, as in Windows' own dialogs.
+    text.onkeydown = (e) => {
+      if (e.key !== 'Tab' || !e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.put('\t');
+    };
     const insert = this.insert = el('button', { type: 'button', className: 'insert', textContent: 'Insert placeholder' });
     insert.append(glyph('chevron'));
     insert.setAttribute('aria-haspopup', 'menu');
@@ -229,35 +236,65 @@ const editor = {
     this.name = name;
     root.replaceChildren(el('div', { className: 'form editor' },
       el('div', { className: 'template' }, el('span', { textContent: 'Snippet' }), text, el('div', { className: 'placeholders' }, insert),
-        el('small', { textContent: 'Use placeholders for the clipboard, current date, arguments and more.' })),
+        el('small', { textContent: 'Use placeholders for the clipboard, current date, arguments and more. Ctrl+Tab types a tab.' })),
       el('div', { className: 'fields' }, nameField, keywordField, enabledField, confirmField, this.problem)));
     form(root, ctx, () => this.save());
     ctx.actions([{ id: 'save', label: 'Save Snippet', keys: 'Ctrl+Enter', run: () => this.save() }]);
     text.focus();
   },
+  /** Types into the template. This way Ctrl+Z takes it out again. */
+  put(token) {
+    const { text } = this;
+    text.focus();
+    if (!document.execCommand('insertText', false, token)) text.setRangeText(token, text.selectionStart, text.selectionEnd, 'end');
+  },
   openMenu() {
-    const { text, insert } = this, button = (t) => el('button', { type: 'button', tabIndex: -1, textContent: t, onclick: () => {
-      this.closeMenu();
-      text.focus();
-      // This way Ctrl+Z takes it out again.
-      if (!document.execCommand('insertText', false, t)) text.setRangeText(t, text.selectionStart, text.selectionEnd, 'end');
-    } });
-    this.menu = el('div', { className: 'popover' }, ...PLACEHOLDERS.flatMap(([label, tokens]) => [el('h2', { textContent: label }), ...tokens.map(button)]));
-    this.menu.setAttribute('role', 'menu');
-    const all = [...this.menu.querySelectorAll('button')];
-    all.forEach((b) => { b.setAttribute('role', 'menuitem'); b.onmouseenter = () => b.focus(); });
+    const { insert } = this;
+    const search = el('input', { placeholder: 'Search placeholders…', spellcheck: false, autocomplete: 'off' });
+    search.setAttribute('aria-label', 'Search placeholders');
+    const items = el('div', {});
+    items.setAttribute('role', 'menu');
+    let all = [], at = 0;
+    const pick = (i) => {
+      at = i;
+      all.forEach((b, n) => b.setAttribute('aria-selected', String(n === i)));
+      all[i]?.scrollIntoView({ block: 'nearest' });
+    };
+    const fill = () => {
+      const wanted = search.value.trim().toLowerCase();
+      all = [];
+      items.replaceChildren(...PLACEHOLDERS.flatMap(([label, tokens]) => {
+        const found = tokens.filter((t) => t.toLowerCase().includes(wanted) || label.toLowerCase().includes(wanted));
+        const buttons = found.map((t) => {
+          const n = all.length;
+          const b = el('button', { type: 'button', tabIndex: -1, textContent: t, onclick: () => { this.closeMenu(); this.put(t); }, onmousemove: () => { if (at !== n) pick(n); } });
+          b.setAttribute('role', 'menuitem');
+          all.push(b);
+          return b;
+        });
+        return found.length ? [el('h2', { textContent: label }), ...buttons] : [];
+      }));
+      if (!all.length) items.append(el('h2', { textContent: 'No placeholders found' }));
+      pick(0);
+    };
+    this.menu = el('div', { className: 'popover' }, search, items);
+    search.oninput = fill;
     this.menu.onkeydown = (e) => {
+      if (e.isComposing || e.key === 'Escape') return;
       const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); this.closeMenu(); insert.focus(); }
-      if (!by) return;
+      if (!by && !['Tab', 'Enter'].includes(e.key)) return;
       e.preventDefault();
-      all[(all.indexOf(document.activeElement) + by + all.length) % all.length].focus();
+      e.stopPropagation();
+      if (by) { if (all.length) pick(Math.max(0, Math.min(all.length - 1, at + by))); }
+      else if (e.key === 'Tab') { this.closeMenu(); insert.focus(); }
+      else if (!e.repeat) all[at]?.click();
     };
     // Focus that goes elsewhere closes it.
     this.menu.addEventListener('focusout', (e) => { if (e.relatedTarget !== insert && !this.menu?.contains(e.relatedTarget)) this.closeMenu(); });
     insert.after(this.menu);
     insert.setAttribute('aria-expanded', 'true');
-    all[0].focus();
+    fill();
+    search.focus();
   },
   closeMenu() {
     const { menu } = this;
@@ -303,63 +340,21 @@ const editor = {
   unmount() { this.closeMenu(); this.ctx?.searchVisible?.(true); this.values = null; },
 };
 
-// Snippet arguments
-
-/** One of a few options, all in view. Up and Down pick, and so does a click. */
-function choices(options) {
-  const box = el('div', { className: 'choices', tabIndex: 0, value: options[0] }, ...options.map((o) => el('div', { textContent: o })));
-  box.setAttribute('role', 'listbox');
-  const pick = (i) => {
-    box.value = options[i];
-    [...box.children].forEach((row, n) => { row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(n === i)); });
-    box.children[i].scrollIntoView({ block: 'nearest' });
-  };
-  [...box.children].forEach((row, i) => { row.onclick = () => { pick(i); box.focus(); }; });
-  box.onkeydown = (e) => {
-    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (!by) return;
-    e.preventDefault();
-    pick(Math.max(0, Math.min(options.length - 1, options.indexOf(box.value) + by)));
-  };
-  pick(0);
-  return box;
-}
-
-const args = {
-  placeholder: '',
-  async mount(root, ctx) {
-    this.ctx = ctx;
-    this.sent = false;
-    const asked = await ctx.call('arguments.get');
-    if (!asked) return ctx.back();
-    const { name, arguments: wanted, copies } = asked;
-    const inputs = wanted.map((a) => {
-      const input = a.options.length ? choices(a.options) : el('input', { placeholder: a.name, autocomplete: 'off', spellcheck: false });
-      input.setAttribute('aria-label', a.name);
-      return input;
-    });
-    const submit = () => {
-      if (this.sent) return;
-      this.sent = true;
-      const values = Object.fromEntries(wanted.map((a, i) => [a.name, inputs[i].value]));
-      ctx.call('arguments.submit', { values }).then((o) => follow(ctx, o), (e) => { this.sent = false; ctx.status(message(e), true); });
-    };
-    root.replaceChildren(el('div', { className: 'form arguments' }, el('h2', { textContent: name }),
-      ...wanted.map((a, i) => el(a.options.length ? 'div' : 'label', { className: 'field' }, el('span', { textContent: a.name }), inputs[i]))));
-    form(root, ctx, submit);
-    ctx.actions([{ id: 'go', label: copies ? 'Copy Snippet' : 'Paste Snippet', keys: '', run: submit }]);
-    root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.choices')) { e.preventDefault(); submit(); } });
-    inputs[0].focus();
-  },
-  query() {},
-  key() { return false; },
-  unmount() {
-    this.ctx?.searchVisible?.(true);
-    if (!this.sent) this.ctx?.call('arguments.cancel').catch(() => {});
-  },
-};
-
 // Define Word
+
+const SCOPES = [['dictionary', 'Dictionary', 'text'], ['thesaurus', 'Thesaurus', 'letters']];
+const related = (s) => s.synonyms.length + s.opposites.length > 0;
+
+/** An entry as text, the way the page shows it. */
+function written(entry, thesaurus) {
+  let part = null, n = 0;
+  return [[entry.word, entry.pronunciation].filter(Boolean).join('  '), ...entry.senses.flatMap((s) => {
+    const heading = s.part === part ? [] : ['', s.part];
+    if (heading.length) { part = s.part; n = 0; }
+    return [...heading, `${++n}. ${s.definition}`, ...(thesaurus ? [] : s.examples.map((x) => `   “${x}”`)),
+      ...[['Similar', s.synonyms], ['Opposite', s.opposites]].filter(([, list]) => list.length).map(([label, list]) => `   ${label}: ${list.join(', ')}`)];
+  })].join('\n');
+}
 
 const define = {
   placeholder: 'Define a word...',
@@ -368,6 +363,9 @@ const define = {
     this.root = root;
     this.asked = 0;
     this.items = [];
+    this.scope = 'dictionary';
+    this.last = [null, ''];
+    ctx.filter?.(SCOPES, this.scope, (id) => { this.scope = id; this.draw(...this.last); });
     ctx.call('define.start').then((term) => { if (term && this.root) ctx.setQuery(term); });
   },
   unmount() { this.root = null; clearTimeout(this.timer); },
@@ -383,7 +381,10 @@ const define = {
     }, 60);
   },
   draw(found, term) {
-    const { ctx } = this;
+    const { ctx } = this, thesaurus = this.scope === 'thesaurus';
+    this.last = [found, term];
+    // What a thesaurus shows is the senses that have other words.
+    const entries = (found?.entries ?? []).map((e) => (thesaurus ? { ...e, senses: e.senses.filter(related) } : e)).filter((e) => e.senses.length);
     this.items = [];
     const item = (node, actions) => {
       node.classList.add('item');
@@ -393,15 +394,17 @@ const define = {
       return node;
     };
     const go = (word) => ({ id: `go:${word}`, label: `Look Up “${word}”`, keys: '', run: () => ctx.setQuery(word) });
-    const copy = (id, label, text, keys) => ({ id, label, keys, run: () => ctx.call('copy', { text }).then(() => ctx.status('Copied'), (e) => ctx.status(message(e), true)) });
+    const copy = (id, label, text, keys) => ({ id, label, keys, run: () => ctx.call('copy', { text }).then(() => ctx.close(), (e) => ctx.status(message(e), true)) });
     let body;
     if (!found) body = [el('div', { className: 'empty', textContent: 'Type an English word' })];
     else if (!found.entries.length) {
       body = found.suggestions.length
         ? [el('h2', { textContent: `Nothing for “${term}”. Words that start with it` }), ...found.suggestions.map((w) => item(el('div', { className: 'row' }, el('span', { className: 'title', textContent: w })), [go(w)]))]
         : [el('div', { className: 'empty', textContent: `Nothing for “${term}”` })];
+    } else if (!entries.length) {
+      body = [el('div', { className: 'empty', textContent: `No other words for “${term}”` })];
     } else {
-      body = found.entries.flatMap((entry) => {
+      body = entries.flatMap((entry) => {
         const head = el('h3', {}, entry.word, entry.pronunciation && el('span', { textContent: entry.pronunciation }));
         let part = null, n = 0;
         return [head, ...entry.senses.flatMap((s) => {
@@ -412,10 +415,11 @@ const define = {
             return i ? [', ', link] : [link];
           })) : null);
           const sense = el('div', { className: 'sense' }, el('span', { className: 'number', textContent: String(++n) }), el('div', {},
-            el('p', { textContent: s.definition }), ...s.examples.map((x) => el('p', { className: 'example', textContent: `“${x}”` })),
+            el('p', { className: thesaurus ? 'meaning' : '', textContent: s.definition }), ...(thesaurus ? [] : s.examples).map((x) => el('p', { className: 'example', textContent: `“${x}”` })),
             words('Similar:', s.synonyms), words('Opposite:', s.opposites)));
           return [...heading, item(sense, [
-            copy('copy', 'Copy Definition', s.definition, ''),
+            copy('copy', thesaurus ? 'Copy Entry' : 'Copy Definition', written(entry, thesaurus), ''),
+            copy('sense', 'Copy This Sense', s.definition, 'Ctrl+Enter'),
             copy('word', 'Copy Word', entry.word, 'Ctrl+Shift+C'),
             ...[...s.synonyms, ...s.opposites].slice(0, 8).map(go),
           ])];
@@ -467,4 +471,4 @@ const offered = {
   unmount() {},
 };
 
-export default { snippets: list, 'snippet-editor': editor, arguments: args, define, import: offered };
+export default { snippets: list, 'snippet-editor': editor, define, import: offered };

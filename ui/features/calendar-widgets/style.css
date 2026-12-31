@@ -21,6 +21,24 @@
 .f-calendar-widgets .cw-note b, .f-calendar-widgets .cw-note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-calendar-widgets .cw-note span { color: var(--dim); font-weight: 400; }
 .f-calendar-widgets .cw-note .corner { position: absolute; right: 9px; top: 9px; }
+.f-calendar-widgets .cw-note.play { grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding-right: 0; }
+.f-calendar-widgets .cw-note.play svg { grid-row: span 2; align-self: center; width: 24px; height: 24px; fill: currentColor; }
+.f-calendar-widgets .tint-cyan { color: #22d3ee; } .f-calendar-widgets .tint-blue { color: #60a5fa; }
+.f-calendar-widgets .tint-red { color: #f87171; } .f-calendar-widgets .tint-yellow { color: #fbbf24; }
+.f-calendar-widgets .tint-indigo { color: #818cf8; } .f-calendar-widgets .tint-pink { color: #f472b6; }
+.f-calendar-widgets .tint-purple { color: #c084fc; } .f-calendar-widgets .tint-mint { color: #5eead4; }
+.f-calendar-widgets .cw-skeleton { display: grid; align-content: center; gap: 9px; }
+.f-calendar-widgets .cw-skeleton i { height: 9px; width: 42%; border-radius: 5px; background: var(--select); animation: cw-wait 1.2s ease-in-out infinite alternate; }
+.f-calendar-widgets .cw-skeleton i:last-child { width: 72%; }
+@keyframes cw-wait { to { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .f-calendar-widgets .cw-skeleton i { animation: none; } }
+.f-calendar-widgets .cw-pager { position: absolute; right: 0; top: 0; bottom: 0; width: 18px; display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; }
+.f-calendar-widgets .cw-pager .cw-dots { position: static; }
+.f-calendar-widgets .cw-pager button { width: 18px; display: grid; place-items: center; opacity: 0; }
+.f-calendar-widgets .cw-pager .cw-icon { width: 12px; height: 12px; }
+.f-calendar-widgets .cw-pager:hover { background: linear-gradient(to left, var(--select), transparent); }
+.f-calendar-widgets .cw-pager:hover button { opacity: 1; }
+.f-calendar-widgets .cw-pager button:hover .cw-icon { color: var(--text); }
 
 .f-calendar-widgets .cw-weather { display: flex; align-items: center; gap: 10px; }
 .f-calendar-widgets .cw-now { flex: 1; min-width: 0; display: grid; }
@@ -31,7 +49,13 @@
 .f-calendar-widgets .cw-route { display: flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 600; }
 .f-calendar-widgets .cw-route small { margin-left: auto; }
 .f-calendar-widgets .cw-card .cw-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
-.f-calendar-widgets .cw-card .cw-line b:not(.alert) { color: var(--text); }
+.f-calendar-widgets .phase { color: var(--dim); }
+.f-calendar-widgets .phase.cancelled { color: #f87171; }
+.f-calendar-widgets .phase.delayed { color: #fbbf24; }
+.f-calendar-widgets .phase:is(.boarding, .inFlight, .landed) { color: #4ade80; }
+[data-theme=light] .f-calendar-widgets :is(.alert, .phase.delayed) { color: #b45309; }
+[data-theme=light] .f-calendar-widgets .phase.cancelled { color: #dc2626; }
+[data-theme=light] .f-calendar-widgets .phase:is(.boarding, .inFlight, .landed) { color: #15803d; }
 .f-calendar-widgets .cw-flight.wide { grid-template-columns: auto 1fr auto; align-items: center; gap: 18px; }
 .f-calendar-widgets .cw-end { display: grid; font-size: 16px; }
 .f-calendar-widgets .right { text-align: right; margin-left: auto; }
@@ -78,6 +102,10 @@
 .f-calendar-widgets .cw-transport button:hover { background: var(--select); }
 .f-calendar-widgets .cw-transport .cw-icon { color: var(--text); fill: currentColor; }
 .f-calendar-widgets .cw-track { flex: 1; min-width: 0; display: grid; }
+.f-calendar-widgets .cw-track.two .cw-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 16px; }
+.f-calendar-widgets .cw-track .sign { display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; fill: currentColor; }
+.f-calendar-widgets .cw-cover.icon { object-fit: contain; background: none; }
+.f-calendar-widgets div.cw-cover .cw-icon { color: #f472b6; }
 .f-calendar-widgets .cw-track small { overflow: hidden; text-overflow: ellipsis; }
 .f-calendar-widgets .cw-cover { flex: none; width: 44px; height: 44px; border-radius: 6px; object-fit: cover; display: grid; place-items: center; background: var(--select); }
 .f-calendar-widgets .cw-progress { display: flex; align-items: center; gap: 8px; height: 12px; }
@@ -93,15 +121,23 @@
 .f-calendar-widgets .cw-graph.memory path { color: #c084fc; }
 .f-calendar-widgets .cw-graph .down { color: #60a5fa; }
 .f-calendar-widgets .cw-graph .up { color: #fb923c; }
+.f-calendar-widgets .cw-graph > svg { overflow: visible; }
+.f-calendar-widgets .cw-graph path.base { color: var(--line); stroke-width: 1; }
+.f-calendar-widgets .cw-graph path.dot { stroke-width: 5; stroke-linecap: round; }
 .f-calendar-widgets .cw-graph path.area { fill: currentColor; stroke: none; opacity: .2; }
 
 .f-calendar-widgets.cw-manage { padding: 10px 8px 8px; height: 100%; display: flex; flex-direction: column; gap: 8px; }
-.f-calendar-widgets .cw-list { flex: 1; min-height: 0; overflow-y: auto; }
-.f-calendar-widgets .cw-row { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 8px; }
-.f-calendar-widgets .cw-row:hover { background: var(--hover); }
-.f-calendar-widgets .cw-row[aria-selected=true] { background: var(--select); }
-.f-calendar-widgets .cw-row small { font-size: 13px; font-weight: 400; color: var(--faint); }
-.f-calendar-widgets .cw-row small.right { color: var(--accent); white-space: pre; }
+.f-calendar-widgets .cw-gallery { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 8px; }
+.f-calendar-widgets .cw-gallery.waiting { opacity: .45; }
+.f-calendar-widgets .cw-tile { min-width: 0; padding: 8px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.f-calendar-widgets .cw-tile:hover { background: var(--hover); }
+.f-calendar-widgets .cw-tile[aria-selected=true] { background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent); }
+.f-calendar-widgets .cw-tile .cw-card { pointer-events: none; }
+.f-calendar-widgets .cw-tile-title { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.f-calendar-widgets .cw-tile-title b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-calendar-widgets .cw-tile-title small { color: var(--accent); }
+.f-calendar-widgets .cw-tile p { font-size: 12px; line-height: 16px; height: 32px; overflow: hidden; color: var(--dim); font-weight: 400; }
+.f-calendar-widgets .cw-strip.choosing .cw-card { cursor: pointer; }
 .f-calendar-widgets .cw-hint, .f-calendar-widgets .cw-none { color: var(--faint); font-weight: 400; padding: 0 8px; }
 .f-calendar-widgets.cw-page { height: 100%; overflow-y: auto; padding: 14px 20px 20px; }
 .f-calendar-widgets .cw-empty { height: 100%; min-height: 240px; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; color: var(--dim); font-weight: 400; }
@@ -119,7 +155,8 @@
 .f-calendar-widgets .cw-notes { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); font-weight: 400; user-select: text; }
 
 .f-calendar-widgets.cw-flight-page { display: grid; grid-template-columns: 1fr 304px; gap: 20px; overflow: hidden; }
-.f-calendar-widgets.cw-flight-page > :only-child { grid-column: 1 / -1; }
+.f-calendar-widgets.cw-flight-page > .cw-empty { grid-column: 1 / -1; }
+.f-calendar-widgets.cw-flight-page > .cw-info:only-child { grid-column: 1 / -1; }
 .f-calendar-widgets .cw-map { width: 100%; height: 100%; min-height: 0; border-radius: 10px; background: #17212b; }
 .f-calendar-widgets .cw-map path, .f-calendar-widgets .cw-map circle { vector-effect: non-scaling-stroke; }
 .f-calendar-widgets .cw-map .land { fill: #33424d; stroke: #4a5b67; stroke-width: .7; }
@@ -131,6 +168,7 @@
 .f-calendar-widgets .cw-info .cw-line .cw-big { margin-right: auto; }
 .f-calendar-widgets .cw-info .cw-line span { white-space: nowrap; }
 .f-calendar-widgets .cw-badge { font-size: 11px; padding: 1px 8px; border-radius: 9px; background: rgb(94 234 212 / .16); }
+.f-calendar-widgets .cw-badge.phase { background: var(--hover); }
 .f-calendar-widgets .cw-badge.alert { background: rgb(251 191 36 / .16); }
 .f-calendar-widgets .cw-stops { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border: solid var(--line); border-width: 1px 0; }
 .f-calendar-widgets .cw-stop { flex: 1; min-width: 0; display: grid; font-weight: 400; color: var(--dim); }
@@ -150,8 +188,9 @@
 .f-calendar-widgets .cw-options button[aria-pressed=true] { background: var(--accent); color: #0b2b27; }
 .f-calendar-widgets.cw-create .cw-hint { margin-top: 10px; padding: 0 12px; }
 
-/* The camera's own window. */
-.f-calendar-widgets.cw-camera { height: 100vh; display: grid; grid-template-rows: 1fr 60px; border: 1px solid var(--line); }
+/* The camera's own window. It opens at the page's height. */
+.f-calendar-widgets.cw-camera { height: 420px; display: grid; grid-template-rows: 1fr 60px; border: 1px solid var(--line); }
+.f-calendar-widgets.cw-camera.asking { height: 150px; }
 .f-calendar-widgets .cw-stage { min-height: 0; background: #000; display: grid; place-items: center; overflow: hidden; }
 .f-calendar-widgets .cw-stage video { width: 100%; height: 100%; object-fit: cover; }
 .f-calendar-widgets .cw-stage video.mirrored { transform: scaleX(-1); }

@@ -6,7 +6,7 @@
 // Off Windows only the tests use some of this.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-mod dates;
+pub mod dates;
 mod dictionary;
 mod feature;
 mod files;
@@ -38,6 +38,18 @@ mod win {
             true
         }
     }
+    pub mod folder_watch {
+        use std::path::Path;
+        pub struct FolderWatch;
+        impl FolderWatch {
+            pub fn start(_: &Path, _: impl Fn() + Send + 'static) -> Result<Self, String> {
+                Ok(Self)
+            }
+            pub fn watches(&self, _: &Path) -> bool {
+                true
+            }
+        }
+    }
     pub mod tray {
         #[derive(Clone, Copy, Debug, PartialEq)]
         pub enum Picked {
@@ -56,8 +68,10 @@ mod win {
 
 pub use feature::create;
 
-/// Title of the notes window, the one window of Niwcast's own where keywords work.
 const NOTES_TITLE: &str = "Niwcast Notes";
+/// The titles of Niwcast's own windows where keywords work and snippets can go: the ones people write in, as in
+/// Tinycast. The second is the AI chat's, from crates/ai.
+const WRITING_WINDOWS: [&str; 2] = [NOTES_TITLE, "AI Chat"];
 
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 

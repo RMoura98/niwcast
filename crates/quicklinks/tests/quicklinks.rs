@@ -2,7 +2,7 @@
 mod common;
 
 use common::Demo;
-use niwcast_feature::{json, testing::TestHost, Arguments, Context, Feature, LinkInput, Outcome, Value};
+use niwcast_feature::{json, testing::TestHost, Arguments, Context, Feature, LinkInput, Outcome, Value, Values};
 use niwcast_quicklinks::{adopt, command_id, create_with};
 use std::{fs, path::PathBuf, sync::Arc};
 
@@ -58,6 +58,10 @@ impl Bench {
     }
 }
 
+fn asks(id: &str, values: &[(&str, &str)]) -> Outcome {
+    Outcome::Ask { id: id.into(), values: values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
+}
+
 const SEARCH: &str = "https://s.example.com/?q={argument}";
 
 #[test]
@@ -85,9 +89,11 @@ fn opening_fills_the_first_needed_field_or_asks() {
     ]));
     assert_eq!(b.it.run("quicklink:one", "open", " rust traits "), Ok(Outcome::Close));
     assert_eq!(b.opened(), ["https://s.example.com/?q=rust%20traits|-|web"]);
-    assert_eq!(b.it.run("quicklink:two", "open", "lisbon"), Ok(Outcome::View("search".into())));
-    assert_eq!(b.call("list", Value::Null)["waiting"], json!({ "id": "quicklink:two", "values": { "from": "lisbon" } }));
-    assert_eq!(b.call("list", Value::Null)["waiting"], Value::Null);
+    assert_eq!(b.it.run("quicklink:two", "open", "lisbon"), Ok(asks("quicklink:two", &[("from", "lisbon")])));
+    let typed = |to: &str| Values::from([("to".into(), to.into()), ("from".into(), "a".into()), ("via".into(), "b".into())]);
+    assert_eq!(b.it.run_with("quicklink:two", "open", "", &typed("y")), Ok(Outcome::Close));
+    assert_eq!(b.it.run_with("quicklink:two", "default-app", "", &typed("z")), Ok(Outcome::Close));
+    assert_eq!(b.opened(), ["https://m.example.com/y/a/b|-|web", "https://m.example.com/z/a/b|-|web"]);
     b.call("open", json!({ "id": "quicklink:two", "values": { "to": "", "from": "a", "via": "b" } }));
     assert_eq!(b.opened(), ["https://m.example.com/x/a/b|-|web"]);
 }
@@ -100,12 +106,12 @@ fn a_hotkey_passes_the_selected_text_only_when_asked_to() {
         { "name": "Marked", "link": "https://m.example.com/{selection | trim}" },
     ]));
     *b.system.selected.lock().unwrap() = Some(" hello ".into());
-    assert_eq!(b.it.run("link.one", "open", ""), Ok(Outcome::View("search".into())));
+    assert_eq!(b.it.run("link.one", "open", ""), Ok(asks("quicklink:one", &[])));
     b.it.settings_changed(&json!({ "quicklinkPassesSelectedText": true, "quicklinkOpensNewWindow": true }));
     b.it.run("link.one", "open", "").unwrap();
-    assert_eq!(b.it.run("link.pick", "open", ""), Ok(Outcome::View("search".into())));
+    assert_eq!(b.it.run("link.pick", "open", ""), Ok(asks("quicklink:pick", &[])));
     // From the list or the search it asks, whatever is selected elsewhere.
-    assert_eq!(b.it.run("quicklink:one", "open", ""), Ok(Outcome::View("search".into())));
+    assert_eq!(b.it.run("quicklink:one", "open", ""), Ok(asks("quicklink:one", &[])));
     b.it.run("quicklink:marked", "open", "").unwrap();
     assert_eq!(b.opened(), ["https://s.example.com/?q=hello|-|web|new", "https://m.example.com/hello|-|web|new"]);
     *b.system.selected.lock().unwrap() = None;
@@ -123,12 +129,29 @@ fn a_missing_file_or_app_is_said_plainly() {
     *b.system.gone.lock().unwrap() = vec![r"C:\Users\demo/notes.txt".into(), r"C:\Apps\Code.exe".into()];
     assert_eq!(b.it.run("quicklink:file", "open", "").unwrap_err(), r"Nothing exists at C:\Users\demo/notes.txt any more.");
     assert_eq!(b.it.run("quicklink:file", "reveal", "").unwrap_err(), r"Nothing exists at C:\Users\demo/notes.txt any more.");
-    assert!(b.it.run("quicklink:app", "open", "").unwrap_err().starts_with("Code isn't installed any more."));
+    // The list then offers the default program, once.
+    assert_eq!(b.it.run("quicklink:app", "open", ""), Ok(Outcome::View("search".into())));
+    assert_eq!(b.call("list", Value::Null)["missing"], json!({ "id": "quicklink:app", "values": {}, "program": "Code" }));
+    assert_eq!(b.call("list", Value::Null)["missing"], Value::Null);
     b.it.run("quicklink:app", "default-app", "").unwrap();
     b.system.gone.lock().unwrap().clear();
     b.it.run("quicklink:app", "open", "").unwrap();
     b.it.run("quicklink:file", "reveal", "").unwrap();
     assert_eq!(b.opened(), ["https://example.com|-|web", r"https://example.com|C:\Apps\Code.exe|web", r"reveal C:\Users\demo/notes.txt"]);
+}
+
+#[test]
+fn one_can_be_hidden_or_turned_off() {
+    let b = bench("hidden", json!([
+        { "name": "One", "link": "one.example.com" },
+        { "name": "Off", "link": "off.example.com", "isEnabled": false },
+    ]));
+    assert_eq!(b.it.run("quicklink:one", "hide", ""), Ok(Outcome::Refresh));
+    let link = |name: &str| b.call("library", Value::Null).as_array().unwrap().iter().find(|l| l["name"] == name).unwrap().clone();
+    assert_eq!((&link("One")["showsInRootSearch"], &link("One")["isEnabled"]), (&json!(false), &json!(true)));
+    b.it.run("quicklink:one", "open", "").unwrap();
+    assert_eq!(b.it.run("quicklink:off", "open", "").unwrap_err(), "Off is turned off in Settings.");
+    assert_eq!(b.opened(), ["https://one.example.com|-|web"]);
 }
 
 #[test]
@@ -266,10 +289,9 @@ fn a_link_brings_values() {
     let run = |input: &LinkInput| b.it.run_from_link(&command, input).unwrap();
     assert_eq!(run(&give(&[("what", "cats"), ("kind", "b"), ("other", "x")])), Some(Outcome::Close));
     assert_eq!(b.opened(), ["https://x.test/cats/b|-|web"]);
-    // Something missing, or a choice that isn't offered: the list asks, with what is known filled in.
+    // Something missing, or a choice that isn't offered: the launcher asks, with what is known filled in.
     for given in [give(&[("what", "cats")]), give(&[("what", "cats"), ("kind", "z")]), LinkInput::text("cats")] {
-        assert_eq!(run(&given), Some(Outcome::View("search".into())));
-        assert_eq!(b.call("list", Value::Null)["waiting"]["values"], json!({ "what": "cats" }));
+        assert_eq!(run(&given), Some(Outcome::Ask { id: "quicklink:s".into(), values: Values::from([("what".into(), "cats".into())]) }));
     }
     assert!(b.opened().is_empty());
     let one = LinkInput { context: Some(Context::One(named(&[]))), ..LinkInput::default() };

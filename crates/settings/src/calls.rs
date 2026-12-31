@@ -139,7 +139,7 @@ impl Inner {
             }
             "setSyncCategory" => {
                 let (id, on) = (text(args, "id")?, flag(args, "on")?);
-                let source = self.sources().into_iter().find(|s| s.id == id && !s.executable);
+                let source = self.sources().into_iter().find(|s| s.id == id && s.sync);
                 let source = source.ok_or("That can't be synced.")?;
                 self.change_local(|l| {
                     let list = if source.sensitive { &mut l.sync.opted_in } else { &mut l.sync.off };
@@ -401,9 +401,19 @@ impl Inner {
         let path = lock(&self.page).backup.clone().ok_or("Choose a backup first.")?;
         let chosen = self.expand(chosen.clone());
         let mut file = backup::open(&path)?;
-        let runs = self.sources().iter().any(|s| s.executable && chosen.contains(&s.id) && file.categories().contains_key(&s.id));
-        if runs && !confirmed {
-            return Ok(json!({ "confirm": true }));
+        let runs: Vec<_> = self.sources().into_iter().filter(|s| s.executable && chosen.contains(&s.id)).collect();
+        let runs: Vec<Value> = runs.iter().flat_map(|s| file.peek(&s.id)).map(|(key, v)| json!(v["name"].as_str().unwrap_or(&key))).collect();
+        if !runs.is_empty() && !confirmed {
+            let shortcuts = if chosen.contains(SHORTCUTS) { file.peek(SHORTCUTS) } else { vec![] };
+            let shortcuts: Vec<Value> = shortcuts
+                .iter()
+                .filter_map(|(key, chord)| {
+                    let command = key.strip_prefix("shortcut/")?;
+                    let title = self.title(command).unwrap_or_else(|| command.rsplit(':').next().unwrap_or_default().into());
+                    Some(json!([title, chord.as_str()?]))
+                })
+                .collect();
+            return Ok(json!({ "confirm": true, "commands": runs, "shortcuts": shortcuts }));
         }
         let report = file.apply(self, &chosen);
         self.imported("backup", &report);

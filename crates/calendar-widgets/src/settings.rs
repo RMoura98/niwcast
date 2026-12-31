@@ -146,7 +146,7 @@ pub fn schema(browsers: &[(String, String)]) -> Vec<Field> {
             "joinWindow",
             "Show the meeting card",
             "Before and after a meeting starts.",
-            &[("1", "1 minutes"), ("2", "2 minutes"), ("5", "5 minutes"), ("10", "10 minutes"), ("15", "15 minutes")],
+            &[("1", "1 minute"), ("2", "2 minutes"), ("5", "5 minutes"), ("10", "10 minutes"), ("15", "15 minutes")],
         ),
         toggle("autoJoin", "Auto Join Meetings", "As they start."),
         toggle("autoJoinNamedOnly", "Only join known meeting services", ""),
@@ -161,7 +161,7 @@ pub fn schema(browsers: &[(String, String)]) -> Vec<Field> {
         ),
         choice(
             "tray",
-            "Calendar in Menu Bar",
+            "Calendar in System Tray",
             "An icon next to the Windows clock, separate from the Niwcast icon.",
             &[("0", "Disabled"), ("1", "Meeting Icon"), ("2", "Meeting Title")],
         ),

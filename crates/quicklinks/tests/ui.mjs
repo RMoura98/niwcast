@@ -90,13 +90,13 @@ step('the arrows move and wrap');
 
 await page.keyboard.type('goo');
 await key('Enter');
-assert.equal(await focus(), 'Argument');
+assert.equal(await focus(), 'Argument (required)');
 await page.keyboard.type('rust & traits');
 await shot('argument');
 await key('Escape');
 assert.equal(await focus(), 'Search');
 await key('Tab');
-assert.equal(await focus(), 'Argument');
+assert.equal(await focus(), 'Argument (required)');
 await key('Enter');
 assert.deepEqual(await opened(), ['https://www.google.com/search?q=rust%20%26%20traits|-|web']);
 assert.deepEqual(await page.evaluate(() => window.done), ['hide']);
@@ -122,10 +122,10 @@ assert.equal(await selected(), 'Directions with a rather long name');
 step('the editor warns, saves and selects the new one');
 
 await key('Enter');
-assert.equal(await focus(), 'From');
+assert.equal(await focus(), 'From (required)');
 await page.keyboard.type('Lisbon');
 await key('Enter');
-assert.equal(await focus(), 'To');
+assert.equal(await focus(), 'To (required)');
 await key('Tab');
 assert.equal(await focus(), 'By (optional)');
 assert.equal(await page.$$eval('.missing', (all) => all.length), 1);
@@ -160,11 +160,24 @@ await page.waitForTimeout(200);
 assert.equal((await names()).length, 5);
 step('Esc without changes goes back to the list');
 
-assert.deepEqual((await ask('test.run', { id: 'link.search-wikipedia' })).ok, { kind: 'view', value: 'search' });
+assert.deepEqual((await ask('test.run', { id: 'link.search-wikipedia' })).ok, { kind: 'ask', value: { id: 'quicklink:search-wikipedia', values: {} } });
+step('a hotkey for a link that needs a value makes the main search ask for it');
+
+await ask('save', { id: null, name: 'Docs', link: 'https://docs.example.com/{argument}', openWith: 'C:\\Apps\\Gone.exe', showsInRootSearch: true, pinned: false });
+await ask('test.gone', { path: 'C:\\Apps\\Gone.exe' });
 await show('search');
-assert.equal(await selected(), 'Search Wikipedia');
-assert.equal(await focus(), 'Argument');
-step('a hotkey for a link that needs a value goes straight to the field');
+await page.keyboard.type('docs');
+await key('Enter');
+await page.keyboard.type('a b');
+await key('Enter');
+await page.waitForTimeout(250);
+assert.match(await page.$eval('.f-quicklinks .ask', (n) => n.textContent), /Couldn’t open “Docs”Gone isn’t installed any more/);
+assert.equal(await page.$eval('#inputs', (n) => n.hidden), true);
+await shot('missing-app');
+await key('Enter');
+assert.equal((await opened()).at(-1), 'https://docs.example.com/a%20b|-|web');
+await ask('act', { id: 'quicklink:docs', action: 'delete' });
+step('a program that is gone: the default one takes over when asked');
 
 const file = join(data, 'incoming.json');
 writeFileSync(file, JSON.stringify([
