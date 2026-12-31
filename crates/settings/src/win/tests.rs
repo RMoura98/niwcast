@@ -37,6 +37,17 @@ fn shortcuts_taps_and_hyper() {
     assert_eq!(next(), some("combo"));
     press(&[(0xA2, true), (0xA2, false), (0xA2, true), (0xA2, false)]);
     assert_eq!(next(), some("double"));
+    // Two quick Ctrl+clicks are no double tap.
+    for _ in 0..2 {
+        press(&[(0xA2, true)]);
+        for flag in [MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP] {
+            let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flag, ..Default::default() } } };
+            unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+            sleep(Duration::from_millis(20));
+        }
+        press(&[(0xA2, false)]);
+    }
+    assert_eq!(next(), None);
     press(&[(0xA1, true), (0xA1, false)]);
     assert_eq!(next(), some("single"));
     // One tap of a key that only has a double tap does nothing.
@@ -82,6 +93,15 @@ fn start_with_windows() {
     if before {
         shell::set_launch_at_login(true).unwrap();
     }
+}
+
+#[test]
+fn login_entries() {
+    let me = r"C:\Apps\niwcast.exe";
+    for entry in [me, r#""C:\Apps\niwcast.exe""#, r#""c:\apps\Niwcast.exe" --at-login"#] {
+        assert!(shell::starts(entry, me), "{entry}");
+    }
+    assert!(!shell::starts(r#""C:\Old\niwcast.exe" --at-login"#, me));
 }
 
 #[test]

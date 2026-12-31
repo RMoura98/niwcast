@@ -269,6 +269,8 @@ impl Shared {
             priority: 2,
             ..Item::default()
         }));
+        let settings = self.app.state::<App>().settings();
+        items.retain(|item| !settings.is_off(&command_key(&item.id)));
         if let Some(window) = features.settings_window() {
             items.retain(|item| !item.id.starts_with(SINGLE_LINK) && !window.is_hidden(&command_key(&item.id)));
             for item in &mut items {
@@ -466,6 +468,10 @@ impl Results {
     pub fn rescan(&self, app: &AppHandle) {
         let (shared, app) = (self.0.clone(), app.clone());
         std::thread::spawn(move || shared.read_apps_now(&app));
+    }
+
+    pub fn has_ranking(&self) -> bool {
+        !lock(&self.0.engine).usage.is_empty()
     }
 
     pub fn forget_ranking(&self) {

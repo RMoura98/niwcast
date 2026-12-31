@@ -84,6 +84,14 @@ pub trait Shell: Send + Sync {
     fn toggle_panel(&self);
     /// Opens the panel with this text typed.
     fn show_panel(&self, query: &str);
+    /// Whether this kind of command is switched off, so its shortcuts are let go too.
+    fn is_off(&self, _command: &str) -> bool {
+        false
+    }
+    /// Whether anything was learned yet from what the person picks.
+    fn has_ranking(&self) -> bool {
+        true
+    }
     /// Forgets what the person picks most.
     fn reset_ranking(&self) -> Result {
         Err("The learned ranking can't be reset yet.".into())

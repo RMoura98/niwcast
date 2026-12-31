@@ -92,6 +92,11 @@ fn add_shortcuts(apps: &mut Vec<App>, folders: &[String]) {
     for dir in folders {
         // The shell refuses a path with `/` in it, which someone may type.
         let dir = &dir.replace('/', "\\");
+        // A single program, or a shortcut to one.
+        if Path::new(dir).is_file() {
+            files.push(dir.into());
+            continue;
+        }
         collect_shortcuts(Path::new(dir), 0, &mut files);
         collect_programs(Path::new(dir), 0, &mut files);
     }

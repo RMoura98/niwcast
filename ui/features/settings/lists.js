@@ -45,7 +45,9 @@ const LISTS = {
   snippets: {
     here: texts.here, area: texts, events: ['snippets-changed'], icon: 'braces', none: 'No snippets yet.',
     async read() {
-      return (await texts.call('snippets.list')).snippets.map((s) => ({
+      const all = await texts.call('snippets.list');
+      problems = all.problems || [];
+      return all.snippets.map((s) => ({
         id: s.id, title: s.name, note: [s.keyword, firstLine(s.text)].filter(Boolean).join(' · '), command: commandOf('notes-snippets', 'snippet.', s.name), on: s.enabled,
         edit: async () => { await texts.call('snippets.edit', { id: s.id }); await view('notes-snippets', 'snippet-editor'); },
         flip: (on) => setItem('notes-snippets', 'snippets', s.id, on), remove: () => texts.call('snippets.delete', { id: s.id }),
@@ -161,6 +163,7 @@ const BUTTONS = {
 
 // ---- Reading and drawing
 
+let problems = []; // snippet files that couldn't be read
 const listed = {}; // the rows of each list, once read
 const listsOn = (page) => (page?.groups || []).flatMap((g) => [g.list, ...(g.rows || []).map((r) => r.list)]).filter((id) => id && LISTS[id].here());
 const claimed = (page) => new Set(listsOn(page).flatMap((id) => (listed[id] || []).map((r) => r.command)).filter(Boolean));
@@ -168,17 +171,19 @@ const claimed = (page) => new Set(listsOn(page).flatMap((id) => (listed[id] || [
 /** Reads the lists on the page being shown, and draws it again if one changed. */
 async function readLists() {
   const ids = listsOn(pageOf(tab));
-  const before = JSON.stringify(ids.map((id) => listed[id]));
+  const before = JSON.stringify([ids.map((id) => listed[id]), problems]);
   await Promise.all(ids.map(async (id) => {
     // An area that can't answer leaves its list out, and the page works as before.
     try { listed[id] = await LISTS[id].read(); } catch (e) { delete listed[id]; console.warn(id, message(e)); }
   }));
-  if (JSON.stringify(ids.map((id) => listed[id])) !== before && !busyTyping()) draw();
+  if (JSON.stringify([ids.map((id) => listed[id]), problems]) !== before && !busyTyping()) draw();
 }
 async function doing(fn) {
   try { await fn(); } catch (e) { say(message(e), true); }
   await refresh(true);
 }
+/** A command's or action's `symbol`: one of the app's drawings, or an emoji. */
+const symbolTile = (symbol) => el('span', { class: 's-tile', 'data-tint': 'gray' }, niwcast.SHAPES[symbol] || /^[a-z-]*$/i.test(symbol || '') ? niwcast.drawing(niwcast.SHAPES[symbol] ? symbol : 'right') : raw(symbol));
 const small = (icon, label, run, more = {}) => el('button', { type: 'button', class: `s-remove${more.turn ? ' turn' : ''}`, 'aria-label': label, title: label, disabled: !run, 'data-key': more.key, onclick: () => doing(run) }, drawing(icon));
 
 function itemRow(id, item) {
@@ -194,11 +199,12 @@ function itemRow(id, item) {
     item.edit ? small('pencil', `Edit ${item.title}`, item.edit, { key: `${key}/edit` }) : null,
     item.remove ? small('trash', `${verb} ${item.title}`, gone, { key: `${key}/remove` }) : null,
     item.flip ? toggle(item.on, (on) => doing(() => item.flip(on)), { label: item.title, key: `${key}/on` }) : null,
-  ], { tile: item.symbol ? el('span', { class: 's-tile', 'data-tint': 'gray' }, niwcast.drawing(item.symbol)) : tile(list.icon, 'gray'), problem: item.problem || keys?.problem });
+  ], { tile: item.symbol ? symbolTile(item.symbol) : tile(list.icon, 'gray'), problem: item.problem || keys?.problem });
 }
 function listGroup(id) {
   const rows = listed[id];
   if (!rows) return [];
+  if (rows.length > 8) return filtered(`list/${id}`, 'Search', rows, (r) => `${r.title} ${r.note}`, (r) => itemRow(id, r));
   return rows.length ? rows.map((r) => itemRow(id, r)) : LISTS[id].none ? [el('div', { class: 's-list' }, LISTS[id].none)] : [];
 }
 

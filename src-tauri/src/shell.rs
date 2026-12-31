@@ -167,6 +167,14 @@ impl Shell for AppShell {
         panel::show_with(&self.0, query, "settings");
     }
 
+    fn has_ranking(&self) -> bool {
+        self.state().results.has_ranking()
+    }
+
+    fn is_off(&self, command: &str) -> bool {
+        self.state().settings().is_off(command)
+    }
+
     fn reset_ranking(&self) -> Result {
         self.state().results.forget_ranking();
         Ok(())

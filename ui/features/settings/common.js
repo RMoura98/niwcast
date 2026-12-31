@@ -151,11 +151,11 @@ function dialogParts({ icon, title, text, extra, buttons }) {
     el('div', { class: `d-buttons${buttons.length > 2 ? ' stack' : ''}` }, buttons)].filter(Boolean);
 }
 /** Asks over the page. True for yes. Before something is lost, Cancel is the button Enter presses. */
-function ask(title, text, yes, { icon, danger = false } = {}) {
+function ask(title, text, yes, { icon, danger = false, extra } = {}) {
   const box = el('dialog', { id: 'ask', class: 'd-box', 'aria-labelledby': 'box-title', 'aria-describedby': 'box-text' });
   const no = button('Cancel', () => box.close('no'));
   const ok = button(yes, () => box.close('yes'), { main: !danger, danger });
-  box.append(...dialogParts({ icon: icon && drawing(icon), title, text, buttons: [no, ok] }));
+  box.append(...dialogParts({ icon: icon && drawing(icon), title, text, extra, buttons: [no, ok] }));
   document.body.append(box);
   return new Promise((resolve) => {
     box.addEventListener('close', () => { box.remove(); resolve(box.returnValue === 'yes'); });
@@ -195,4 +195,30 @@ function reportOf({ applied, skipped }) {
   const lines = applied.filter(([, count], _, all) => count || all.every(([, n]) => !n)).map(([title, count]) => el('li', {}, drawing('check'), `${title}: ${count}`));
   const notes = skipped.map((text) => el('li', { class: 'warn' }, drawing('warn'), text));
   return el('ul', { class: 's-report' }, lines, notes.length ? el('li', { class: 'head' }, 'Skipped') : null, notes);
+}
+
+/** What an imported thing needs switched on: its name in a report, the area, the switch's title, and which commands belong to it. */
+const SETUP = [
+  ['Snippets', 'notes-snippets', 'Enable snippets', /^snippet/], ['Notes', 'notes-snippets', 'Enable Notes', /^note/], ['Quicklinks', 'quicklinks', 'Enable quicklinks', /./],
+  ['Custom Commands', 'files-system', 'Enable custom commands', /^cmd\./], ['System Actions', 'files-system', 'Enable System Actions', /^(?!cmd\.|search-files)/],
+  ['File Search', 'files-system', 'Enable File Search', /^search-files/], ['Clipboard History', 'general', 'Enable Clipboard History', /^(clipboard|paste-next)$/],
+  ['Quick Actions', 'ai', 'Enable Quick Actions', /^act\./], ['AI', 'ai', 'Enable AI', /^(?!act\.)/], ['Dictation', 'dictation', 'Enable Dictation', /./],
+  ['Calendar', 'calendar-widgets', 'Join meetings from Niwcast', /schedule|event|meeting|calendar|camera/], ['Extensions', 'extensions', 'Enable Extensions', /./],
+];
+const askSnippets = () => ask('Enable snippets?', 'To expand keywords, Niwcast watches what you type in other apps. Keystrokes stay on this PC.', 'Continue', { icon: 'braces' });
+/** After an import: what came in but does nothing yet, because its feature is off. Turning it on stays the person's choice. */
+function setupRows(state, titles, turnOn) {
+  const has = new Set(titles.map((t) => t.toLowerCase()));
+  const keys = Object.keys(state.shortcuts).map((k) => k.split(/:(.*)/s));
+  return SETUP.flatMap(([name, id, label, owns]) => {
+    const area = state.areas.find((a) => a.id === id);
+    const field = area?.schema.find((f) => f.label === label);
+    const wanted = has.has(name.toLowerCase()) || keys.some(([a, command]) => (id === 'general' ? a === 'niwcast' : a === id) && owns.test(command));
+    if (!field || area.settings[field.key] !== false || !wanted) return [];
+    const asks = field.key === 'snippetsEnabled';
+    return [[name, asks ? 'Review keystroke access before using snippet keywords.' : '', button(asks ? 'Set Up…' : 'Turn On', async () => {
+      if (asks && !await askSnippets()) return;
+      turnOn({ area: id, key: field.key, value: true });
+    }, { key: `setup/${id}/${field.key}`, label: `Turn on ${name}` })]];
+  });
 }
