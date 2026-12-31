@@ -88,6 +88,8 @@ $script:target = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyl
 Add-Content $others $script:target.Id
 if (-not (Wait-For { Target-Active } 10000)) { throw 'The plain window is not in front.' }
 
+# On another page than the main search, the hotkey goes back to that instead of closing.
+function Close-Page { [void](Js $page "invoke('hide').then(() => 1)"); if (-not (Wait-For { Is-Closed })) { throw 'The page did not close.' }; Start-Sleep -Milliseconds 700 }
 function Close-WithHotkey { Press Alt Shift Space; if (-not (Wait-For { Is-Closed })) { throw 'The hotkey did not close the launcher.' }; Start-Sleep -Milliseconds 700 }
 # Returns how many frames came before the launcher was solid, and the most that was out of step in any frame, per thousand.
 function Film-Opening($name) {
@@ -117,12 +119,12 @@ Part 'After a search' {
     At-Once (Film-Opening 'after-a-search')
 }
 Part 'After a list' {
-    Open-Panel; [void](Js $page "open('emoji').then(() => 1)"); Start-Sleep -Milliseconds 400; Close-WithHotkey
+    Open-Panel; [void](Js $page "open('emoji').then(() => 1)"); Start-Sleep -Milliseconds 400; Close-Page
     At-Once (Film-Opening 'after-a-list')
 }
 # Such a page may still be at work after closing, so it is replaced only while the launcher opens.
 Part "After a feature's page" {
-    Open-Panel; [void](Js $page "open('files-system/command-editor').then(() => 1)"); Start-Sleep -Milliseconds 400; Close-WithHotkey
+    Open-Panel; [void](Js $page "open('files-system/command-editor').then(() => 1)"); Start-Sleep -Milliseconds 400; Close-Page
     At-Once (Film-Opening 'after-a-page')
 }
 Finish
