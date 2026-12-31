@@ -37,7 +37,7 @@ function Close-Own($title) { Press Esc; Check "Esc closes $title" (Wait-For { -n
 Part 'Made-up content' {
     [void](Call 'notes-snippets' 'snippets.import' @{ snippets = @(@{ name = 'Proof Snippet'; text = 'Kind regards from the proof' }, @{ name = 'Proof Fields'; text = 'Dear {argument name="who"}, thank you.' }) })
     Set-Field 'notes-snippets' 'snippetsEnabled' $true
-    [void](Call 'quicklinks' 'save' @{ name = 'Proof Link'; link = 'https://example.com/?q={argument}'; alias = 'prf'; showsInRootSearch = $true })
+    [void](Call 'quicklinks' 'save' @{ name = 'Proof Link'; link = 'https://example.com/?q={argument}'; alias = 'prf'; icon = $null; openWith = $null; showsInRootSearch = $true; pinned = $false })
     [void](Call 'files-system' 'saveCommand' @{ name = 'Proof Command'; command = 'echo made-by-proof'; showsOutput = $true })
     Set-Field 'calendar-widgets' 'calendarEnabled' $true; Set-Field 'calendar-widgets' 'sampleData' $true; Set-Field 'calendar-widgets' 'showWidgets' $true
     Set-Field 'ai' 'enabled' $true; Set-Field 'ai' 'quickEnabled' $true
@@ -60,7 +60,7 @@ Part 'System commands' {
     Open-View 'files-system/commands' 'Proof Command' '4-commands'
     Open-View 'files-system/command-editor' 'Name' '4-command-editor'
     # The question only. Esc says no.
-    Command 'f:files-system/restart'
+    Command 'f:files-system/sys.restart'
     Check 'Restart asks first' (Wait-For { (Words) -match 'Restart' -and (Call 'files-system' 'question') } 4000); Start-Sleep -Milliseconds 300; Shot '4-restart-question' @('Niwcast')
     Press Esc; Check 'Esc says no' (Wait-For { -not (Call 'files-system' 'question') } 3000)
     $level = (Call 'files-system' 'volume').percent
@@ -75,12 +75,12 @@ Part 'Command output' {
 }
 Part 'Notes' {
     Command 'f:notes-snippets/notes.create'
-    Check 'the note window opens' (Wait-For { Shows 'Notes' } 6000); Start-Sleep -Milliseconds 900
-    if (-not (Wait-For { [Win]::GetForegroundWindow() -eq (Named 'Notes') } 2000)) { throw 'The note window is not in front.' }
+    Check 'the note window opens' (Wait-For { Shows 'Niwcast Notes' } 6000); Start-Sleep -Milliseconds 900
+    if (-not (Wait-For { [Win]::GetForegroundWindow() -eq (Named 'Niwcast Notes') } 2000)) { throw 'The note window is not in front.' }
     Send-Text 'Proof note with real keys'
-    Shot '6-note' @('Notes')
+    Shot '6-note' @('Niwcast Notes')
     Check 'what is typed is saved' (Wait-For { @(Call 'notes-snippets' 'notes.list' @{ query = 'real keys' }).Count -eq 1 } 6000)
-    Close-Own 'Notes'
+    Close-Own 'Niwcast Notes'
 }
 Part 'Snippets' {
     Open-View 'notes-snippets/snippets' 'Proof Snippet' '7-snippets'
