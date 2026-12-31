@@ -42,7 +42,7 @@ function Start-Driven {
     $script:port = Free-Port
     $env:NIWCAST_DATA = $data
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$($script:port) --remote-debugging-address=127.0.0.1"
-    $script:proc = Start-Process $Exe -PassThru
+    $script:proc = Start-Process $Exe -PassThru -ArgumentList '--at-login'
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $null
     $page = Open-Page $script:port 'Niwcast'
     $end = (Get-Date).AddSeconds(20)

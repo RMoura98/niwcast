@@ -102,6 +102,11 @@ Part 'Launching an app' {
     Get-Process $AppProcess -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 }
 
+Part 'Started by hand' {
+    Start-Copy @()
+    Check 'it opens the panel' (Wait-For { Shows 'Niwcast' })
+}
+
 foreach ($look in @(
     @{ name = '10-light'; appearance = 'light' },
     @{ name = '11-glass'; glass = $true },

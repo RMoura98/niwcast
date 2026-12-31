@@ -68,7 +68,7 @@ Part 'System commands' {
     if (Wait-For { Shows 'Niwcast volume' } 5000) { Start-Sleep -Milliseconds 200; Shot '4-volume' @('Niwcast volume'); Check 'the volume box shows' $true } else { Check 'the volume box shows' $false }
 }
 Part 'Command output' {
-    $id = ((Call 'files-system' 'commands' @{ query = '' }).rows | Where-Object { $_.title -eq 'Proof Command' }).id
+    $id = ((Call 'files-system' 'commands' @{ query = '' }).rows | Where-Object { $_.name -eq 'Proof Command' }).id
     Open-Panel; [void](Call 'files-system' 'runCommand' @{ id = "$id"; values = @() })
     Check 'its window opens' (Wait-For { Shows 'Command Output' } 6000); Start-Sleep 1; Shot '5-output' @('Command Output')
     Close-Own 'Command Output'
