@@ -43,6 +43,8 @@ foreach ($name in (Js $page 'quiet.names.join("|")') -split '\|') {
         Note ("{0}  {1} {2}" -f $(if ($r.ok) { 'PASS' } else { 'FAIL' }), $r.title, $r.note)
     }
 }
-$script:proc.Refresh()
-if ($env:SystemRoot -and $script:proc.MainWindowHandle -ne 0) { $script:failed++; Note "`nFAIL  a window is showing" }
+if ($env:SystemRoot) {
+    . (Join-Path $PSScriptRoot 'keys.ps1')
+    if ([Win]::Panel([uint32]$script:proc.Id) -ne [IntPtr]::Zero) { $script:failed++; Note "`nFAIL  a window is showing" }
+}
 Finish
