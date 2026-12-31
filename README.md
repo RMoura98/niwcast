@@ -15,14 +15,14 @@
 </p>
 
 <p align="center">
-  <a href="https://rmoura98.github.io/niwcast-website/roadmap.html"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/STATUS-IN%20DEVELOPMENT.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Hammer&amp;valueColor=60A5FA" /><img alt="Status: in development" src="https://shieldcn.dev/badge/STATUS-IN%20DEVELOPMENT.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Hammer&amp;valueColor=2563EB" /></picture></a>
-  <a href="https://github.com/abue-ammar/tinycast"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/INSPIRED%20BY-TINYCAST.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Sparkles&amp;valueColor=A78BFA" /><img alt="Inspired by Tinycast" src="https://shieldcn.dev/badge/INSPIRED%20BY-TINYCAST.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Sparkles&amp;valueColor=7C3AED" /></picture></a>
-  <a href="https://github.com/sponsors/RMoura98"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/SPONSOR-RMOURA98.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;valueColor=F472B6" /><img alt="Sponsor Niwcast" src="https://shieldcn.dev/badge/SPONSOR-RMOURA98.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Heart&amp;valueColor=DB2777" /></picture></a>
+  <a href="https://rmoura98.github.io/niwcast-website/roadmap.html"><img alt="Status: in development" src="https://shieldcn.dev/badge/STATUS-IN%20DEVELOPMENT.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Hammer&amp;labelTextColor=768390&amp;valueColor=3B82F6"></a>
+  <a href="https://github.com/abue-ammar/tinycast"><img alt="Inspired by Tinycast" src="https://shieldcn.dev/badge/INSPIRED%20BY-TINYCAST.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Sparkles&amp;labelTextColor=768390&amp;valueColor=8B5CF6"></a>
+  <a href="https://github.com/sponsors/RMoura98"><img alt="Sponsor Niwcast" src="https://shieldcn.dev/badge/SPONSOR-RMOURA98.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;labelTextColor=768390&amp;valueColor=EC4899"></a>
   <br>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/WINDOWS-11.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:AppWindow" /><img alt="Windows 11" src="https://shieldcn.dev/badge/WINDOWS-11.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=lu:AppWindow" /></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/TAURI-2.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=tauri&amp;valueColor=FBBF24" /><img alt="Tauri 2" src="https://shieldcn.dev/badge/TAURI-2.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=tauri&amp;valueColor=B45309" /></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/RUST-2021.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=rust&amp;valueColor=FB923C" /><img alt="Rust, 2021 edition" src="https://shieldcn.dev/badge/RUST-2021.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=rust&amp;valueColor=EA580C" /></picture>
-  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/LICENSE-AGPL--3.0.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Scale" /><img alt="License: AGPL-3.0" src="https://shieldcn.dev/badge/LICENSE-AGPL--3.0.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Scale" /></picture></a>
+  <img alt="Windows 11" src="https://shieldcn.dev/badge/WINDOWS-11.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:AppWindow&amp;labelTextColor=768390&amp;valueColor=768390">
+  <img alt="Tauri 2" src="https://shieldcn.dev/badge/TAURI-2.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=tauri&amp;labelTextColor=768390&amp;valueColor=C2710C">
+  <img alt="Language: Rust" src="https://shieldcn.dev/badge/LANGUAGE-RUST.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=rust&amp;labelTextColor=768390&amp;valueColor=EA580C">
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://shieldcn.dev/badge/LICENSE-AGPL--3.0.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Scale&amp;labelTextColor=768390&amp;valueColor=768390"></a>
 </p>
 
 <p align="center">
@@ -81,7 +81,7 @@ community extensions once they are available. From [its roadmap](https://tinycas
 Niwcast is free and stays free. If it earns a place on your PC, consider sponsoring its development. Thank you!
 
 <p align="center">
-  <a href="https://github.com/sponsors/RMoura98"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/SUPPORT-NIWCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;logoColor=60A5FA&amp;valueColor=60A5FA" /><img alt="Sponsor Niwcast on GitHub" src="https://shieldcn.dev/badge/SUPPORT-NIWCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Heart&amp;logoColor=2563EB&amp;valueColor=2563EB" /></picture></a>
+  <a href="https://github.com/sponsors/RMoura98"><img alt="Sponsor Niwcast on GitHub" src="https://shieldcn.dev/badge/SUPPORT-NIWCAST.svg?variant=outline&amp;size=lg&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Heart&amp;labelTextColor=768390&amp;valueColor=3B82F6&amp;logoColor=3B82F6"></a>
 </p>
 
 ## License
