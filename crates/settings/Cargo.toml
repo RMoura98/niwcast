@@ -1,6 +1,6 @@
 [package]
 name = "niwcast-settings"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license = "AGPL-3.0-only"
 description = "Settings, hotkeys, aliases, onboarding, backup, folder sync, Raycast import, links and updates for Niwcast"

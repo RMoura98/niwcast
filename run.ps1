@@ -1,7 +1,8 @@
 # Builds Niwcast, starts it, and saves everything to logs\. Run it from any folder:
 #   powershell -ExecutionPolicy Bypass -File run.ps1
 # -Installer also makes the setup file and copies it to installer\.
-param([switch]$NoStart, [switch]$Test, [switch]$Installer)
+# -Signed <folder>, after -Installer, makes the setup file again around the signed programs in that folder.
+param([switch]$NoStart, [switch]$Test, [switch]$Installer, [string]$Signed)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $logs = Join-Path $root 'logs'
@@ -56,8 +57,8 @@ Push-Location $root
 try {
     if ($Test) { Cargo-Logged 'test --workspace --locked' }
     if ($Installer) { Hide-Paths }
-    Cargo-Logged 'build --release --locked -p niwcast -p niwcast-dictation-helper'
-    if ($Installer) {
+    if (-not $Signed) { Cargo-Logged 'build --release --locked -p niwcast -p niwcast-dictation-helper' }
+    if ($Installer -or $Signed) {
         # Tauri's own packaging tool, kept inside this folder.
         $version = '2.13.1'
         $tools = Join-Path $root 'target\tools'
@@ -66,13 +67,16 @@ try {
             Cargo-Logged "install tauri-cli --version $version --locked --root `"$tools`""
             Set-Content (Join-Path $tools "$version.txt") $version
         }
+        if ($Signed) { 'niwcast.exe', 'niwcast-dictation-helper.exe' | ForEach-Object { Copy-Item (Join-Path $Signed $_) (Join-Path $root 'target\release') -Force } }
         # The speech program goes in beside niwcast.exe. It is copied first, as packaging writes to target\release.
         $speech = Join-Path $root 'target\speech'
         New-Item -ItemType Directory -Force $speech | Out-Null
         foreach ($file in 'niwcast-dictation-helper.exe', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll') {
             Copy-Item (Join-Path $root "target\release\$file") $speech -Force
         }
-        Cargo-Logged 'tauri build --bundles nsis --config src-tauri/installer.conf.json -- --locked'
+        # Tauri otherwise writes a mark into niwcast.exe, which would break its signature.
+        if ($Signed) { Cargo-Logged 'tauri bundle --bundles nsis --config src-tauri/installer.conf.json --no-binary-patching' }
+        else { Cargo-Logged 'tauri build --bundles nsis --config src-tauri/installer.conf.json -- --locked' }
         Assert-NoPaths ('niwcast.exe', 'niwcast-dictation-helper.exe' | ForEach-Object { Join-Path $root "target\release\$_" })
         $made = Get-ChildItem (Join-Path $root 'target\release\bundle\nsis\*-setup.exe') | Sort-Object LastWriteTime | Select-Object -Last 1
         New-Item -ItemType Directory -Force (Join-Path $root 'installer') | Out-Null

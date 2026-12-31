@@ -42,7 +42,19 @@ $p = Start-Process $Setup '/S' -Wait -PassThru
 Check 'installs over itself while running' ($p.ExitCode -eq 0 -and (Test-Path $exe))
 Check 'settings and clipboard history are unchanged' ((Fingerprint) -eq $before)
 
+# The way "Install and Restart" in Settings runs it. The new copy opens with the person's own data, so only on a cloud machine.
+if ($env:CI) {
+    $old = @(Get-Process niwcast -ErrorAction SilentlyContinue).Id
+    if (-not $old) { $old = @((Start-Process $exe '--at-login' -PassThru).Id); Start-Sleep -Seconds 4 }
+    Start-Process $Setup '/P', '/R', '/UPDATE'
+    $w.Restart(); $new = $null
+    while (-not $new -and $w.Elapsed.TotalSeconds -lt 90) { Start-Sleep -Milliseconds 500; $new = Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $old -and $_.Path -eq $exe } }
+    Check 'an update closes the app, installs and opens it again' ([bool]$new -and -not (Get-Process -Id $old -ErrorAction SilentlyContinue)) ("({0:N0} s)" -f $w.Elapsed.TotalSeconds)
+    Start-Sleep -Seconds 3
+}
 Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+# The updated copy just made its first settings here. Uninstalling must keep those.
+if ($env:CI) { Start-Sleep -Seconds 1; $before = Fingerprint; Check 'the updated app saved its settings' ([bool]$before) }
 # As "Launch at login" in Settings does, to see that uninstalling removes it.
 New-ItemProperty $run -Name Niwcast -Value "`"$exe`"" -Force | Out-Null
 Start-Process (Join-Path $dir 'uninstall.exe') '/S' -Wait

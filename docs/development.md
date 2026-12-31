@@ -22,6 +22,14 @@ To run the same tests on your PC:
 These need a person's PC: the camera, a real microphone, a real AI account, a real calendar, the volume box, the
 tray menu's look, and how Niwcast looks on Windows 11. GitHub's machines run Windows Server and have no sound.
 
+## Releases
+
+1. Set the new version in `Cargo.toml` and `src-tauri/tauri.conf.json`, and run `cargo check` to update `Cargo.lock`.
+2. Push a tag such as `v0.2.0`. GitHub builds and tests the setup file, signs it for updates and puts it in a draft release.
+3. Write the notes and publish the draft. Installed copies then offer the update.
+
+[CODE_SIGNING.md](../CODE_SIGNING.md) has the Windows signature, which has to be approved by hand during step 2.
+
 ## Settings and log
 
 `%APPDATA%\app.niwcast.launcher\settings.json`. Restart Niwcast after a change. The default `hotkey` is `Alt+Space`.

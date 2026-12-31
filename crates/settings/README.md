@@ -83,18 +83,19 @@ never translated, text without a translation stays English, and extensions are E
   translation. Tinycast's own translations come first. The ones it lacks are in `tools/own-words.json`: Claude wrote those, and
   no native speaker has read them yet.
 
-### Updates (built, and off)
+### Updates
 
-`updates::FEED` and `updates::KEY` are `None`, so nothing is checked, downloaded or run, and the page says updates aren't set
-up. To turn them on, which needs the owner's decision to publish:
+The app looks at this repo's GitHub releases 30 seconds after it starts and then every 12 hours, unless that is switched off. It
+downloads only when asked, from `https://github.com/` only, checks the signature over the version and the file, and runs the
+setup with `/P /R /UPDATE` (show progress, restart after). A copy without `uninstall.exe` beside it can't update itself.
 
-1. `cargo run --example sign_update -- new-key <file>` makes a key pair. The private half never goes in the repo.
-2. Put the public half in `KEY` and the GitHub releases address in `FEED`.
-3. For each release, `sign_update sign <key file> <version> <setup.exe>` makes `<setup>.exe.sig`. Upload it beside `Niwcast_<version>_x64-setup.exe`.
-
-The app then looks once a day, unless that is switched off. It downloads only when asked, from `https://github.com/` only,
-checks the signature over the version and the file, and runs the setup with `/P /R /UPDATE` (show progress, restart after).
-A copy without `uninstall.exe` beside it can't update itself. A private repo can't serve the feed.
+- `updates::KEY` is the public half of the update key. While it is `None`, nothing is checked and the page says so.
+- The private half is the secret `UPDATE_KEY` of the repo's GitHub Actions. It never goes in the repo. **Without it, installed
+  copies can't be updated any more**, so its owner keeps a copy.
+- `cargo run --example sign_update -- new-key <file>` makes a new pair. Copies already installed only know the old key.
+- `.github/workflows/release.yml` signs each release and checks the signature against `KEY`. A release without
+  `Niwcast_<version>_x64-setup.exe.sig` is never offered.
+- The version is in `Cargo.toml` and `src-tauri/tauri.conf.json`. A test fails if they differ.
 
 ### Backup, sync and Raycast
 
