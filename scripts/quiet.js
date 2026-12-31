@@ -67,8 +67,10 @@ globalThis.quiet = (() => {
       const asked = await call('files-system', 'question');
       check('the page shows the question', await page('files-system/confirm', 'Restart'));
       check('no runs nothing', (await call('files-system', 'answer', { token: asked.token, yes: false })).kind === 'cancelled');
-      const volume = await call('files-system', 'volume');
-      check('it reads the volume', volume.percent >= 0 && volume.percent <= 100);
+      if (TEST.sound) {
+        const volume = await call('files-system', 'volume');
+        check('it reads the volume', volume.percent >= 0 && volume.percent <= 100);
+      } else check('it says that this machine has no sound output', (await refused(() => call('files-system', 'volume'))).includes('No sound output was found'));
       await call('files-system', 'saveCommand', { name: 'Proof Command', command: 'echo made-by-proof', showsOutput: false, asksFirst: false });
       const command = await until(async () => (await root('proof command')).find((r) => r.title === 'Proof Command'));
       check('a new custom command is in the search', command);

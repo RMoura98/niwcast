@@ -63,14 +63,14 @@ Part 'System commands' {
     Command 'f:files-system/sys.restart'
     Check 'Restart asks first' (Wait-For { (Words) -match 'Restart' -and (Call 'files-system' 'question') } 4000); Start-Sleep -Milliseconds 300; Shot '4-restart-question' @('Niwcast')
     Press Esc; Check 'Esc says no' (Wait-For { -not (Call 'files-system' 'question') } 3000)
-    if (@(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue).Count) {
+    if (Has-Sound) {
         $level = (Call 'files-system' 'volume').percent
         [void](Call 'files-system' 'setVolume' @{ percent = $level })
         $shown = Wait-For { Shows 'Niwcast volume' } 5000
         if ($shown) { Start-Sleep -Milliseconds 200; Shot '4-volume' @('Niwcast volume') }
         Check 'the volume box shows' $shown
     } else {
-        # GitHub's machines have no sound output, so the box can't be tested there.
+        # The box needs a sound output.
         $said = try { Call 'files-system' 'volume' } catch { "$_" }
         Check 'it says that this machine has no sound output' ("$said" -match 'No sound output was found')
     }

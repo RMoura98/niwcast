@@ -33,6 +33,7 @@ $page = Start-Driven
 # Ends the copy if this script is stopped half way.
 $guard = "`$end = (Get-Date).AddMinutes(6); while ((Get-Date) -lt `$end -and (Get-Process -Id $PID -ErrorAction SilentlyContinue)) { Start-Sleep 1 }; Get-Process -Id $($script:proc.Id) -ErrorAction SilentlyContinue | Where-Object { `$_.ProcessName -eq 'niwcast' } | Stop-Process -Force"
 [void](Start-Process (Get-Process -Id $PID).Path -PassThru @hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($guard))))
+[void](Js $page "TEST.sound = $("$(Has-Sound)".ToLower()); 1")
 [void](Js $page ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'quiet.js'))))
 foreach ($name in (Js $page 'quiet.names.join("|")') -split '\|') {
     if ($Only -and $name -notin $Only) { continue }

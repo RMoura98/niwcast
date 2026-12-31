@@ -39,6 +39,8 @@ Utf8 "$data/settings.json" (@{ hotkey = $script:hotkey; defaults = 2; clipboardH
 $script:things = @{ files = "$made/files"; programs = "$made/programs"; model = "http://localhost:$modelPort" } | ConvertTo-Json -Compress
 
 # Starts the copy with WebView2's debugging port open, and returns its panel's page once it is ready.
+# GitHub's machines have no sound output.
+function Has-Sound { [bool]@(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='AudioEndpoint'" -ErrorAction SilentlyContinue).Count }
 function Start-Driven {
     $script:port = Free-Port
     $env:NIWCAST_DATA = $data
