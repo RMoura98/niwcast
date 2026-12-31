@@ -15,7 +15,7 @@ function commandOf(id, prefix, title) {
 }
 const named = (items) => Object.entries(items).map(([id, item]) => ({ id, ...item })).sort((a, b) => a.name.localeCompare(b.name));
 const firstLine = (text) => (text || '').trim().split('\n')[0].slice(0, 120);
-const WIDGETS = { weather: 'Weather', flightTracker: 'Flight Tracker', agenda: 'Agenda', worldClocks: 'World Clocks', nowPlaying: 'Now Playing', network: 'Network', memory: 'Memory', cpu: 'CPU' };
+const WIDGETS = { weather: 'Weather', flightTracker: 'Flight Tracker', agenda: 'Agenda', worldClocks: 'World Clocks', notes: 'Notes', aiUsage: 'AI Usage', chatSessions: 'AI Chat Sessions', nowPlaying: 'Now Playing', network: 'Network', memory: 'Memory', cpu: 'CPU' };
 
 /**
  * `read` gives the rows: { id, title, note, problem, command, alias, on }, and what can be done to each as functions:
