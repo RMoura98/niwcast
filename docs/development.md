@@ -1,14 +1,6 @@
 # Development
 
-## Build from source
-
-On Windows 11, with [Rust](https://rustup.rs) (MSVC) and the Visual Studio C++ Build Tools:
-
-```powershell
-git clone https://github.com/RMoura98/niwcast
-cd niwcast
-powershell -ExecutionPolicy Bypass -File run.ps1
-```
+The steps to build it are in the [README](../README.md#install), under "Build it yourself".
 
 `run.ps1` builds Niwcast, starts it, and saves the output in `logs\build.log`.
 
