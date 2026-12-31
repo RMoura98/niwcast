@@ -67,7 +67,7 @@ such as those of the Raycast import, are added as new ones.
 
 ## Tests
 
-- `cargo test`: 12 tests with a made-up Windows.
+- `cargo test`: 15 tests with a made-up Windows.
 - `node tests/ui.mjs <the app's ui folder> <folder for pictures>`: 8 walks through the views with key presses in Chrome, in the app's own page,
   and pictures in both themes. Set `PLAYWRIGHT` and `CHROME` if they aren't found.
 - **Only compiled, never run:** everything in `src/win.rs`, so opening, the new window, the file windows, File Explorer and reading the selection.

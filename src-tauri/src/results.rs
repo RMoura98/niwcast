@@ -1311,6 +1311,7 @@ pub fn command_key(row: &str) -> String {
         Some(("cmd", id)) => format!("niwcast:{id}"),
         Some(("win", id)) => format!("windows-settings:{id}"),
         Some(("f", path)) => path.replacen('/', ":", 1),
+        Some(("link", id)) => format!("quicklinks:{}", niwcast_quicklinks::command_id(id)),
         _ => row.into(),
     }
 }
@@ -1487,6 +1488,11 @@ fn open_file(path: &Path) -> Result<Outcome, String> {
 #[cfg(test)]
 mod tests {
     use super::{command_key, row_of};
+
+    #[test]
+    fn a_quicklink_row_goes_by_its_own_command() {
+        assert_eq!(command_key("link:quicklink:a-1"), "quicklinks:link.a-1");
+    }
 
     #[test]
     fn a_kind_is_found_by_its_name() {

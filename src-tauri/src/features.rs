@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, Outcome, Result, Row, Tone, Value, Values, Window};
+use niwcast_feature::{Command, Feature, Host, HostRef, LinkInput, Outcome, Result, Row, Tone, Value, Values, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -186,13 +186,18 @@ impl Features {
     pub fn run_with(&self, path: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
         let (feature, id) = self.route(path)?;
         let done = if values.is_empty() { feature.run(id, action, query) } else { feature.run_with(id, action, query, values) };
-        Ok(match done? {
-            // The main search has quicklinks as rows of their own.
-            Outcome::Ask { id, values } if feature.id() == "quicklinks" => Outcome::Ask { id: format!("link:{id}"), values },
-            Outcome::Ask { id, values } => Outcome::Ask { id: format!("f:{}/{id}", feature.id()), values },
-            Outcome::View(view) => Outcome::View(format!("{}/{view}", feature.id())),
-            other => other,
-        })
+        Ok(outside(feature.id(), done?))
+    }
+
+    /// Whether a link may give this command that input.
+    pub fn takes(&self, path: &str, input: &LinkInput) -> bool {
+        self.route(path).is_ok_and(|(feature, id)| feature.takes(id, input))
+    }
+
+    /// `None` when the feature has nothing of its own to do with it.
+    pub fn run_from_link(&self, path: &str, input: &LinkInput) -> Result<Option<Outcome>> {
+        let (feature, id) = self.route(path)?;
+        Ok(feature.run_from_link(id, input)?.map(|done| outside(feature.id(), done)))
     }
 
     pub fn icon(&self, path: &str) -> Option<Vec<u8>> {
@@ -264,6 +269,17 @@ pub fn commands_changed(app: &AppHandle, area: &str) {
 fn title(id: &str) -> String {
     let word = |w: &str| if w == "ai" { "AI".into() } else { w[..1].to_uppercase() + &w[1..] };
     id.split('-').map(word).collect::<Vec<_>>().join(" and ")
+}
+
+/// What a feature says of its own views and rows, as the app names them.
+fn outside(area: &str, done: Outcome) -> Outcome {
+    match done {
+        // The main search has quicklinks as rows of their own.
+        Outcome::Ask { id, values } if area == "quicklinks" => Outcome::Ask { id: format!("link:{id}"), values },
+        Outcome::Ask { id, values } => Outcome::Ask { id: format!("f:{area}/{id}"), values },
+        Outcome::View(view) => Outcome::View(format!("{area}/{view}")),
+        other => other,
+    }
 }
 
 fn own(area: &str, mut row: Row) -> Row {
@@ -429,6 +445,17 @@ impl Host for AppHost {
             builder = builder.center();
         }
         let built = builder.build().map_err(|e| e.to_string())?;
+        let (app, area, name) = (self.app.clone(), self.area, window.name.clone());
+        built.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let (app, name) = (app.clone(), name.clone());
+                std::thread::spawn(move || {
+                    if let Ok(feature) = app.state::<App>().features.get(area) {
+                        feature.window_closed(&name);
+                    }
+                });
+            }
+        });
         let _ = built.set_zoom(zoom);
         if let Some(Err(e)) = glass.map(|glass| built.set_effects(glass)) {
             self.log(&format!("glass look failed: {e}"));
@@ -727,4 +754,18 @@ pub fn fit_window(window: tauri::WebviewWindow, height: f64) -> Result {
         let _ = window.set_position(PhysicalPosition::new(x as i32, y.max(f64::from(area.position.y)) as i32));
     }
     window.show().and_then(|_| window.set_focus()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn features_answers_get_the_apps_names() {
+        let ask = |id: &str| Outcome::Ask { id: id.into(), values: Values::new() };
+        assert_eq!(outside("quicklinks", ask("quicklink:a")), ask("link:quicklink:a"));
+        assert_eq!(outside("files-system", ask("cmd.a")), ask("f:files-system/cmd.a"));
+        assert_eq!(outside("ai", Outcome::View("quick".into())), Outcome::View("ai/quick".into()));
+        assert_eq!(outside("ai", Outcome::Close), Outcome::Close);
+    }
 }

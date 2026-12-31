@@ -320,6 +320,9 @@ impl Engine {
         let mut chats = lock(&self.chats);
         let resident = lock(&self.shown).get(surface).cloned().filter(|r| chats.contains_key(r));
         let (next, draft) = lock(&self.next).remove(surface).unzip();
+        // Without a chat, the draft is for whichever one this surface shows.
+        let joins = next.as_ref().is_some_and(String::is_empty);
+        let next = next.filter(|id| !id.is_empty());
         let wanted = match id.map(String::from).or(next) {
             Some(id) => Some(id),
             None if new => None,
@@ -351,7 +354,12 @@ impl Engine {
         let mut unsent = lock(&self.unsent);
         unsent.retain(|i, _| chats.contains_key(i) || self.history(|h| Ok(h.item(i).is_some())).unwrap_or(false));
         let (text, files) = unsent.get(&id).cloned().unwrap_or_default();
-        view["draft"] = json!(draft.filter(|d| !d.is_empty()).or(Some(text).filter(|t| !t.is_empty())));
+        let (draft, text) = (draft.filter(|d| !d.is_empty()), Some(text).filter(|t| !t.is_empty()));
+        view["draft"] = json!(match (text, draft) {
+            // A link's text never takes the place of what the person typed.
+            (Some(text), Some(draft)) if joins => Some(format!("{text}\n{draft}")),
+            (text, draft) => draft.or(text),
+        });
         view["unsent"] = json!(files);
         Ok(view)
     }
@@ -385,6 +393,22 @@ impl Engine {
 
     pub fn next(&self, surface: &str, id: &str, draft: &str) {
         lock(&self.next).insert(surface.into(), (id.into(), draft.into()));
+    }
+
+    /// A link's text joins the window's unsent line, and is never sent. A window that is only just opening
+    /// reads it with `open`, and one that is there already takes it when it hears `draft`.
+    pub fn draft_for_window(&self, draft: &str) {
+        self.next("window", "", draft);
+        self.host.emit("draft", json!({}));
+    }
+
+    pub fn take_draft(&self, surface: &str) -> Option<String> {
+        let mut next = lock(&self.next);
+        next.get(surface).is_some_and(|(id, _)| id.is_empty()).then(|| next.remove(surface)).flatten().map(|(_, draft)| draft)
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        lock(&self.chats).contains_key(id) || self.history(|h| Ok(h.item(id).is_some())).unwrap_or(false)
     }
 
     /// Asks in a new chat, which Quick AI shows next.

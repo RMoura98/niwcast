@@ -41,6 +41,7 @@ function dimRow(page, at, r, found) {
 }
 /** Nothing here provides this row yet. */
 function isGrey(page, r) {
+  if (r.custom === 'microphone') return !microphoneBlocked;
   if (!Array.isArray(r) || page.closed) return Boolean(page.closed);
   return !placed.rows.has(r) && !(r[2].startsWith('button') && (BUTTONS[r[0]]?.[0]() || commandNamed(page, [r[0], ...(r[4] || [])])));
 }
@@ -174,6 +175,7 @@ const OWN_LOOK = {
 /** Switches that ask before they turn on, by the key of the setting. */
 const CONSENT = {
   snippetsEnabled: askSnippets,
+  'dictation/enabled': () => ask('Enable Dictation?', 'Dictation needs microphone access. Audio is processed on this PC.', 'Continue', { icon: 'wave' }),
 };
 
 /** One row for each button, a command only once, and "Off" beside one whose feature is off. */

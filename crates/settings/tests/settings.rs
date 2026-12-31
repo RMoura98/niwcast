@@ -256,31 +256,96 @@ fn importing_something_that_runs_asks_first() {
 #[test]
 fn links_ask_and_remember() {
     let b = bench();
+    let clear = || {
+        b.shell.calls.lock().unwrap().clear();
+        b.host.calls.lock().unwrap().clear();
+    };
+    let answer = |answer: &str| {
+        let link = b.ok("link", json!({}));
+        b.ok("answerLink", json!({ "id": link["id"], "answer": answer }));
+        link
+    };
+    // Only opening a screen never asks.
+    b.settings.open_link("niwcast://");
+    b.settings.open_link("niwcast://command/niwcast/clipboard");
+    assert!(b.ran("panel []") && b.ran("run niwcast:clipboard []") && !b.said("open_window: link"));
+
+    // Text a page chose always asks, also for the main search.
     b.settings.open_link("niwcast://search?text=2%2B2");
+    assert!(b.said("open_window: link") && !b.ran("panel [2+2]"));
+    let asked = answer("once");
+    assert_eq!((&asked["title"], &asked["text"]), (&json!("Show Launcher"), &json!("2+2")));
     assert!(b.ran("panel [2+2]"));
     b.settings.open_link("niwcast://command/notes-snippets/create-note?text=hi");
-    assert!(b.said("open_window: link") && !b.ran("run notes-snippets:create-note [hi]"));
-    let first = b.ok("link", json!({}));
-    assert_eq!((&first["title"], &first["text"]), (&json!("Create Note"), &json!("hi")));
-    // A second link replaces it, and an answer meant for the first does nothing.
-    b.settings.open_link("niwcast://command/niwcast/emoji");
-    assert!(b.call("answerLink", json!({ "id": first["id"], "answer": "always" })).is_err());
-    let second = b.ok("link", json!({}));
-    b.ok("answerLink", json!({ "id": second["id"], "answer": "always" }));
-    assert!(b.ran("run niwcast:emoji []"));
-    b.shell.calls.lock().unwrap().clear();
-    b.settings.open_link("niwcast://command/niwcast/emoji");
-    assert!(b.ran("run niwcast:emoji []"));
+    let asked = answer("no");
+    assert_eq!((&asked["title"], &asked["text"]), (&json!("Create Note"), &json!("hi")));
+    assert!(!b.ran("run notes-snippets:create-note with hi"));
+
+    // What acts outside Niwcast asks without text too, and a second link can't take the question's place.
+    b.settings.open_link("niwcast://command/files-system/lock");
+    b.settings.open_link("niwcast://command/app/notepad");
+    assert_eq!(b.ok("link", json!({}))["title"], "Lock Screen");
+    assert!(b.call("answerLink", json!({ "id": 0, "answer": "always" })).is_err());
+    answer("always");
+    assert!(b.ran("run files-system:lock []") && !b.ran("run app:notepad []"));
+    clear();
+    b.settings.open_link("niwcast://command/files-system/lock");
+    assert!(b.ran("run files-system:lock []") && !b.said("open_window: link"));
     // The same command with text still asks.
-    b.settings.open_link("niwcast://command/niwcast/emoji?text=x");
-    assert!(!b.ran("run niwcast:emoji [x]"));
+    b.settings.open_link("niwcast://command/files-system/lock?text=x");
+    assert!(!b.ran("run files-system:lock with x"));
+    // Closing the question some other way is a no, and lets the next one in.
+    b.settings.window_closed("link");
+    b.settings.open_link("niwcast://command/app/notepad");
+    assert_eq!(answer("no")["title"], "Notepad");
+
     let state = b.ok("state", json!({}));
+    assert_eq!(state["links"][0]["title"], "Lock Screen");
     b.ok("removeLink", json!({ "key": state["links"][0]["key"] }));
     assert_eq!(b.ok("state", json!({}))["links"], json!([]));
-    for bad in ["niwcast://command/niwcast/quit", "niwcast://command/nope/x"] {
+}
+
+#[test]
+fn links_that_cannot_run_say_so_before_asking() {
+    let b = bench();
+    for bad in [
+        "niwcast://command/niwcast/quit", "niwcast://command/nope/x", "niwcast://settings/nope", "niwcast://command/niwcast/emoji?arguments={",
+        "niwcast://command/niwcast/emoji?text=refused", "niwcast://command/quicklinks/link.x",
+    ] {
+        b.host.calls.lock().unwrap().clear();
         b.settings.open_link(bad);
-        assert_eq!(b.ok("link", json!({}))["text"], "x");
+        assert!(b.said("toast: Niwcast can’t open this link") && b.ok("link", json!({})).is_null(), "{bad}");
     }
+    b.settings.open_link("niwcast://command/quicklinks/create");
+    assert!(b.said("toast: “Create Quicklink” is turned off"));
+    // Turned off while the question was open.
+    b.settings.open_link("niwcast://command/niwcast/emoji?text=x");
+    let id = b.ok("link", json!({}))["id"].clone();
+    b.shell.areas.lock().unwrap().iter_mut().for_each(|a| a.commands.retain(|c| c.id != "emoji"));
+    b.ok("answerLink", json!({ "id": id, "answer": "once" }));
+    assert!(b.said("toast: “Search Emoji & Symbols” is turned off") && !b.ran("run niwcast:emoji with x"));
+}
+
+#[test]
+fn links_from_quicklinks_and_sign_in() {
+    let b = bench();
+    // The person made the quicklink, so it runs at once. One that opened a quicklink could open itself forever.
+    b.ok("openOwnLink", json!({ "url": "niwcast://command/files-system/lock" }));
+    b.ok("openOwnLink", json!({ "url": "niwcast://search?text=a" }));
+    assert!(b.ran("run files-system:lock []") && b.ran("panel [a]") && !b.said("open_window: link"));
+    assert!(b.call("openOwnLink", json!({ "url": "niwcast://command/quicklinks/link.x" })).unwrap_err().contains("another quicklink"));
+
+    // The one-time code goes to the extensions area and nowhere else.
+    b.settings.open_link("niwcast://oauth/?code=secret&state=s");
+    assert!(b.said("toast: Niwcast can’t open this link") && !b.said("ask: extensions"), "this version has no extensions");
+    b.shell.areas.lock().unwrap().push(niwcast_settings::shell::Area { id: "extensions".into(), ..Default::default() });
+    b.settings.open_link("niwcast://oauth/?code=secret&state=s");
+    assert!(b.said("ask: extensions signInReturned") && !b.said("open_window: link") && !b.said("secret") && !b.ran("panel []"));
+    b.settings.open_link("niwcast://chat/a-1");
+    assert!(b.said("toast: “AI Chat” is turned off") && !b.said("ask: ai openChat"));
+
+    b.settings.copy_link("files-system:lock").unwrap();
+    assert!(b.said("copy_text: niwcast://command/files-system/lock") && b.said("toast: Deeplink copied"));
 }
 
 #[test]

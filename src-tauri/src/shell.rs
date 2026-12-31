@@ -1,6 +1,6 @@
 //! What the settings window asks of the app.
 use crate::{clip_backup, features, general, panel, results, App};
-use niwcast_feature::{Collection, Outcome, Result, Row, Value, Values};
+use niwcast_feature::{Collection, LinkInput, Outcome, Result, Row, Value, Values};
 use niwcast_settings::shell::{Area, Fallback, InstalledApp, Shell};
 use niwcast_windows::ClipboardHistory;
 use serde_json::json;
@@ -10,12 +10,47 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// The app's own settings, its own commands, and the pages of Windows' Settings app.
 const GENERAL: &str = "general";
 const OWN: &str = "niwcast";
+/// The screens a link's text is typed into, as in Tinycast's docs/features/deeplinks.md. Nothing is sent or run by it.
+const TYPES_INTO: &[&str] = &[
+    "niwcast:clipboard",
+    "niwcast:emoji",
+    "niwcast:calculator",
+    "quicklinks:search",
+    "files-system:search-files",
+    "files-system:search-commands",
+    "notes-snippets:define",
+    "notes-snippets:snippets.search",
+    "navigation:switch-windows",
+    "navigation:search-menu-items",
+    "ai:quick-ai",
+];
 
 pub struct AppShell(pub AppHandle);
 
 impl AppShell {
     fn state(&self) -> State<'_, App> {
         self.0.state()
+    }
+
+    /// Does for a hotkey or a link what the page does after Enter. `typed` goes into the view it opens.
+    fn finish(&self, done: Result<Outcome>, row: &str, typed: &str) -> Result {
+        let state = self.state();
+        match done {
+            Ok(Outcome::View(view)) => {
+                panel::show_view_with(&self.0, &view, typed, "command hotkey");
+                panel::opened_by(&state, row, &view);
+            }
+            Ok(Outcome::Fill(text)) => panel::show_with(&self.0, &text, "command hotkey"),
+            Ok(Outcome::Ask { id, values }) => panel::show_ask(&self.0, &id, &values, "command hotkey"),
+            Ok(Outcome::Status(text)) => features::toast(&self.0, &text),
+            Ok(Outcome::Close) if state.visible.load(Ordering::SeqCst) => panel::hide(&self.0, "action"),
+            Ok(Outcome::Close | Outcome::Refresh) => {}
+            Err(e) => {
+                state.log.write(format!("a command's hotkey did not work: {e}"));
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 
     fn clipboard(&self) -> Result<ClipboardHistory> {
@@ -90,31 +125,28 @@ impl Shell for AppShell {
     }
 
     fn run(&self, command: &str, query: &str) -> Result {
-        let state = self.state();
         let row = results::row_of(command);
         if query.is_empty() && panel::again(&self.0, &row) {
             return Ok(());
         }
+        let state = self.state();
         if state.results.put_away(&row) {
             return Ok(());
         }
         // Only what is picked from the list teaches the ranking.
-        match state.results.run(&self.0, &row, "open", query, &Values::new(), false) {
-            Ok(Outcome::View(view)) => {
-                panel::show_view(&self.0, &view, "command hotkey");
-                panel::opened_by(&state, &row, &view);
-            }
-            Ok(Outcome::Fill(text)) => panel::show_with(&self.0, &text, "command hotkey"),
-            Ok(Outcome::Ask { id, values }) => panel::show_ask(&self.0, &id, &values, "command hotkey"),
-            Ok(Outcome::Status(text)) => features::toast(&self.0, &text),
-            Ok(Outcome::Close) if state.visible.load(Ordering::SeqCst) => panel::hide(&self.0, "action"),
-            Ok(Outcome::Close | Outcome::Refresh) => {}
-            Err(e) => {
-                state.log.write(format!("a command's hotkey did not work: {e}"));
-                return Err(e);
-            }
-        }
-        Ok(())
+        self.finish(state.results.run(&self.0, &row, "open", query, &Values::new(), false), &row, "")
+    }
+
+    fn takes(&self, command: &str, input: &LinkInput) -> bool {
+        results::row_of(command).strip_prefix("f:").is_none_or(|path| self.state().features.takes(path, input))
+    }
+
+    fn run_from_link(&self, command: &str, input: &LinkInput) -> Result {
+        let state = self.state();
+        let row = results::row_of(command);
+        let own = row.strip_prefix("f:").and_then(|path| state.features.run_from_link(path, input).transpose());
+        let typed = input.text.as_deref().filter(|_| TYPES_INTO.contains(&command)).unwrap_or_default();
+        self.finish(own.unwrap_or_else(|| state.results.run(&self.0, &row, "open", "", &Values::new(), false)), &row, typed)
     }
 
     fn rows(&self, area: &str, view: &str) -> Result<Vec<Row>> {

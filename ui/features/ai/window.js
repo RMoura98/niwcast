@@ -226,12 +226,13 @@ function actions(item) {
   const c = item ?? (chat.now?.saved || chat.now?.entries.length ? chat.now : null);
   const run = (method, args, done) => chat.run(async () => { const out = await ctx.call(method, { id: c.id, ...args }); if (done) say(typeof done === 'function' ? done(out) : done); });
   const own = c ? [
+    (item || c.saved) && { title: 'Copy Deeplink', run: () => chat.run(() => ctx.call('copyLink', { id: c.id })) },
     { title: 'Rename', run: () => rename(c) },
     { title: c.pinned ? 'Unpin' : 'Pin', run: () => run('pin', { pinned: !c.pinned }) },
     { title: 'Copy Chat', run: () => run('copy', {}, 'Chat copied') },
     { title: 'Export as Markdown…', run: () => run('export', {}, (name) => (name ? `Saved as ${name}` : '')) },
     { title: 'Delete…', run: () => remove(c) },
-  ] : [];
+  ].filter(Boolean) : [];
   const all = { title: 'Delete All Chats…', run: () => confirm(root, "Delete every chat that isn't pinned? It can't be undone.", 'Delete All', () => chat.run(async () => say(`${await ctx.call('deleteAll')} chats deleted`))) };
   pick(root, { title: item ? item.title : 'Search actions…', items: item ? own : [...commands(), ...own, all], onPick: (a) => a.run() });
 }
@@ -300,9 +301,15 @@ root.ondragover = (e) => e.preventDefault();
 root.ondrop = (e) => e.preventDefault();
 
 ctx.on('chats', list);
+// Text from a link joins what is typed already.
+ctx.on('draft', async () => {
+  const more = await ctx.call('takeDraft').catch(() => null);
+  if (more) { put(line.value ? `${line.value}\n${more}` : more); keepLine(); }
+  line.focus();
+});
 ctx.on('continue', () => goTo({}));
 window.addEventListener('pagehide', () => { if (listening) ctx.call('dictateEnd', { drop: true }); keepLine(true); ctx.call('leave', { surface: 'window' }); });
-chat.load().then((c) => { put(c?.draft ?? ''); line.focus(); }).catch((e) => say(message(e), true));
+chat.load().then((c) => { put(c?.draft ?? ''); keepLine(); line.focus(); }).catch((e) => say(message(e), true));
 list();
 ctx.call('canDictate').then((yes) => { mic.hidden = !yes; });
 // So that a second press of its hotkey can close the window.

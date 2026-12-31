@@ -447,6 +447,8 @@ impl Feature for Dictation {
         match method {
             "state" => Ok(json!(phase_name(*lock(&self.app.phase)))),
             "models" => Ok(self.app.models_json()),
+            // For the settings page's warning. It only looks at Windows' privacy switches.
+            "microphoneBlocked" => Ok(json!(win::is_blocked())),
             "download" => {
                 let model = model()?;
                 self.app.start_download(model, model.url()).map(|()| Value::Null)

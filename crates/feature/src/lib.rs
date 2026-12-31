@@ -42,6 +42,20 @@ pub trait Feature: Send + Sync {
     /// [`Action::id`], or `open` for a command run by Enter or by its hotkey.
     fn run(&self, id: &str, action: &str, query: &str) -> Result<Outcome>;
 
+    /// Whether a link may give this command that input. Asked before the person is, so it must not do anything.
+    fn takes(&self, _id: &str, _input: &LinkInput) -> bool {
+        true
+    }
+
+    /// A `niwcast://` link runs a command with an input, which the person has allowed. `None` runs it as its
+    /// hotkey would. The app itself types the text into the search screens, so those need nothing here.
+    fn run_from_link(&self, _id: &str, _input: &LinkInput) -> Result<Option<Outcome>> {
+        Ok(None)
+    }
+
+    /// One of this feature's own windows closed, by whatever means.
+    fn window_closed(&self, _name: &str) {}
+
     /// The same, for a command or row with `inputs`. `values` has an entry for each of them, empty where nothing
     /// was typed. The app never runs the first action while a required one is empty, but check anyway.
     fn run_with(&self, id: &str, action: &str, query: &str, _values: &Values) -> Result<Outcome> {
@@ -272,6 +286,68 @@ pub enum Outcome {
     Status(String),
 }
 
+/// What a link carries besides its command. Ported from Tinycast (AGPL-3.0): Features/DeepLinks/Model/DeepLinkInput.swift
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LinkInput {
+    /// `fallbackText`: for the command's first field.
+    pub text: Option<String>,
+    pub arguments: Option<Arguments>,
+    /// What an editor should start with.
+    pub context: Option<Context>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arguments {
+    Named(BTreeMap<String, String>),
+    Ordered(Vec<String>),
+}
+
+/// One object fills an editor. A list is a batch to add, after asking.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Context {
+    One(BTreeMap<String, String>),
+    Many(Vec<BTreeMap<String, String>>),
+}
+
+impl LinkInput {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { text: Some(text.into()).filter(|t| !t.is_empty()), ..Self::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// A value for each of these fields. Named ones fill the first field of that name, and without arguments
+    /// the text fills the first field.
+    pub fn values(&self, names: &[&str]) -> Vec<Option<String>> {
+        let mut values = vec![None; names.len()];
+        match (&self.arguments, &self.text) {
+            (Some(Arguments::Named(given)), _) => {
+                for (name, value) in given {
+                    if let Some(at) = names.iter().position(|n| n == name) {
+                        values[at] = Some(value.clone());
+                    }
+                }
+            }
+            (Some(Arguments::Ordered(given)), _) => {
+                values.iter_mut().zip(given).for_each(|(to, value)| *to = Some(value.clone()));
+            }
+            (None, Some(text)) => values.iter_mut().take(1).for_each(|to| *to = Some(text.clone())),
+            (None, None) => {}
+        }
+        values
+    }
+
+    /// A field of the one object in `context`.
+    pub fn field(&self, name: &str) -> Option<&str> {
+        match &self.context {
+            Some(Context::One(fields)) => fields.get(name).map(String::as_str),
+            _ => None,
+        }
+    }
+}
+
 /// The mark beside a message: a tick, an exclamation mark or an i.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -483,6 +559,20 @@ mod tests {
     fn action_keys() {
         assert_eq!(Action::new("c", "Copy", "Ctrl+Shift+C").keys, ["Ctrl", "Shift", "C"]);
         assert!(Action::new("c", "Copy", "").keys.is_empty());
+    }
+
+    #[test]
+    fn input_fills_fields() {
+        let names = ["who", "what", "who"];
+        let some = |v: &str| Some(v.to_string());
+        assert_eq!(LinkInput::text("a").values(&names), [some("a"), None, None]);
+        assert!(LinkInput::text("").is_empty() && LinkInput::text("a").values(&[]).is_empty());
+        let ordered = LinkInput { arguments: Some(Arguments::Ordered(vec!["a".into(), "b".into()])), ..LinkInput::text("t") };
+        assert_eq!(ordered.values(&names), [some("a"), some("b"), None]);
+        assert_eq!(ordered.values(&["one"]), [some("a")]);
+        let given = BTreeMap::from([("who".to_string(), "x".to_string()), ("else".into(), "y".into())]);
+        let named = LinkInput { arguments: Some(Arguments::Named(given)), ..LinkInput::default() };
+        assert_eq!(named.values(&names), [some("x"), None, None]);
     }
 
     #[test]

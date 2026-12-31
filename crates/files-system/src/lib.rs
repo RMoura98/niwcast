@@ -132,6 +132,30 @@ fn defaults() -> Value {
     })
 }
 
+const SET_VOLUME: &str = "sys.set-volume";
+const VOLUME_RANGE: &str = "Choose a volume from 0 to 100.";
+
+/// `volume` by name, in order, or as the link's text.
+fn typed_volume(input: &LinkInput) -> Option<String> {
+    input.values(&["volume"]).remove(0)
+}
+
+/// `50` or `50%`. Nothing outside 0 to 100.
+fn volume_level(typed: &str) -> Option<f64> {
+    let typed = typed.trim();
+    typed.strip_suffix('%').unwrap_or(typed).trim_end().parse().ok().filter(|level| (0.0..=100.0).contains(level))
+}
+
+impl FilesSystem {
+    /// What a command still needs is asked for beside the search box, with the `given` values filled in.
+    /// A hidden command has no row there, so it keeps its form.
+    fn asked_beside(&self, id: &str, done: Outcome, given: Values) -> Outcome {
+        let command = format!("cmd.{id}");
+        let asks = done == Outcome::View("command-arguments".into()) && self.commands().iter().any(|c| c.id == command && !c.unlisted);
+        if asks { Outcome::Ask { id: command, values: given } } else { done }
+    }
+}
+
 impl Feature for FilesSystem {
     fn id(&self) -> &'static str {
         ID
@@ -211,11 +235,7 @@ impl Feature for FilesSystem {
             return inner.system(system::find(id).ok_or("That command doesn't exist.")?.action);
         }
         if let Some(id) = id.strip_prefix("cmd.") {
-            let done = inner.command_action(id, action)?;
-            // Asked for beside the search box. A hidden command has no row there, so it keeps its form.
-            let command = format!("cmd.{id}");
-            let asks = done == Outcome::View("command-arguments".into()) && self.commands().iter().any(|c| c.id == command && !c.unlisted);
-            return Ok(if asks { Outcome::Ask { id: command, values: Values::new() } } else { done });
+            return Ok(self.asked_beside(id, inner.command_action(id, action)?, Values::new()));
         }
         if let Some(id) = id.strip_prefix("app:") {
             return inner.app_action(id, action);
@@ -248,6 +268,29 @@ impl Feature for FilesSystem {
             }
             _ => Err("That command doesn't exist.".into()),
         }
+    }
+
+    fn takes(&self, id: &str, input: &LinkInput) -> bool {
+        id != SET_VOLUME || typed_volume(input).is_none_or(|v| volume_level(&v).is_some())
+    }
+
+    fn run_from_link(&self, id: &str, input: &LinkInput) -> Result<Option<Outcome>> {
+        let inner = &self.0;
+        if id == SET_VOLUME {
+            let Some(typed) = typed_volume(input) else { return Ok(None) };
+            if !is_on(&inner.host.settings(), "systemActionsEnabled") {
+                return Err("System actions are turned off in Settings.".into());
+            }
+            return inner.set_volume(volume_level(&typed).ok_or(VOLUME_RANGE)?).map(Some);
+        }
+        let Some(command) = id.strip_prefix("cmd.").and_then(|id| inner.library.get(id)) else { return Ok(None) };
+        if command.arguments.is_empty() || (input.arguments.is_none() && input.text.is_none()) {
+            return Ok(None);
+        }
+        let names: Vec<&str> = command.arguments.iter().map(|a| a.name.as_str()).collect();
+        let values: Vec<String> = input.values(&names).into_iter().map(Option::unwrap_or_default).collect();
+        let given = values.iter().enumerate().filter(|(_, v)| !v.is_empty()).map(|(i, v)| (i.to_string(), v.clone())).collect();
+        Ok(Some(self.asked_beside(&command.id, inner.run_command(&command.id, values)?, given)))
     }
 
     fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
@@ -332,11 +375,8 @@ impl Feature for FilesSystem {
                 Ok(json!({ "percent": percent(v.level), "muted": v.muted }))
             }
             "setVolume" => {
-                let level = args["percent"].as_f64().filter(|p| (0.0..=100.0).contains(p)).ok_or("Choose a volume from 0 to 100.")?;
-                to_json(inner.attempt("Set Volume", || {
-                    inner.ops.set_volume((level / 100.0) as f32)?;
-                    inner.show_volume()
-                }))
+                let level = args["percent"].as_f64().filter(|p| (0.0..=100.0).contains(p)).ok_or(VOLUME_RANGE)?;
+                to_json(inner.set_volume(level)?)
             }
             "volumeBox" => Ok(lock(&inner.volume_box).1.clone()),
             "commands" => {
@@ -873,6 +913,14 @@ impl Inner {
                 inner.microphone_busy.store(false, SeqCst);
             }
         });
+    }
+
+    /// `level` is a percentage that was checked.
+    fn set_volume(self: &Arc<Self>, level: f64) -> Result<Outcome> {
+        Ok(self.attempt("Set Volume", || {
+            self.ops.set_volume((level / 100.0) as f32)?;
+            self.show_volume()
+        }))
     }
 
     fn show_volume(self: &Arc<Self>) -> Result {

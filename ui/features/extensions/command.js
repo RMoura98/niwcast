@@ -460,12 +460,12 @@ export class CommandView {
     this.state = null;
     this.tree = null;
     this.ctx.searchVisible(false);
-    const values = { preferences: {}, arguments: {} };
+    const values = { preferences: {}, arguments: { ...state.given } }; // A link may have brought some of them.
     const list = [
       ...state.preferences.map((p) => ({ ...preference(p), changed: (v) => { values.preferences[p.scope ? `${p.scope}/${p.name}` : p.name] = v; } })),
       ...state.arguments.map((a) => ({
         key: `argument ${a.name}`, kind: { password: 'PasswordField', dropdown: 'Dropdown' }[a.kind] ?? 'TextField', options: [['', a.placeholder], ...a.options],
-        props: { title: a.placeholder, value: '', placeholder: a.required ? 'Required' : 'Optional' }, changed: (v) => { values.arguments[a.name] = v; },
+        props: { title: a.placeholder, value: state.given?.[a.name] ?? '', placeholder: a.required ? 'Required' : 'Optional' }, changed: (v) => { values.arguments[a.name] = v; },
       })),
     ];
     this.form = fields();
