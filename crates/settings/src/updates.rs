@@ -14,7 +14,7 @@ use std::{fmt, fs, io::{Read, Write}, path::{Path, PathBuf}, time::Duration};
 /// GitHub's list of releases.
 pub const FEED: &str = "https://api.github.com/repos/RMoura98/niwcast/releases";
 /// The public half of the update key, in base64. Installed copies only accept updates signed with the other half.
-pub const KEY: Option<&str> = None;
+pub const KEY: Option<&str> = Some("FJc2W4Hz0PwiFkIN2IPeyznHBM2XnYD2U4Do3EFXveY=");
 /// Setup files are only fetched from here.
 const DOWNLOADS: &str = "https://github.com/";
 const SETUP: &str = "_x64-setup.exe";
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn this_build_is_set_up_right() {
-        assert_eq!(Source::official().is_some(), KEY.is_some(), "KEY can be read");
+        assert!(Source::official().is_some(), "KEY can be read");
         // With two different versions, an updated copy would offer the same update again.
         let app: serde_json::Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap();
         assert_eq!(app["version"], env!("CARGO_PKG_VERSION"));
