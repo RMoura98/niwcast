@@ -83,6 +83,7 @@ impl Setup {
         let levels = |l: &[&str]| l.iter().map(|l| json!({ "id": l, "title": effort_title(l) })).collect::<Vec<_>>();
         json!({
             "prefs": prefs,
+            "textFiles": crate::chat::TEXT_FILES.split_whitespace().collect::<Vec<_>>(),
             "models": e.models(),
             "kinds": Kind::ALL.iter().map(|k| {
                 let c = Connection { provider: *k, base_url: k.default_url().into(), ..Default::default() };

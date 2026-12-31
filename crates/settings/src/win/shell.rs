@@ -1,13 +1,13 @@
 //! Start with Windows, the link scheme, file pickers, and which programs run.
-use crate::{links::SCHEME, system::Pick};
+use crate::{links::SCHEME, system::Pick, AT_LOGIN};
 use niwcast_feature::Result;
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 use windows::{
-    core::{w, HSTRING, PCWSTR},
+    core::{w, BOOL, HSTRING, PCWSTR},
     Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, HWND},
+        Foundation::{CloseHandle, ERROR_CANCELLED, HWND, LPARAM, TRUE, WPARAM},
         System::{Com::*, Diagnostics::ToolHelp::*, Registry::*},
-        UI::{Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::{GetForegroundWindow, SW_SHOWNORMAL}},
+        UI::{Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::{EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SW_SHOWNORMAL, WM_CLOSE}},
     },
 };
 
@@ -45,12 +45,24 @@ fn program() -> Result<String> {
 /// On only when the entry starts this very program, not a copy that was moved or deleted.
 pub fn launch_at_login() -> bool {
     let (Some(entry), Ok(program)) = (read(RUN, RUN_NAME), program()) else { return false };
-    entry.trim_matches('"').eq_ignore_ascii_case(&program)
+    starts(&entry, &program)
+}
+
+/// Entries from before `--at-login` count too.
+pub(super) fn starts(entry: &str, program: &str) -> bool {
+    entry.strip_suffix(AT_LOGIN).unwrap_or(entry).trim_end().trim_matches('"').eq_ignore_ascii_case(program)
+}
+
+/// Gives an earlier entry its flag.
+pub fn renew_login_entry() {
+    if launch_at_login() && read(RUN, RUN_NAME).is_some_and(|e| !e.ends_with(AT_LOGIN)) {
+        let _ = set_launch_at_login(true);
+    }
 }
 
 pub fn set_launch_at_login(on: bool) -> Result {
     if on {
-        return write(RUN, RUN_NAME, &format!("\"{}\"", program()?));
+        return write(RUN, RUN_NAME, &format!("\"{}\" {AT_LOGIN}", program()?));
     }
     // SAFETY: plain call; a missing value is fine.
     let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, RUN_NAME) };
@@ -145,16 +157,63 @@ pub fn open_privacy(page: &str) -> Result {
     if code > 32 { Ok(()) } else { Err("Windows Settings couldn't open.".into()) }
 }
 
+/// Windows keeps the answers of its privacy pages here: one for each device, and one for desktop apps as a whole.
+/// The keys aren't documented, so anything unexpected counts as not known.
+pub fn is_allowed(page: &str) -> Option<bool> {
+    let device = match page {
+        "privacy-microphone" => "microphone",
+        "privacy-webcam" => "webcam",
+        _ => return None,
+    };
+    let root = format!(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{device}");
+    let answer = |key: String| match read(PCWSTR(HSTRING::from(key).as_ptr()), w!("Value"))?.as_str() {
+        "Allow" => Some(true),
+        "Deny" => Some(false),
+        _ => None,
+    };
+    match (answer(root.clone()), answer(format!(r"{root}\NonPackaged"))) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+/// Sends every window of that program what its close button sends. Nothing is forced.
+pub fn ask_to_close(program: &str) {
+    let mut ids = running(program);
+    unsafe extern "system" fn each(window: HWND, ids: LPARAM) -> BOOL {
+        // SAFETY: `ids` is the list below, which outlives the call to EnumWindows.
+        unsafe {
+            let ids = &*(ids.0 as *const Vec<u32>);
+            let mut id = 0;
+            GetWindowThreadProcessId(window, Some(&mut id));
+            if ids.contains(&id) {
+                let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        TRUE
+    }
+    // SAFETY: as above.
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(&raw mut ids as isize)); }
+}
+
 pub fn is_running(program: &str) -> bool {
+    !running(program).is_empty()
+}
+
+/// The process ids of a program, by its file name.
+fn running(program: &str) -> Vec<u32> {
     // SAFETY: the snapshot is closed below, and dwSize is set as the call needs.
     unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![] };
         let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut found = false;
+        let mut found = vec![];
         let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
-        while more && !found {
+        while more {
             let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
-            found = String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case(program);
+            if String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case(program) {
+                found.push(entry.th32ProcessID);
+            }
             more = Process32NextW(snapshot, &mut entry).is_ok();
         }
         let _ = CloseHandle(snapshot);

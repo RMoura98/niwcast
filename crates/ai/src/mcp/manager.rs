@@ -16,7 +16,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, Weak,
+        Arc, Mutex, OnceLock, Weak,
     },
     thread,
     time::{Duration, Instant},
@@ -50,6 +50,8 @@ pub struct Question {
     pub arguments: String,
     #[serde(skip)]
     answer: Option<Answer>,
+    #[serde(skip)]
+    seen: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +72,8 @@ pub struct Manager {
     /// Held while a question is open, so a second call waits and then sees the first one's answer.
     asking: Mutex<()>,
     question: Mutex<Option<Question>>,
+    /// Brings up a page that shows the question.
+    pub on_unseen: OnceLock<Box<dyn Fn() -> Result<(), String> + Send + Sync>>,
     used: Mutex<Instant>,
     watching: AtomicBool,
     refreshing: Mutex<()>,
@@ -90,6 +94,7 @@ impl Manager {
             grants: Default::default(),
             asking: Mutex::new(()),
             question: Mutex::new(None),
+            on_unseen: OnceLock::new(),
             used: Mutex::new(Instant::now()),
             watching: AtomicBool::new(false),
             refreshing: Mutex::new(()),
@@ -296,16 +301,19 @@ impl Manager {
         let id = new_id();
         let shown = serde_json::to_string_pretty(arguments).unwrap_or_default();
         let shown = if shown.chars().count() > 4000 { format!("{}\n…", clip(&shown, 4000)) } else { shown };
-        let q = Question { id, chat: chat.into(), server: s.name.clone(), tool: tool.into(), arguments: shown, answer: None };
+        let q = Question { id, chat: chat.into(), server: s.name.clone(), tool: tool.into(), arguments: shown, answer: None, seen: false };
         *lock(&self.question) = Some(q.clone());
         self.host.emit("question", json!(q));
         let asked = Instant::now();
         let mut told = false;
         let answer = loop {
-            if !told && asked.elapsed() > Duration::from_secs(4) {
-                // The page may be closed.
+            if !told && asked.elapsed() > Duration::from_millis(1500) {
                 told = true;
-                self.host.toast("A chat is waiting for your answer. Open it to allow or refuse a tool.");
+                // No page shows it, so the chat window comes up with it.
+                let seen = lock(&self.question).as_ref().is_none_or(|q| q.seen);
+                if !seen && self.on_unseen.get().is_none_or(|show| show().is_err()) {
+                    self.host.toast("A chat is waiting for your answer. Open it to allow or refuse a tool.");
+                }
             }
             if cancel.is_cancelled() || !self.on.load(Ordering::SeqCst) {
                 break Answer::No;
@@ -336,6 +344,12 @@ impl Manager {
 
     pub fn question(&self) -> Option<Question> {
         lock(&self.question).clone()
+    }
+    /// A page the person can see shows it.
+    pub fn seen(&self, id: &str) {
+        if let Some(q) = lock(&self.question).as_mut().filter(|q| q.id == id) {
+            q.seen = true;
+        }
     }
     pub fn answer(&self, id: &str, answer: Answer) {
         if let Some(q) = lock(&self.question).as_mut().filter(|q| q.id == id) {

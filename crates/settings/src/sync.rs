@@ -79,6 +79,9 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub last_seen: u64,
+    /// Which Niwcast it runs. Empty for one from before this was written down.
+    #[serde(default)]
+    pub version: String,
 }
 
 fn hash(text: &[u8]) -> String {
@@ -114,6 +117,26 @@ impl Sync<'_> {
     fn devices(&self) -> PathBuf {
         self.root.join(FOLDER).join("devices")
     }
+    /// Left for a PC that was taken out, so it stops the next time it looks.
+    fn removed(&self, device: &str) -> PathBuf {
+        self.devices().join(format!("{device}.removed"))
+    }
+
+    /// Whether another PC took this one out.
+    pub fn was_removed(&self) -> bool {
+        let id = self.this_device();
+        !id.is_empty() && self.removed(&id).exists()
+    }
+
+    /// Takes another PC out. Everything it sent stays.
+    pub fn remove_device(&self, id: &str) -> Result {
+        if id == self.this_device() || !self.device_list().iter().any(|d| d.id == id) {
+            return Err("That PC is no longer here.".into());
+        }
+        prefs::write_file(&self.removed(id), b"")?;
+        fs::remove_file(self.devices().join(format!("{id}.json"))).map_err(|e| format!("That PC couldn't be removed: {e}"))
+    }
+
     fn ledger_path(&self) -> PathBuf {
         self.local.join("sync-ledger.json")
     }
@@ -124,6 +147,9 @@ impl Sync<'_> {
             ledger.device = hash(format!("{:?}{}{}", std::time::SystemTime::now(), std::process::id(), self.device_name).as_bytes());
         }
         self.open_folder(&mut ledger)?;
+        if self.removed(&ledger.device).exists() {
+            return Err("This PC was removed from sync. Turn sync on to add it again.".into());
+        }
         // Turning a category off forgets it here, so turning it back on merges instead of deleting.
         ledger.entries.retain(|_, e| chosen.contains(&e.source));
         prefs::save(&self.ledger_path(), &ledger)?;
@@ -136,10 +162,10 @@ impl Sync<'_> {
             // Saved after each source: a crash repeats work, and never forgets an edit.
             prefs::save(&self.ledger_path(), &ledger)?;
         }
-        let device = Device { id: ledger.device.clone(), name: self.device_name.clone(), last_seen: self.now };
+        let device = Device { id: ledger.device.clone(), name: self.device_name.clone(), last_seen: self.now, version: env!("CARGO_PKG_VERSION").into() };
         let path = self.devices().join(format!("{}.json", device.id));
         // Once an hour is enough to say this PC is alive, and keeps the cloud quiet.
-        if prefs::load_quiet::<Device>(&path).is_none_or(|d| d.name != device.name || d.last_seen + 3_600_000 < self.now) {
+        if prefs::load_quiet::<Device>(&path).is_none_or(|d| d.name != device.name || d.version != device.version || d.last_seen + 3_600_000 < self.now) {
             prefs::save(&path, &device)?;
         }
         Ok(out)
@@ -232,6 +258,7 @@ impl Sync<'_> {
     }
 
     fn merge(&self, source: &str, ledger: &mut Ledger, remote: &Remote, out: &mut Outcome) -> Result {
+        let private = private_sources(self.store);
         let here = self.store.export(source)?;
         let held = ledger.entries.values().filter(|e| e.source == source && e.version.is_some()).count();
         if here.is_empty() && held >= SUSPICIOUS {
@@ -271,7 +298,7 @@ impl Sync<'_> {
             if let (true, Some(record)) = (take, news) {
                 let same = local.map(version) == record.value.as_ref().map(version);
                 if !same {
-                    if let Some(old) = local {
+                    if let Some(old) = local.filter(|_| !private.contains(source)) {
                         self.keep_aside(source, &key, old)?;
                     }
                     if let Err(e) = self.store.import(source, &key, record.value.as_ref()) {
@@ -329,6 +356,7 @@ impl Sync<'_> {
     }
 
     /// One line per item another PC replaced or deleted, so nothing is lost without a trace.
+    /// Never for clipboard entries and AI chats: what a person deleted there has to be gone.
     fn keep_aside(&self, source: &str, key: &str, value: &Value) -> Result {
         let path = self.local.join("sync-replaced.jsonl");
         if fs::metadata(&path).is_ok_and(|m| m.len() > 50 * 1024 * 1024) {
@@ -345,12 +373,44 @@ impl Sync<'_> {
 
     pub fn device_list(&self) -> Vec<Device> {
         let files = fs::read_dir(self.devices()).into_iter().flatten().flatten();
-        files.filter_map(|f| prefs::load_quiet(&f.path())).collect()
+        let all = files.filter_map(|f| {
+            let device: Device = prefs::load_quiet(&f.path())?;
+            // Only a file named after the PC in it, never a cloud's copy of one.
+            (f.path().file_stem()?.to_str()? == device.id).then_some(device)
+        });
+        all.collect()
     }
 
     pub fn this_device(&self) -> String {
         prefs::load_quiet::<Ledger>(&self.ledger_path()).unwrap_or_default().device
     }
+}
+
+/// What `keep_aside` must not write down: everything a person has to tick before it syncs. The two that are
+/// known are named too, because a feature that is off offers nothing.
+pub fn private_sources(store: &dyn Store) -> BTreeSet<String> {
+    let known = ["niwcast/clipboard", "ai/chats"].map(String::from);
+    store.sources().into_iter().filter(|s| s.sensitive).map(|s| s.id).chain(known).collect()
+}
+
+/// Takes private items out of the files an earlier version kept them in. A line that can't be read goes too.
+pub fn clean_kept(local: &Path, private: &BTreeSet<String>) -> Result {
+    for name in ["sync-replaced.jsonl", "sync-replaced.old.jsonl"] {
+        let path = local.join(name);
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        let fine = |line: &&str| serde_json::from_str::<Value>(line).is_ok_and(|v| v["source"].as_str().is_some_and(|s| !private.contains(s)));
+        let kept: Vec<&str> = text.lines().filter(fine).collect();
+        if kept.len() == text.lines().count() {
+            continue;
+        }
+        if kept.is_empty() {
+            fs::remove_file(&path).map_err(|e| format!("{name} couldn't be cleaned: {e}"))?;
+        } else {
+            prefs::write_file(&path, (kept.join("\n") + "\n").as_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 /// Forgets what was agreed, so the next sync merges from the start.
@@ -441,6 +501,27 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_pc_stops() {
+        let root = folder();
+        let (a, b) = (Pc::new("A", &[]), Pc::new("B", &[(NOTES, "n", json!("mine"))]));
+        a.sync(&root, 1);
+        b.sync(&root, 2);
+        fn of<'a>(pc: &'a Pc, root: &Path) -> Sync<'a> {
+            Sync { store: &pc.store, root: root.into(), local: pc.local.clone(), device_name: pc.name.into(), now: 3 }
+        }
+        let (this, other) = (of(&a, &root), of(&b, &root));
+        assert!(this.remove_device(&this.this_device()).is_err());
+        assert!(this.remove_device("../x").is_err());
+        this.remove_device(&other.this_device()).unwrap();
+        assert_eq!(this.device_list().len(), 1);
+        assert!(other.was_removed() && !this.was_removed());
+        assert!(b.try_sync(&root, 4, &[NOTES]).unwrap_err().contains("was removed"));
+        forget(&b.local);
+        b.sync(&root, 5);
+        assert_eq!((this.device_list().len(), b.note("n")), (2, Some(json!("mine"))));
+    }
+
+    #[test]
     fn joining_takes_the_folders_copy_and_keeps_mine_aside() {
         let root = folder();
         let a = Pc::new("A", &[(NOTES, "x", json!("folder"))]);
@@ -449,6 +530,33 @@ mod tests {
         b.sync(&root, 500);
         assert_eq!(b.note("x"), Some(json!("folder")));
         assert!(fs::read_to_string(b.local.join("sync-replaced.jsonl")).unwrap().contains("mine"));
+    }
+
+    #[test]
+    fn deleted_clipboard_entries_are_really_gone() {
+        const CLIPS: &str = "clip/history";
+        let root = folder();
+        let a = Pc::new("A", &[(CLIPS, "c", json!("secret text")), (NOTES, "n", json!("a note"))]);
+        let b = Pc::new("B", &[]);
+        let both = [CLIPS, NOTES];
+        a.try_sync(&root, 100, &both).unwrap();
+        b.try_sync(&root, 110, &both).unwrap();
+        b.store.drop_item(CLIPS, "c");
+        b.store.drop_item(NOTES, "n");
+        b.try_sync(&root, 120, &both).unwrap();
+        a.try_sync(&root, 130, &both).unwrap();
+        let path = a.local.join("sync-replaced.jsonl");
+        let kept = fs::read_to_string(&path).unwrap();
+        assert!(kept.contains("a note") && !kept.contains("secret text"));
+
+        // Files from before this rule are cleaned, and what isn't private stays.
+        let line = |source: &str, value: &str| json!({ "at": 1, "source": source, "key": "k", "value": value }).to_string();
+        let old = a.local.join("sync-replaced.old.jsonl");
+        fs::write(&path, format!("{kept}{}\n{}\n", line("niwcast/clipboard", "secret one"), line(CLIPS, "secret two"))).unwrap();
+        fs::write(&old, format!("{}\n{{\"value\":\"secret th", line("ai/chats", "secret chat"))).unwrap();
+        clean_kept(&a.local, &private_sources(&a.store)).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), kept);
+        assert!(!old.exists());
     }
 
     #[test]

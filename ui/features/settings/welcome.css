@@ -5,7 +5,15 @@
 #step > img { width: 84px; height: 84px; }
 #step h1 { font-size: 28px; line-height: 36px; font-weight: 700; }
 #step p { font-weight: 400; color: var(--dim); font-size: 14px; line-height: 20px; margin-top: 4px; }
-.w-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; }
+.w-strip { display: flex; width: calc(100% + 112px); overflow: hidden; mask: linear-gradient(90deg, transparent, #000 60px calc(100% - 60px), transparent); }
+.w-cards { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 176px; gap: 10px; padding-right: 10px; animation: w-strip 48s linear infinite; }
+.w-strip:hover .w-cards { animation-play-state: paused; }
+@keyframes w-strip { to { transform: translateX(-100%); } }
+#step.slide > * { animation: w-slide .28s ease-out; } #step.slide > .w-strip .w-cards { animation-delay: 0s; }
+#step.slide.back > * { animation-name: w-slide-back; }
+@keyframes w-slide { from { opacity: 0; transform: translateX(36px); } }
+@keyframes w-slide-back { from { opacity: 0; transform: translateX(-36px); } }
+@media (prefers-reduced-motion: reduce) { .w-cards, #step.slide > *, #step.slide.back > * { animation: none; } .w-strip { overflow-x: auto; } }
 .w-cards div { display: grid; align-content: start; justify-items: center; gap: 6px; padding: 14px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--hover); }
 .w-cards small { font-size: 11.5px; line-height: 15px; font-weight: 400; color: var(--dim); }
 .w-box { width: 100%; max-width: 440px; text-align: left; }
@@ -21,4 +29,6 @@
 .l-window .d-box { margin: 0; }
 .l-window #box-text { max-height: 162px; overflow-y: auto; }
 .w-keys { display: flex; gap: 5px; }
-.w-keys kbd { height: 28px; min-width: 28px; line-height: 26px; padding: 0 9px; font-size: 13px; color: var(--text); }
+.w-keys { gap: 8px; }
+.w-keys kbd { height: 56px; min-width: 56px; line-height: 54px; padding: 0 16px; border-radius: 12px; font-size: 18px; color: var(--text); transition: transform .08s, background .08s; }
+.w-keys kbd.down, .w-keys.sure kbd { background: #0f766e; color: #fff; transform: translateY(2px); }

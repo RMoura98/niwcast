@@ -41,7 +41,7 @@ pub(super) fn data(what: &Dragged) -> Result<IDataObject> {
     // SAFETY: strings outlive the calls.
     unsafe {
         match what {
-            Dragged::File(path) => {
+            Dragged::File(path) | Dragged::App(path) => {
                 let path = wide(path);
                 let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None)?;
                 item.BindToHandler(None, &BHID_DataObject)
@@ -60,8 +60,9 @@ pub(super) fn data(what: &Dragged) -> Result<IDataObject> {
 
 /// Copy or link, never move: a drag must not make a file vanish from where it was.
 pub fn drag_out(what: &Dragged) -> std::result::Result<bool, String> {
+    let allowed = if matches!(what, Dragged::App(_)) { DROPEFFECT_LINK } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
     let done = data(what)
         // SAFETY: Tauri has set up OLE on this thread.
-        .and_then(|data| unsafe { SHDoDragDrop(None, &data, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_LINK) });
+        .and_then(|data| unsafe { SHDoDragDrop(None, &data, None::<&IDropSource>, allowed) });
     done.map(|e| e != DROPEFFECT_NONE).map_err(|e| format!("That couldn't be dragged: {}", e.message()))
 }

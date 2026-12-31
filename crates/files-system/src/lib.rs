@@ -52,7 +52,7 @@ struct Inner {
     favorites: Favorites,
     library: Library,
     confirm: Confirm,
-    /// The newest run, which the output view shows.
+    /// The run in the output window. One without Show output never takes its place.
     run: Mutex<Option<Arc<Run>>>,
     /// The newest line for `shell`, for Run Again. It isn't in the library.
     line: Mutex<String>,
@@ -62,6 +62,8 @@ struct Inner {
     leftovers: Mutex<Option<(String, Vec<Leftover>)>>,
     /// What the Quick Look window shows, while that is open.
     looking: Mutex<Option<Looking>>,
+    /// The copied file beside the clipboard list, whose pages may be drawn.
+    copied: Mutex<Option<String>>,
     /// What the volume box shows, and how often it was asked for.
     volume_box: Mutex<(u64, Value)>,
     microphone_busy: AtomicBool,
@@ -94,6 +96,7 @@ impl FilesSystem {
             library,
             confirm: Confirm::default(),
             looking: Mutex::default(),
+            copied: Mutex::default(),
             volume_box: Mutex::default(),
             run: Mutex::default(),
             line: Mutex::default(),
@@ -143,6 +146,16 @@ fn volume_level(typed: &str) -> Option<f64> {
     typed.strip_suffix('%').unwrap_or(typed).trim_end().parse().ok().filter(|level| (0.0..=100.0).contains(level))
 }
 
+impl FilesSystem {
+    /// What a command still needs is asked for beside the search box, with the `given` values filled in.
+    /// A hidden command has no row there, so it keeps its form.
+    fn asked_beside(&self, id: &str, done: Outcome, given: Values) -> Outcome {
+        let command = format!("cmd.{id}");
+        let asks = done == Outcome::View("command-arguments".into()) && self.commands().iter().any(|c| c.id == command && !c.unlisted);
+        if asks { Outcome::Ask { id: command, values: given } } else { done }
+    }
+}
+
 impl Feature for FilesSystem {
     fn id(&self) -> &'static str {
         ID
@@ -167,19 +180,19 @@ impl Feature for FilesSystem {
             list.push(Command::new("search-commands", "Search Custom Commands", "code").keywords(["script", "shell"]));
             list.push(Command::new("command-output", "Show Command Output", "log"));
             list.push(Command::new("import-scripts", "Import Raycast Scripts", "folder"));
-            if is_on(&settings, "customCommandsShowInLauncher") {
-                list.extend(self.0.library.all().into_iter().filter(|c| c.is_enabled && c.shows_in_root_search).map(|c| {
-                    Command {
-                        kind: "Custom Command".into(),
-                        actions: vec![
-                            Action::new("open", "Run Command", "Enter"),
-                            Action::new("edit", "Edit Custom Command", "Ctrl+E"),
-                            Action::new("hide", "Hide from Search", ""),
-                        ],
-                        ..Command::new(format!("cmd.{}", c.id), c.name, c.symbol)
-                    }
-                }));
-            }
+            // Hidden ones are listed too: their hotkeys and links keep working.
+            let shown = is_on(&settings, "customCommandsShowInLauncher");
+            list.extend(self.0.library.all().into_iter().filter(|c| c.is_enabled).map(|c| Command {
+                kind: "Custom Command".into(),
+                actions: vec![
+                    Action::new("open", "Run Command", "Enter"),
+                    Action::new("edit", "Edit Custom Command", "Ctrl+E"),
+                    Action::new("hide", "Hide from Search", ""),
+                ],
+                unlisted: !(shown && c.shows_in_root_search),
+                inputs: inputs(&c),
+                ..Command::new(format!("cmd.{}", c.id), c.name, c.symbol)
+            }));
         }
         list
     }
@@ -222,7 +235,7 @@ impl Feature for FilesSystem {
             return inner.system(system::find(id).ok_or("That command doesn't exist.")?.action);
         }
         if let Some(id) = id.strip_prefix("cmd.") {
-            return inner.command_action(id, action);
+            return Ok(self.asked_beside(id, inner.command_action(id, action)?, Values::new()));
         }
         if let Some(id) = id.strip_prefix("app:") {
             return inner.app_action(id, action);
@@ -275,8 +288,19 @@ impl Feature for FilesSystem {
             return Ok(None);
         }
         let names: Vec<&str> = command.arguments.iter().map(|a| a.name.as_str()).collect();
-        let values = input.values(&names).into_iter().map(Option::unwrap_or_default).collect();
-        inner.run_command(&command.id, values).map(Some)
+        let values: Vec<String> = input.values(&names).into_iter().map(Option::unwrap_or_default).collect();
+        let given = values.iter().enumerate().filter(|(_, v)| !v.is_empty()).map(|(i, v)| (i.to_string(), v.clone())).collect();
+        Ok(Some(self.asked_beside(&command.id, inner.run_command(&command.id, values)?, given)))
+    }
+
+    fn run_with(&self, id: &str, action: &str, query: &str, values: &Values) -> Result<Outcome> {
+        match id.strip_prefix("cmd.").filter(|_| action == "open") {
+            Some(id) => {
+                let count = self.0.library.get(id).map_or(0, |c| c.arguments.len());
+                self.0.run_command(id, (0..count).map(|i| values.get(&i.to_string()).cloned().unwrap_or_default()).collect())
+            }
+            None => self.run(id, action, query),
+        }
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {
@@ -316,6 +340,12 @@ impl Feature for FilesSystem {
                 };
                 inner.quick_look(what, args["toggle"] == json!(true))
             }
+            "previewCopied" => {
+                let path = text("path")?;
+                let shown = inner.show_file(local_file(&path)?, false);
+                *lock(&inner.copied) = Some(path);
+                Ok(shown)
+            }
             "closeQuickLook" => {
                 inner.close_quick_look();
                 Ok(Value::Null)
@@ -352,7 +382,11 @@ impl Feature for FilesSystem {
             "commands" => {
                 let all = inner.library.all();
                 let found: Vec<_> = all.iter().filter(|c| matches(&text("query").unwrap_or_default(), &c.name)).collect();
-                Ok(json!({ "any": !all.is_empty(), "rows": found.iter().map(|c| inner.command_row(c, &args["query"])).collect::<Vec<_>>() }))
+                // The settings area knows shortcuts. Without it the details just don't show them.
+                let ids: Vec<_> = found.iter().map(|c| format!("{ID}:cmd.{}", c.id)).collect();
+                let shortcuts = inner.host.ask("settings", "shortcuts", json!({ "commands": ids })).unwrap_or_default();
+                let rows: Vec<_> = found.iter().enumerate().map(|(i, c)| inner.command_row(c, &args["query"], shortcuts[i].as_str())).collect();
+                Ok(json!({ "any": !all.is_empty(), "rows": rows }))
             }
             "commandAction" => to_json(inner.command_action(&text("id")?, &text("action")?)?),
             "fileIcon" => {
@@ -365,6 +399,17 @@ impl Feature for FilesSystem {
                 let job = inner.confirm.take(args["token"].as_u64().unwrap_or(0), args["yes"] == json!(true))?;
                 job.map_or(Ok(json!({ "kind": "cancelled" })), |job| to_json(inner.perform(job)?))
             }
+            // The dialog takes the keyboard, so the panel hides. The page then asks for `showEditor` to go on.
+            "chooseFolder" => {
+                inner.commands_on()?;
+                Ok(json!(inner.ops.choose_folder("Choose the folder the command starts in")))
+            }
+            "showEditor" => {
+                inner.commands_on()?;
+                inner.host.show_view("command-editor");
+                Ok(Value::Null)
+            }
+            "ignoredByDefault" => Ok(json!(files::policy::DEFAULT_IGNORES)),
             "chosenCommand" => {
                 let id = lock(&inner.chosen).clone();
                 to_json(id.and_then(|id| inner.library.get(&id)))
@@ -684,9 +729,10 @@ impl Inner {
         local_file(path)
     }
 
-    /// As `known_file`. The file in Quick Look may be a copied one, which works with file search off.
+    /// As `known_file`. The file in Quick Look or beside the clipboard list may be a copied one, which works with file search off.
     fn shown_file<'a>(&self, path: &'a str) -> Result<&'a str> {
         let looking = matches!(&*lock(&self.looking), Some(Looking::File(now)) if now == path);
+        let looking = looking || lock(&self.copied).as_deref() == Some(path);
         if looking { local_file(path) } else { self.known_file(path) }
     }
 
@@ -935,7 +981,7 @@ impl Inner {
         }
     }
 
-    fn command_row(&self, c: &CustomCommand, text: &Value) -> Value {
+    fn command_row(&self, c: &CustomCommand, text: &Value, shortcut: Option<&str>) -> Value {
         let mut info = vec![
             ("Run In", if c.working_directory.is_empty() { "Home folder".into() } else { c.working_directory.clone() }),
             ("Output", if c.shows_output { "Show output" } else { "Silent" }.into()),
@@ -943,6 +989,9 @@ impl Inner {
         if !c.arguments.is_empty() {
             let name = |(i, a): (usize, &commands::Argument)| format!("$args[{i}] · {}{}", a.name, if a.is_optional { " (optional)" } else { "" });
             info.push(("Arguments", c.arguments.iter().enumerate().map(name).collect::<Vec<_>>().join(", ")));
+        }
+        if let Some(shortcut) = shortcut {
+            info.push(("Shortcut", shortcut.into()));
         }
         if c.requires_confirmation {
             info.push(("Confirmation", "Required before running".into()));
@@ -956,6 +1005,7 @@ impl Inner {
             vec![Action::new("toggle", "Enable Command", ""), edit, create, delete]
         };
         json!({ "id": c.id, "name": c.name, "command": c.command, "symbol": c.symbol, "isEnabled": c.is_enabled, "info": info,
+                "inputs": if c.is_enabled { inputs(c) } else { vec![] },
                 "highlights": query::highlights(text.as_str().unwrap_or(""), &c.name), "actions": actions })
     }
 
@@ -1001,9 +1051,7 @@ impl Inner {
         if !command.is_enabled {
             return Err("That command is disabled.".into());
         }
-        // An optional value deserves a chance to be typed too, so only an answered form skips the form.
-        let answered = !command.arguments.is_empty() && values.len() == command.arguments.len();
-        let Some(values) = command.complete(&values).filter(|_| answered || command.arguments.is_empty()) else {
+        let Some(values) = command.complete(&values) else {
             *lock(&self.chosen) = Some(id.into());
             return Ok(Outcome::View("command-arguments".into()));
         };
@@ -1041,32 +1089,52 @@ impl Inner {
         let (host, inner) = (self.host.clone(), Arc::downgrade(self));
         let quiet = !command.shows_output;
         let confirm = command.shows_confirmation;
+        let may_need_profile = !command.loads_shell_environment && command.shell != commands::Shell::Cmd;
         let started = run::start(command, values, self.files.home(), move |event| match event {
+            Event::Output { .. } if quiet => {}
             Event::Output { run, text, revision, trimmed } => {
                 host.emit("output", json!({ "run": run, "text": text, "revision": revision, "trimmed": trimmed }));
             }
             Event::Done(done) => {
-                if quiet {
-                    let last = run::last_line(&done.log).map(|l| l.chars().take(160).collect::<String>());
-                    match done.state {
-                        State::Failed => {
-                            if let Some(inner) = inner.upgrade() {
-                                inner.failed(&format!("“{}” Failed", done.name), last.unwrap_or_else(|| exit_text(done.exit_code)), None);
-                                host.show_view("confirm");
-                            }
-                        }
-                        State::Succeeded if confirm => host.toast(&last.unwrap_or_else(|| format!("Ran {}", done.name))),
-                        _ => {}
-                    }
+                if !quiet {
+                    return host.emit("command-done", json!({ "run": done.run }));
                 }
-                host.emit("command-done", json!({ "run": done.run }));
+                let text = run::plain(&done.log);
+                match done.state {
+                    State::Failed => {
+                        if let Some(inner) = inner.upgrade() {
+                            inner.command_failed(&done, &text, may_need_profile);
+                        }
+                    }
+                    State::Succeeded if confirm => {
+                        let last = run::last_line(&text).map(|l| l.chars().take(160).collect());
+                        host.toast(&last.unwrap_or_else(|| format!("Ran {}", done.name)));
+                    }
+                    _ => {}
+                }
             }
         })?;
-        *lock(&self.run) = Some(started);
         if !quiet {
+            *lock(&self.run) = Some(started);
             self.show_output()?;
         }
         Ok(Outcome::Close)
+    }
+
+    /// For a command without Show output: how it ended, and the end of what it printed.
+    fn command_failed(&self, done: &run::Snapshot, text: &str, may_need_profile: bool) {
+        const HINT: &str = "If it uses an alias or a function from your PowerShell profile, turn on Load shell environment for this command.";
+        let ended = done.exit_code.map_or("The command ended early.".into(), |c| format!("The command exited with code {c}."));
+        let hint = may_need_profile && done.exit_code == Some(run::NOT_FOUND);
+        self.confirm.set(Question {
+            title: format!("“{}” Failed", done.name),
+            message: if hint { format!("{ended} {HINT}") } else { ended },
+            detail: run::tail(text, 8 * 1024).into(),
+            confirm: if hint { "Edit Command…" } else { "OK" }.into(),
+            danger: false,
+            job: if hint { Job::EditCommand(done.command_id.clone()) } else { Job::Dismiss },
+        });
+        self.host.show_view("confirm");
     }
 
     /// A window of its own, which stays open while the panel comes and goes.
@@ -1086,12 +1154,32 @@ impl Inner {
 
     fn import(&self) {
         let Some(folder) = self.ops.choose_folder("Choose a folder of Raycast script commands") else { return };
-        let found = commands::import::scan(folder.as_ref());
+        let commands::import::Scan { commands: found, skipped } = commands::import::scan(folder.as_ref());
         let known: Vec<String> = self.library.all().iter().map(|c| c.name.to_lowercase()).collect();
-        let new: Vec<_> = found.iter().filter(|c| !known.contains(&c.name.trim().to_lowercase())).cloned().collect();
+        let offered = found.len();
+        let new: Vec<_> = found.into_iter().filter(|c| !known.contains(&c.name.trim().to_lowercase())).collect();
+        let list = skipped.iter().map(|(file, why)| format!("{file}: {why}")).collect::<Vec<_>>().join("\n");
+        let unusable = match skipped.len() {
+            0 => String::new(),
+            1 => "1 script can’t run here.".into(),
+            n => format!("{n} scripts can’t run here."),
+        };
         if new.is_empty() {
-            let why = if found.is_empty() { "No Raycast script commands were found in this folder." } else { "Every script in this folder is already in your library." };
-            self.failed("Nothing to Import", why.into(), None);
+            let why = if offered > 0 {
+                "Every script in this folder is already in your library."
+            } else if skipped.is_empty() {
+                "No Raycast script commands were found in this folder."
+            } else {
+                ""
+            };
+            self.confirm.set(Question {
+                title: "Nothing to Import".into(),
+                message: format!("{why} {unusable}").trim().into(),
+                detail: list,
+                confirm: "OK".into(),
+                danger: false,
+                job: Job::Dismiss,
+            });
             self.host.show_view("confirm");
             return;
         }
@@ -1099,10 +1187,13 @@ impl Inner {
         self.confirm.set(Question {
             title: format!("Import {count}?"),
             message: "They can run anything on this PC, so import only scripts you trust.".into(),
-            detail: new.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join("\n"),
+            detail: {
+                let names = new.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join("\n");
+                if list.is_empty() { names } else { format!("{names}\n\n{unusable}\n{list}") }
+            },
             confirm: "Import".into(),
             danger: false,
-            job: Job::Import(new),
+            job: Job::Import { known: offered - new.len(), unusable: skipped.len(), commands: new },
         });
         self.host.show_view("confirm");
     }
@@ -1188,7 +1279,10 @@ impl Inner {
             if matches!(app.removal, Removal::Store(_)) {
                 let done = inner.ops.uninstall(&app);
                 return match done {
-                    Ok(()) => inner.host.toast(&format!("{} was uninstalled", app.name)),
+                    Ok(()) => {
+                        inner.host.emit("app-uninstalled", Value::Null);
+                        inner.host.toast(&format!("{} was uninstalled", app.name));
+                    }
                     Err(e) => {
                         inner.failed(&format!("Couldn’t Uninstall {}", app.name), e, None);
                         inner.host.show_view("confirm");
@@ -1207,6 +1301,7 @@ impl Inner {
             // It may still be deleting its own folders.
             std::thread::sleep(Duration::from_millis(pause));
             lock(&inner.installed).clear();
+            inner.host.emit("app-uninstalled", Value::Null);
             let left = uninstall::leftovers(&app, &others, &inner.ops.leftover_roots());
             inner.host.toast(&if left.is_empty() {
                 format!("{} was uninstalled", app.name)
@@ -1244,18 +1339,29 @@ impl Inner {
             }
             Job::DeleteCommand(id) => {
                 self.library.remove(&id)?;
+                // Lets go of its hotkey and alias too.
+                self.host.emit("command-gone", json!(format!("cmd.{id}")));
                 self.host.commands_changed();
                 return Ok(Outcome::View("commands".into()));
             }
-            Job::Import(commands) => {
+            Job::Import { commands, known, unusable } => {
                 self.commands_on()?;
+                let offered = commands.len() + known;
                 let added = self.library.import(commands)?;
                 self.host.commands_changed();
-                self.host.toast(&if added == 1 { "Imported 1 command".into() } else { format!("Imported {added} commands") });
+                let mut said = if added == 1 { "Imported 1 command.".into() } else { format!("Imported {added} commands.") };
+                if offered > added {
+                    said += &format!(" Skipped {} already in your library.", offered - added);
+                }
+                if unusable > 0 {
+                    said += &format!(" {unusable} can’t run here.");
+                }
+                self.host.toast(&said);
                 return Ok(Outcome::View("commands".into()));
             }
             Job::Dismiss => {}
             Job::OpenSettings(page) => self.ops.open(page)?,
+            Job::EditCommand(id) => return self.command_action(&id, "edit"),
             Job::Uninstall(app) => {
                 let title = format!("Couldn’t Uninstall {}", app.name);
                 if let Err(e) = self.uninstall(app) {
@@ -1272,6 +1378,11 @@ impl Inner {
     }
 }
 
+/// Named by position, since two arguments may share a name.
+fn inputs(c: &CustomCommand) -> Vec<Input> {
+    c.arguments.iter().enumerate().map(|(i, a)| Input { is_optional: a.is_optional, ..Input::new(i.to_string(), &a.name) }).collect()
+}
+
 const NOT_FROM_HERE: &str = "That file can't be opened from here.";
 
 fn local_file(path: &str) -> Result<&str> {
@@ -1279,10 +1390,6 @@ fn local_file(path: &str) -> Result<&str> {
         return Err(NOT_FROM_HERE.into());
     }
     std::fs::symlink_metadata(path).map(|_| path).map_err(|_| "That file is no longer there.".into())
-}
-
-fn exit_text(code: Option<i32>) -> String {
-    code.map_or("it ended early".into(), |c| format!("exit code {c}"))
 }
 
 #[cfg(test)]

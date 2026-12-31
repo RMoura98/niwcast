@@ -137,3 +137,33 @@
 .s-note.bad { color: #fca5a5; }
 :root[data-theme=light] .s-note.bad { color: #b91c1c; }
 .s-note:empty { display: none; }
+/* Rows that wait for another one, icons, and controls with their own look. */
+.s-row.dim, .s-rows.dim, .s-list.dim { opacity: .45; }
+.s-app { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--dim); }
+.s-app img { width: 20px; height: 20px; object-fit: contain; } .s-app svg { width: 18px; height: 18px; }
+.s-row + .s-rows > :first-child { border-top: 1px solid var(--line); }
+#moves { display: inline-flex; gap: 2px; margin-right: 8px; margin-left: -6px; }
+.s-remove.on { color: var(--accent); }
+.s-segments { display: flex; gap: 4px; }
+.s-segments button { min-width: 34px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; color: var(--dim); }
+.s-segments button:hover { background: var(--hover); color: var(--text); }
+.s-segments button[aria-checked=true] { background: var(--select); border-color: var(--line); color: var(--text); }
+.s-segments .aa0 { font-size: 11px; } .s-segments .aa1 { font-size: 14px; } .s-segments .aa2 { font-size: 17px; }
+.s-segments .pic { display: grid; justify-items: center; gap: 4px; height: auto; padding: 6px; font-size: 11.5px; line-height: 15px; }
+.s-mode { display: grid; place-items: center; width: 116px; height: 68px; border-radius: 5px; background: linear-gradient(140deg, #134e4a, #1e3a5f); filter: saturate(0); opacity: .7; }
+[aria-checked=true] .s-mode { filter: none; opacity: 1; }
+.s-mode i { display: grid; align-content: start; gap: 4px; width: 78px; height: 48px; padding: 5px; border-radius: 4px; background: rgb(20 20 20 / .85); }
+.s-mode.slim i { height: 14px; }
+.s-mode b, .s-mode u { height: 4px; border-radius: 2px; background: rgb(255 255 255 / .75); } .s-mode b { width: 45%; }
+.s-mode u { background: rgb(255 255 255 / .28); } .s-mode u:nth-child(2) { background: rgb(94 234 212 / .6); }
+.s-row:has(.s-prompt) { flex-direction: column; align-items: stretch; } .s-row:has(.s-prompt) .s-text { flex: none; }
+.s-end:has(.s-prompt) { max-width: none; } .s-prompt { width: 100%; }
+.s-prompt > div { display: flex; align-items: center; justify-content: space-between; min-height: 24px; color: var(--dim); font-weight: 400; }
+.s-prompt textarea { display: block; width: 100%; height: 110px; padding: 8px 10px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--select); color: var(--text); font: inherit; font-weight: 400; user-select: text; }
+.s-prompt textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.s-prompt textarea.blur { color: transparent; text-shadow: 0 0 9px var(--text); user-select: none; pointer-events: none; }
+.d-box.s-picker { width: 400px; border-radius: 18px; } .s-picker .s-card { margin-top: 12px; } .s-picker .s-rows { height: 300px; overflow-y: auto; }
+.s-picker button.s-row { width: 100%; min-height: 38px; text-align: left; } .s-picker button.s-row:hover, .s-picker button.s-row:focus-visible { background: var(--select); }
+.s-runs { display: grid; gap: 3px; padding: 10px 12px; max-height: 190px; overflow: auto; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
+.s-runs strong:not(:first-child) { margin-top: 6px; }
+.d-box .s-runs { margin-top: 10px; }

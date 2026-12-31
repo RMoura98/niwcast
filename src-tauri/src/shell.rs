@@ -1,7 +1,8 @@
 //! What the settings window asks of the app.
-use crate::{features, general, panel, results, App};
+use crate::{clip_backup, features, general, panel, results, App};
 use niwcast_feature::{Collection, LinkInput, Outcome, Result, Row, Value, Values};
 use niwcast_settings::shell::{Area, Fallback, InstalledApp, Shell};
+use niwcast_windows::ClipboardHistory;
 use serde_json::json;
 use std::{collections::BTreeMap, sync::atomic::Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -50,6 +51,10 @@ impl AppShell {
             }
         }
         Ok(())
+    }
+
+    fn clipboard(&self) -> Result<ClipboardHistory> {
+        self.state().results.clipboard().ok_or_else(|| "Clipboard history is off.".into())
     }
 }
 
@@ -124,8 +129,12 @@ impl Shell for AppShell {
         if query.is_empty() && panel::again(&self.0, &row) {
             return Ok(());
         }
+        let state = self.state();
+        if state.results.put_away(&row) {
+            return Ok(());
+        }
         // Only what is picked from the list teaches the ranking.
-        self.finish(self.state().results.run(&self.0, &row, "open", query, &Values::new(), false), &row, "")
+        self.finish(state.results.run(&self.0, &row, "open", query, &Values::new(), false), &row, "")
     }
 
     fn takes(&self, command: &str, input: &LinkInput) -> bool {
@@ -190,6 +199,14 @@ impl Shell for AppShell {
         panel::show_with(&self.0, query, "settings");
     }
 
+    fn has_ranking(&self) -> bool {
+        self.state().results.has_ranking()
+    }
+
+    fn is_off(&self, command: &str) -> bool {
+        self.state().settings().is_off(command)
+    }
+
     fn reset_ranking(&self) -> Result {
         self.state().results.forget_ranking();
         Ok(())
@@ -202,7 +219,6 @@ impl Shell for AppShell {
     }
 }
 
-const CLIPBOARD: &str = "clipboard";
 const FAVORITES: &str = "favorites";
 /// Only in a backup, and unticked there, since it holds what was typed.
 const LEARNING: &str = "learning";
@@ -217,7 +233,7 @@ fn own_collections(clipboard: bool) -> Vec<Collection> {
         own(LEARNING, "Launcher Learning", true),
     ];
     if clipboard {
-        all.push(own(CLIPBOARD, "Clipboard History", true));
+        all.extend(clip_backup::collections());
     }
     all
 }
@@ -230,11 +246,7 @@ impl AppShell {
             FAVORITES => Ok(results.arranged().into_iter().map(|(which, ids)| (which.into(), json!(ids))).collect()),
             FALLBACKS => Ok(BTreeMap::from([(FALLBACKS.into(), json!(results.fallback_settings()))])),
             LEARNING => Ok(results.learned().into_iter().map(|(which, value)| (which.into(), value)).collect()),
-            CLIPBOARD => {
-                let items = results.clipboard().ok_or("Clipboard history is off.")?.texts();
-                Ok(items.into_iter().map(|i| (i.id, json!({ "text": i.text, "createdAt": i.created_at, "pinnedAt": i.pinned_at }))).collect())
-            }
-            _ => Err("This has nothing to export.".into()),
+            _ => clip_backup::export(&self.clipboard()?, collection),
         }
     }
 
@@ -252,13 +264,11 @@ impl AppShell {
                 Ok(())
             }
             (LEARNING, Some(value)) => results.learn(key, value),
-            (CLIPBOARD, None) => results.clipboard().ok_or("Clipboard history is off.")?.remove(key),
-            (CLIPBOARD, Some(item)) => {
-                let text = item["text"].as_str().ok_or("That entry can't be read.")?;
-                let created = item["createdAt"].as_u64().ok_or("That entry has no date.")?;
-                results.clipboard().ok_or("Clipboard history is off.")?.restore(key, text.into(), created, item["pinnedAt"].as_u64())
+            _ => {
+                clip_backup::import(&self.clipboard()?, collection, key, value)?;
+                let _ = self.0.emit("results-changed", "clipboard");
+                Ok(())
             }
-            _ => Err("This has nothing to import.".into()),
         }
     }
 }

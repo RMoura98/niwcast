@@ -342,6 +342,7 @@ impl Outside for App {
                     focus: false,
                     transparent: true,
                     decorations: false,
+                    ..Default::default()
                 };
                 if let Err(e) = self.host.open_window(window) {
                     self.host.log(&format!("the dictation panel did not open: {e}"));
