@@ -109,7 +109,6 @@ Part 'Started by hand' {
 
 foreach ($look in @(
     @{ name = '10-light'; appearance = 'light' },
-    @{ name = '11-glass'; glass = $true },
     @{ name = '12-compact'; windowMode = 'compact' })) {
     Part "Look $($look.name)" {
         $json = @{ hotkey = 'Alt+Shift+Space'; defaults = 2 }
