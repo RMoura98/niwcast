@@ -111,6 +111,7 @@ pub mod watch {
 }
 pub mod paste {
     pub fn round_corners(_: isize) {}
+    pub fn animate_window(_: isize, _: bool) {}
     pub fn set_large_icon(_: isize) {}
     pub fn focused_window() -> isize {
         0

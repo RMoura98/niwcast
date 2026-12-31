@@ -220,6 +220,7 @@ pub fn apply_look(app: &AppHandle) {
     #[cfg(windows)]
     if let Ok(handle) = win.hwnd() {
         niwcast_windows::round_corners(handle.0 as isize);
+        niwcast_windows::animate_window(handle.0 as isize, app.state::<App>().settings().animations);
     }
     let _ = win.set_zoom(zoom(app));
     let _ = app.emit("look-changed", ());
