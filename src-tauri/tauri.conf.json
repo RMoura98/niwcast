@@ -21,7 +21,7 @@
         "skipTaskbar": true,
         "alwaysOnTop": true,
         "shadow": true,
-        "transparent": true,
+        "backgroundColor": "#1f1f1f",
         "dragDropEnabled": false
       }
     ],

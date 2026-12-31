@@ -101,7 +101,6 @@ fn info(app: AppHandle, state: State<App>) -> Value {
     let bar: Vec<Value> = bar.map(|(id, c)| json!({ "id": id, "title": c.title, "symbol": c.symbol })).collect();
     json!({
         "appearance": settings.appearance,
-        "glass": settings.glass && region::see_through(),
         "compact": settings.is_compact(),
         "compactWidgets": settings.compact_widgets,
         "dragToMove": settings.drag_to_move,

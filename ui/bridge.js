@@ -54,14 +54,12 @@
   }
   if (window.niwcastBar) addEventListener('DOMContentLoaded', () => drawBar(window.niwcastBar));
 
-  // A feature's own window follows the panel's look: light or dark, glass, and whether things move.
+  // A feature's own window follows the panel's look: light or dark, and whether things move.
   if (/^(f-|toast$)/.test(window.__TAURI__.window?.getCurrentWindow().label)) {
     const light = matchMedia('(prefers-color-scheme: light)');
     const look = async () => {
-      const { appearance, glass, animations } = await invoke('info');
+      const { appearance, animations } = await invoke('info');
       document.documentElement.dataset.theme = appearance === 'system' ? (light.matches ? 'light' : 'dark') : appearance;
-      // Only a window that was made see-through has something to show behind it.
-      document.documentElement.toggleAttribute('data-glass', !!glass && !!window.niwcastGlass);
       document.documentElement.toggleAttribute('data-still', animations === false);
     };
     light.addEventListener('change', look);

@@ -14,9 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    utils::config::WindowEffectsConfig,
-    window::{Color, Effect},
-    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewWindow,
+    window::Color, AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewWindow,
 };
 
 /// Which screen the panel shows, and which command opened it.
@@ -201,16 +199,14 @@ pub fn resize(app: &AppHandle, slim: bool, widgets: Option<f64>) {
     }
 }
 
-/// None while it is off, or Windows can't do it.
-pub fn glass(app: &AppHandle) -> Option<WindowEffectsConfig> {
-    let settings = app.state::<App>().settings();
-    (settings.glass && crate::region::see_through()).then(|| WindowEffectsConfig {
-        effects: vec![Effect::Acrylic],
-        state: None,
-        radius: None,
-        interactive: false,
-        color: Some(if settings.appearance == "light" { Color(245, 245, 245, 120) } else { Color(24, 24, 24, 120) }),
-    })
+/// The solid colour behind a page, as `--bg` in style.css. Before the page has drawn, the window would flash white.
+pub fn backdrop(app: &AppHandle) -> Color {
+    let light = match app.state::<App>().settings().appearance.as_str() {
+        "system" => window(app).and_then(|w| w.theme().ok()) == Some(tauri::Theme::Light),
+        chosen => chosen == "light",
+    };
+    let shade = if light { 0xf7 } else { 0x1f };
+    Color(shade, shade, shade, 255)
 }
 
 /// The interface size, for the windows that follow it.
@@ -218,11 +214,12 @@ pub fn zoom(app: &AppHandle) -> f64 {
     app.state::<App>().settings().interface_size.clamp(1.0, 1.2)
 }
 
-/// Glass needs Windows to blur what is behind the window. The page then paints a see-through colour.
 pub fn apply_look(app: &AppHandle) {
     let Some(win) = window(app) else { return };
-    if let Err(e) = win.set_effects(glass(app)) {
-        app.state::<App>().log.write(format!("glass look failed: {e}"));
+    let _ = win.set_background_color(Some(backdrop(app)));
+    #[cfg(windows)]
+    if let Ok(handle) = win.hwnd() {
+        niwcast_windows::round_corners(handle.0 as isize);
     }
     let _ = win.set_zoom(zoom(app));
     let _ = app.emit("look-changed", ());

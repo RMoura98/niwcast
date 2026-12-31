@@ -24,7 +24,6 @@ const NIWCAST_PAGES = [
       ] },
       { title: 'Appearance', rows: [
         ['Appearance', '', 'Dark', 'light mode theme'],
-        ['Glass background', '', 'toggle', 'blur transparent acrylic'],
         ['Icon style', '', 'Colorful', 'icons theme'],
         ['Show animations', '', 'toggle', 'motion transitions'],
         ['Interface size', 'Resizes the launcher and its panels, but not Settings.', 'Default', 'text font scale zoom bigger'],

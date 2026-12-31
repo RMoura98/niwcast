@@ -69,7 +69,7 @@ await page.addInitScript(() => {
   const listeners = {};
   window.fire = (name, payload) => (listeners[name] ?? []).forEach((fn) => fn({ payload }));
   window.done = [];
-  window.info = { appearance: 'dark', problems: [], features: [{ id: 'sample', view: true, style: false }], compact: false, glass: false, animations: false, bar: [], version: '1', hotkey: 'Alt+Space' };
+  window.info = { appearance: 'dark', problems: [], features: [{ id: 'sample', view: true, style: false }], compact: false, animations: false, bar: [], version: '1', hotkey: 'Alt+Space' };
   window.__TAURI__ = {
     core: { invoke: async (cmd, a = {}) => {
       if (cmd === 'info') return window.info;
@@ -253,8 +253,7 @@ await open('sample/list');
 await page.waitForTimeout(60);
 const row = await page.getAttribute('#query', 'aria-activedescendant');
 assert.equal(await page.getAttribute(`#${row}`, 'aria-selected'), 'true');
-assert.ok(await page.$('#list .soft'));
-step('a page of its own names its selected row and has soft edges');
+step('a page of its own names its selected row');
 await page.keyboard.down('Control');
 await page.waitForTimeout(150);
 assert.equal(await page.evaluate(() => document.body.classList.contains('digits')), false);
@@ -327,7 +326,7 @@ assert.deepEqual(await page.evaluate(() => window.barNow), { on: true, widgets: 
 assert.equal(await page.$eval('#slots', (n) => getComputedStyle(n).display), 'none');
 assert.equal(await page.$eval('#card', (n) => getComputedStyle(n).visibility), 'visible');
 assert.equal(await page.$eval('#list', (n) => getComputedStyle(n).visibility), 'hidden');
-await page.screenshot({ path: join(shots, 'compact-widgets.png'), clip: { x: 0, y: 0, width: 750, height: 124 } });
+await page.screenshot({ path: join(shots, 'compact-widgets.png'), clip: { x: 0, y: 0, width: 750, height: 132 } });
 await done();
 await key('Enter', 'ArrowUp');
 const slimNow = () => page.evaluate(() => document.body.classList.contains('slim'));

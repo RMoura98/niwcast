@@ -41,7 +41,7 @@ await page.addInitScript(() => {
   window.fire = (name, payload) => (listeners[name] ?? []).forEach((fn) => fn({ payload }));
   window.__TAURI__ = {
     core: { invoke: async (cmd, a = {}) => {
-      if (cmd === 'info') return { appearance: window.theme ?? 'dark', problems: [], features: [{ id: 'navigation', view: true, style: true }], compact: false, glass: false, bar: [] };
+      if (cmd === 'info') return { appearance: window.theme ?? 'dark', problems: [], features: [{ id: 'navigation', view: true, style: true }], compact: false, bar: [] };
       if (cmd === 'search') return [];
       if (cmd !== 'feature_call') return null;
       const r = await (await fetch('/call', { method: 'POST', body: JSON.stringify({ method: a.method, args: a.args }) })).json();

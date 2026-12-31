@@ -45,7 +45,7 @@
 .f-notes-snippets .preview dd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 
 .f-notes-snippets .shade { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(0 0 0 / .4); }
-.f-notes-snippets .question { width: min(330px, calc(100% - 32px)); padding: 16px; border-radius: 14px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); color: var(--dim); font-weight: 400; text-align: center; overflow-wrap: anywhere; }
+.f-notes-snippets .question { width: min(330px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); color: var(--dim); font-weight: 400; text-align: center; overflow-wrap: anywhere; }
 .f-notes-snippets .question p { max-height: 160px; overflow-y: auto; }
 .f-notes-snippets .question-title { margin-bottom: 4px; color: var(--text); font-weight: 600; }
 .f-notes-snippets .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
@@ -76,9 +76,9 @@
 /* The dialog that asks for a snippet's arguments, in a see-through window that is a little larger. */
 .f-notes-snippets.asking { background: none; }
 .f-notes-snippets.asking main { padding: 34px 39px 46px; }
-.f-notes-snippets .asked { padding: 18px; border: 1px solid rgb(var(--ink) / .14); border-radius: 26px; background: #2a2a2a; box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
+.f-notes-snippets .asked { padding: 18px; border: 1px solid rgb(var(--ink) / .14); border-radius: 8px; background: #2a2a2a; box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
 :root[data-theme=light] .f-notes-snippets .asked { background: #fafafa; box-shadow: 0 10px 28px rgb(0 0 0 / .25); }
-.f-notes-snippets .tile { width: 52px; height: 52px; margin: 4px 4px 20px; display: grid; place-items: center; border-radius: 16px; background: rgb(var(--ink) / .1); color: rgb(var(--ink) / .75); }
+.f-notes-snippets .tile { width: 52px; height: 52px; margin: 4px 4px 20px; display: grid; place-items: center; border-radius: 8px; background: rgb(var(--ink) / .1); color: rgb(var(--ink) / .75); }
 .f-notes-snippets .tile svg { width: 28px; height: 28px; stroke-width: 1.4; }
 .f-notes-snippets .asked h1 { margin: 4px 4px 0; font-size: 14px; line-height: 19px; font-weight: 600; overflow-wrap: anywhere; }
 .f-notes-snippets .asked .field { display: grid; gap: 6px; margin: 16px 4px 0; }
@@ -86,15 +86,15 @@
 .f-notes-snippets .asked input { width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; outline: 0; background: var(--hover); color: var(--text); font: inherit; font-weight: 400; user-select: text; }
 .f-notes-snippets .asked input:focus { border-color: var(--accent); }
 .f-notes-snippets .asked .buttons { margin-top: 20px; }
-.f-notes-snippets .asked .buttons button { height: 34px; border-radius: 17px; background: rgb(var(--ink) / .1); }
+.f-notes-snippets .asked .buttons button { height: 34px; border-radius: 8px; background: rgb(var(--ink) / .1); }
 .f-notes-snippets .asked .buttons .main { background: rgb(45 212 191 / .2); color: var(--accent); }
 .f-notes-snippets .asked .buttons button:hover { box-shadow: inset 0 0 0 40px rgb(var(--ink) / .07); }
 .f-notes-snippets .asked .buttons button:focus { outline-color: var(--accent); }
 
 /* The notes window: a title in the middle, and buttons in capsules on the right. */
 .f-notes-snippets.notes { display: flex; flex-direction: column; }
-.f-notes-snippets .group { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 17px; background: var(--hover); border: 1px solid var(--line); }
-.f-notes-snippets :is(.group, .bar, .tools, .search) button { flex: none; width: 28px; height: 26px; display: grid; place-items: center; border-radius: 13px; color: var(--dim); }
+.f-notes-snippets .group { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 8px; background: var(--hover); border: 1px solid var(--line); }
+.f-notes-snippets :is(.group, .bar, .tools, .search) button { flex: none; width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); }
 .f-notes-snippets :is(.group, .bar, .tools, .search) button:hover { background: var(--select); color: var(--text); }
 .f-notes-snippets .bar { position: relative; flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; height: 52px; padding: 0 8px; }
 /* As far from the left as from the buttons, so it stays in the middle of the window. */
@@ -106,7 +106,7 @@
 .f-notes-snippets #editor { flex: 1; min-height: 0; }
 .f-notes-snippets #none { flex: 1; gap: 8px; justify-items: center; padding-bottom: 12px; }
 .f-notes-snippets #none svg { width: 28px; height: 28px; stroke-width: 1.2; color: var(--faint); }
-.f-notes-snippets #none button { height: 28px; padding: 0 14px; border-radius: 14px; background: var(--select); color: var(--text); font-weight: 500; }
+.f-notes-snippets #none button { height: 28px; padding: 0 14px; border-radius: 8px; background: var(--select); color: var(--text); font-weight: 500; }
 .f-notes-snippets #error { flex: none; padding: 6px 16px; color: #f59e0b; font-weight: 400; user-select: text; }
 .f-notes-snippets .foot { flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 8px 0 16px; }
 .f-notes-snippets .foot.plain { height: 28px; padding: 0 16px; }
@@ -122,12 +122,12 @@
 .f-notes-snippets #format button[data-name=Bold] svg { stroke-width: 2.2; }
 .f-notes-snippets #format button[data-name="Bullet List"] svg { stroke-width: 1.8; }
 .f-notes-snippets #format button:is([aria-pressed=true], [aria-expanded=true]) { background: var(--select); color: var(--text); }
-.f-notes-snippets #headings { position: absolute; bottom: 48px; width: 210px; padding: 6px; border-radius: 16px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 8px 24px rgb(0 0 0 / .4); z-index: 5; }
+.f-notes-snippets #headings { position: absolute; bottom: 48px; width: 210px; padding: 6px; border-radius: 8px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 8px 24px rgb(0 0 0 / .4); z-index: 5; }
 .f-notes-snippets #headings button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: 10px; text-align: left; }
 .f-notes-snippets #headings button:hover { background: var(--select); }
 .f-notes-snippets #headings button:not([aria-checked=true]) svg { visibility: hidden; }
 .f-notes-snippets #headings small { margin-left: auto; color: var(--faint); font: inherit; font-size: 11px; }
-.f-notes-snippets #switcher { position: absolute; top: 52px; left: 50%; width: min(300px, calc(100% - 24px)); transform: translateX(-50%); max-height: min(240px, calc(100% - 60px)); display: flex; flex-direction: column; border-radius: 16px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); overflow: hidden; z-index: 5; }
+.f-notes-snippets #switcher { position: absolute; top: 52px; left: 50%; width: min(300px, calc(100% - 24px)); transform: translateX(-50%); max-height: min(240px, calc(100% - 60px)); display: flex; flex-direction: column; border-radius: 8px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); box-shadow: 0 12px 32px rgb(0 0 0 / .5); overflow: hidden; z-index: 5; }
 .f-notes-snippets .search { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 12px; color: var(--dim); }
 .f-notes-snippets #find { flex: 1; min-width: 0; height: 100%; color: var(--text); font-weight: 400; user-select: text; }
 .f-notes-snippets #clear svg { width: 12px; height: 12px; }

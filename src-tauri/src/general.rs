@@ -46,7 +46,6 @@ pub fn schema() -> Vec<Field> {
         ("inputLayout", "Auto-switch input source", "", Control::Choice { options: layouts }),
         ("hideOnBlur", "Close when another window is clicked", "", on()),
         ("appearance", "Appearance", "", choice(&[("system", "System"), ("light", "Light"), ("dark", "Dark")])),
-        ("glass", "Glass background", "Lets the desktop show through the launcher, blurred.", on()),
         ("iconStyle", "Icon style", "", choice(&[("system", "System"), ("colorful", "Colorful")])),
         ("animations", "Show animations", "", on()),
         ("interfaceSize", "Interface size", "", choice(&[("1.0", "Default"), ("1.1", "Large"), ("1.2", "Larger")])),

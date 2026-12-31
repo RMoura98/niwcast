@@ -97,16 +97,16 @@
 #say:empty { display: none; }
 #say.bad { border-color: #f87171; }
 /* Dialogs. Sizes from Tinycast (AGPL-3.0): Windows/Dialog/DialogView.swift and DesignSystem/ModalActionButtonStyle.swift. */
-.d-box { width: 290px; margin: auto; padding: 18px; border: 1px solid rgb(var(--ink) / .14); border-radius: 26px; background: #2a2a2a; color: var(--text); box-shadow: 0 10px 28px rgb(0 0 0 / .45); outline: 0; }
+.d-box { width: 290px; margin: auto; padding: 18px; border: 1px solid rgb(var(--ink) / .14); border-radius: 8px; background: #2a2a2a; color: var(--text); box-shadow: 0 10px 28px rgb(0 0 0 / .45); outline: 0; }
 :root[data-theme=light] .d-box { background: #fafafa; box-shadow: 0 10px 28px rgb(0 0 0 / .25); }
 .d-box::backdrop { background: rgb(0 0 0 / .34); }
-.d-icon { width: 52px; height: 52px; margin: 4px 4px 20px; display: grid; place-items: center; border-radius: 16px; background: rgb(var(--ink) / .1); color: rgb(var(--ink) / .75); font-size: 26px; line-height: 1; }
+.d-icon { width: 52px; height: 52px; margin: 4px 4px 20px; display: grid; place-items: center; border-radius: 10px; background: rgb(var(--ink) / .1); color: rgb(var(--ink) / .75); font-size: 26px; line-height: 1; }
 .d-icon svg { width: 28px; height: 28px; stroke-width: 1.4; }
 .d-box h1 { margin: 4px 4px 0; font-size: 14px; line-height: 19px; font-weight: 600; overflow-wrap: anywhere; }
 .d-box p { margin: 6px 4px 0; font-weight: 400; color: var(--dim); overflow-wrap: anywhere; }
 .d-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .d-buttons.stack { flex-direction: column; }
-.d-box .d-buttons .s-button { flex: 1 0 auto; min-width: calc(50% - 4px); height: auto; min-height: 34px; padding: 4px 12px; border-radius: 17px; background: rgb(var(--ink) / .1); white-space: normal; }
+.d-box .d-buttons .s-button { flex: 1 0 auto; min-width: calc(50% - 4px); height: auto; min-height: 34px; padding: 4px 12px; border-radius: 6px; background: rgb(var(--ink) / .1); white-space: normal; }
 .d-box .d-buttons .s-button.main { background: rgb(45 212 191 / .2); color: var(--accent); }
 .d-box .d-buttons .s-button.danger { background: rgb(248 113 113 / .2); color: #fca5a5; }
 :root[data-theme=light] .d-box .d-buttons .s-button.danger { color: #b91c1c; }
@@ -129,7 +129,7 @@
 .s-remove svg { width: 16px; height: 16px; }
 .s-remove.turn svg { transform: rotate(180deg); }
 .s-remove:disabled { opacity: .3; }
-.d-box.s-editor { width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 80px); padding: 16px; border-radius: 18px; overflow-y: auto; text-align: left; }
+.d-box.s-editor { width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 80px); padding: 16px; border-radius: 8px; overflow-y: auto; text-align: left; }
 .d-box.s-editor .setup { display: block; height: auto; }
 .d-box.s-editor .setup > nav { display: none; }
 .d-box.s-editor .main-side { padding: 0; overflow: visible; }
@@ -162,7 +162,7 @@
 .s-prompt textarea { display: block; width: 100%; height: 110px; padding: 8px 10px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--select); color: var(--text); font: inherit; font-weight: 400; user-select: text; }
 .s-prompt textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .s-prompt textarea.blur { color: transparent; text-shadow: 0 0 9px var(--text); user-select: none; pointer-events: none; }
-.d-box.s-picker { width: 400px; border-radius: 18px; } .s-picker .s-card { margin-top: 12px; } .s-picker .s-rows { height: 300px; overflow-y: auto; }
+.d-box.s-picker { width: 400px; border-radius: 8px; } .s-picker .s-card { margin-top: 12px; } .s-picker .s-rows { height: 300px; overflow-y: auto; }
 .s-picker button.s-row { width: 100%; min-height: 38px; text-align: left; } .s-picker button.s-row:hover, .s-picker button.s-row:focus-visible { background: var(--select); }
 .s-runs { display: grid; gap: 3px; padding: 10px 12px; max-height: 190px; overflow: auto; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
 .s-runs strong:not(:first-child) { margin-top: 6px; }

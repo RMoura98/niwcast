@@ -20,7 +20,6 @@ pub struct Settings {
     /// `dark`, `light` or `system`.
     pub appearance: String,
     /// Lets the desktop show through, blurred.
-    pub glass: bool,
     pub animations: bool,
     /// `expanded` or `compact`, a slim bar that grows while typing.
     pub window_mode: String,
@@ -80,7 +79,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { hotkey: DEFAULT_HOTKEY.into(), hide_on_blur: true, clipboard_history: true,
-            appearance: "dark".into(), glass: false, animations: true, window_mode: "expanded".into(), compact_widgets: false,
+            appearance: "dark".into(), animations: true, window_mode: "expanded".into(), compact_widgets: false,
             bar_button1: "cmd:clipboard".into(), bar_button2: "cmd:emoji".into(),
             bar_button3: "f:files-system/search-files".into(), bar_button4: "f:quicklinks/search".into(),
             interface_size: 1.0, follow_cursor: true, drag_to_move: false, icon_style: "system".into(), input_layout: String::new(),
@@ -154,7 +153,7 @@ impl Settings {
     /// The panel's size in logical pixels.
     pub fn panel_size(&self, slim: bool) -> (f64, f64) {
         let scale = self.interface_size.clamp(1.0, 1.2);
-        (750.0 * scale, if slim { 56.0 } else { 475.0 } * scale)
+        (750.0 * scale, if slim { 64.0 } else { 475.0 } * scale)
     }
 
     pub fn is_compact(&self) -> bool {

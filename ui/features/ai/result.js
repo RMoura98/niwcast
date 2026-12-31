@@ -47,14 +47,7 @@ function draw(q) {
           : [el('p', { className: 'plain' }, q.text)];
   text.className = `answer ${q.markdown && !q.error ? 'md' : ''}`;
   text.replaceChildren(...parts);
-  fade();
 }
-/** Text fades out under the title and the buttons, but only where there is more of it. */
-function fade() {
-  text.classList.toggle('more-above', text.scrollTop > 1);
-  text.classList.toggle('more-below', text.scrollHeight - text.scrollTop - text.clientHeight > 1);
-}
-text.onscroll = fade;
 
 const sheet = el('div', { className: 'sheet' },
   el('div', { className: 'sheet-top', ...drag }, icon, title, language),

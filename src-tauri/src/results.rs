@@ -1329,13 +1329,13 @@ pub fn row_of(key: &str) -> String {
 /// In the order they are listed, with the other names that find each.
 const SECTIONS: &[(&str, &[&str])] = &[
     ("Applications", &["Application"]),
-    ("Windows Settings", &["Windows Setting", "System Settings", "System Setting"]),
+    ("Commands", &["Command"]),
     ("Extensions", &["Extension Command"]),
     ("Quicklinks", &["Quicklink"]),
     ("Snippets", &["Snippet"]),
-    ("System Actions", &["System Action"]),
     ("Custom Commands", &["Custom Command"]),
-    ("Commands", &["Command"]),
+    ("System Actions", &["System Action"]),
+    ("Windows Settings", &["Windows Setting", "System Settings", "System Setting"]),
 ];
 
 /// The section whose name was typed, or else those whose name was started.
@@ -1499,7 +1499,7 @@ mod tests {
         assert_eq!(super::kinds_named(" Snippets "), (Some("Snippets"), vec![]));
         assert_eq!(super::kinds_named("system settings"), (Some("Windows Settings"), vec![]));
         assert_eq!(super::kinds_named("command"), (Some("Commands"), vec![]));
-        assert_eq!(super::kinds_named("comm"), (None, vec!["Extensions", "Custom Commands", "Commands"]));
+        assert_eq!(super::kinds_named("comm"), (None, vec!["Commands", "Extensions", "Custom Commands"]));
         assert_eq!(super::kinds_named("sett"), (None, vec!["Windows Settings"]));
         assert_eq!(super::kinds_named("sn"), (None, vec![]));
         assert_eq!(super::kinds_named("nippets"), (None, vec![]));

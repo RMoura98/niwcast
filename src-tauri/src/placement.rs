@@ -207,8 +207,8 @@ mod tests {
     fn a_drag_is_remembered_and_going_home_forgets_it() {
         let (at, places) = drag(&[(300.0, 400.0, 2000)]);
         assert_eq!(at, (300.0, 400.0));
-        assert_eq!(places.corner("one", AREA, SIZE, 56.0), at);
-        assert_eq!(places.corner("two", AREA, SIZE, 56.0), home(AREA, SIZE));
+        assert_eq!(places.corner("one", AREA, SIZE, 64.0), at);
+        assert_eq!(places.corner("two", AREA, SIZE, 64.0), home(AREA, SIZE));
         let (at, places) = drag(&[(300.0, 400.0, 2000), (590.0, 183.0, 2000)]);
         assert_eq!((at, places), (home(AREA, SIZE), Places::default()));
         // Taken but never moved.
@@ -229,16 +229,16 @@ mod tests {
         let (at, places) = drag(&[(588.0, 285.0, 2000)]);
         assert_eq!(at, (585.0, 283.0));
         let larger = Area { w: 2560.0, h: 1400.0, ..AREA };
-        assert_eq!(places.corner("one", larger, SIZE, 56.0), (905.0, 463.0));
+        assert_eq!(places.corner("one", larger, SIZE, 64.0), (905.0, 463.0));
     }
 
     #[test]
     fn a_place_out_of_reach_is_not_used() {
         let (_, places) = drag(&[(1890.0, 400.0, 2000)]);
-        assert_eq!(places.corner("one", AREA, SIZE, 56.0), home(AREA, SIZE));
+        assert_eq!(places.corner("one", AREA, SIZE, 64.0), home(AREA, SIZE));
         let (_, places) = drag(&[(1800.0, 990.0, 2000)]);
-        assert_eq!(places.corner("one", AREA, SIZE, 56.0), (1800.0, 990.0));
-        assert_eq!(places.corner("one", Area { h: 1000.0, ..AREA }, SIZE, 56.0), home(Area { h: 1000.0, ..AREA }, SIZE));
+        assert_eq!(places.corner("one", AREA, SIZE, 64.0), (1800.0, 990.0));
+        assert_eq!(places.corner("one", Area { h: 1000.0, ..AREA }, SIZE, 64.0), home(Area { h: 1000.0, ..AREA }, SIZE));
     }
 
     #[test]
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(at, (2320.0, 900.0));
         let mut places = Places::default();
         drag.end(&mut places);
-        assert_eq!(places.corner("two", second, SIZE, 56.0), at);
+        assert_eq!(places.corner("two", second, SIZE, 64.0), at);
         assert_eq!(serde_json::from_str::<Places>(&serde_json::to_string(&places).unwrap()).unwrap(), places);
     }
 }
