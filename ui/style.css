@@ -76,8 +76,9 @@ body:not(.pointing) #body .row:not([aria-selected=true]):hover { background: non
 .red { --top: #ff6a60; --low: #ee3b31; } .yellow { --top: #ffd43b; --low: #f5ab00; } .brown { --top: #c2a07a; --low: #96744f; } .green { --top: #5fdd70; --low: #2dbb49; }
 .cyan { --top: #5cc8f7; --low: #1b9be0; } .pink { --top: #ff6b87; --low: #f52e57; }
 .icon.tile svg { color: color-mix(in srgb, var(--top) 60%, var(--low)); stroke-width: 1.9; background: linear-gradient(#202020, #0e0e0e); box-shadow: 0 0 0 .5px rgb(255 255 255 / .18); }
-[data-theme=light] .graphite { --top: #55555b; --low: #1f1f22; }
-[data-theme=light] .icon.tile svg { color: #fbfbfe; background: linear-gradient(var(--top), var(--low)); box-shadow: none; }
+/* `data-icons=colorful` paints the tiles as in the light look, in the dark one too. */
+:is([data-theme=light], [data-icons=colorful]) .graphite { --top: #55555b; --low: #1f1f22; }
+:is([data-theme=light], [data-icons=colorful]) .icon.tile svg { color: #fbfbfe; background: linear-gradient(var(--top), var(--low)); box-shadow: none; }
 /* The squares behind show through a colour that is partly see-through. */
 .swatch { display: block; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line);
   background: linear-gradient(var(--sample), var(--sample)), repeating-conic-gradient(rgb(0 0 0 / .22) 0 25%, rgb(255 255 255 / .22) 0 50%) 0 0 / 10px 10px; }
@@ -218,7 +219,8 @@ body.toast { background: transparent; display: grid; place-items: center; }
 /* The slim bar: only the header, with a few shortcuts beside the search field. */
 body.slim #body, body.slim footer { visibility: hidden; }
 #slots { display: none; gap: 6px; }
-body.slim #slots { display: flex; }
+body.slim:not(.slim-widgets) #slots { display: flex; }
+body.slim-widgets #strips { visibility: visible; }
 #slots button { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); }
 body.slim #slots button:hover, body.slim #slots button:focus { background: var(--select); color: var(--text); }
 

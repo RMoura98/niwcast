@@ -92,7 +92,7 @@ const NIWCAST_PAGES = [
     { id: 'fallbacks', title: 'Fallbacks', icon: 'fallback', tint: 'gray', area: /fallback/, key: /fallback/i, words: 'no results empty search web order', groups: [
       { title: 'Fallbacks', custom: 'list', list: 'fallbacks', footer: 'Shown below every search as “Use … with”. Includes quicklinks that take text.', find: [['Fallback order', 'move up down off']] },
     ] },
-    { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget/, key: /widget|weather|clock|flight|temperature|sample/i, words: 'weather clocks agenda memory network cpu now playing flight notes ai usage chat sessions', groups: [
+    { id: 'widgets', title: 'Widgets', icon: 'widgets', tint: 'indigo', area: /widget|^general$/, key: /widget|weather|clock|flight|temperature|sample/i, words: 'weather clocks agenda memory network cpu now playing flight notes ai usage chat sessions', groups: [
       { title: 'Launcher', footer: 'With search empty, press ↑ for widgets or ↓ for results.', rows: [
         ['Show Widgets', 'Choose up to four widgets.', 'toggle', ''],
         ['Hide note and chat titles', '', 'toggle', 'privacy'],

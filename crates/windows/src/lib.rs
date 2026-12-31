@@ -114,6 +114,21 @@ pub fn focused_window() -> isize {
     win::paste::focused_window()
 }
 
+/// The keyboard layouts this person has turned on, each with an id that stays the same on this PC.
+pub fn input_layouts() -> Vec<(String, String)> {
+    win::layout::all()
+}
+
+/// Switches to this layout once the launcher has the keyboard. Returns at once.
+pub fn switch_layout(id: &str) {
+    win::layout::switch(id);
+}
+
+/// Undoes `switch_layout`. Call while the launcher still has the keyboard. A layout picked since then stays.
+pub fn restore_layout() {
+    win::layout::restore();
+}
+
 /// Gives focus back to `window` and presses Ctrl+V there. Hide the launcher first.
 /// Blocks for about a tenth of a second.
 pub fn paste_into(window: isize) -> Result<(), String> {

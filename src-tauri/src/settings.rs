@@ -24,6 +24,8 @@ pub struct Settings {
     pub animations: bool,
     /// `expanded` or `compact`, a slim bar that grows while typing.
     pub window_mode: String,
+    /// Widgets under the compact bar, in place of its buttons.
+    pub compact_widgets: bool,
     /// The buttons beside the compact bar, each a row's id or empty.
     pub bar_button1: String,
     pub bar_button2: String,
@@ -33,6 +35,12 @@ pub struct Settings {
     pub interface_size: f64,
     /// Opens on the display the cursor is on, not always on the main one.
     pub follow_cursor: bool,
+    /// Dragging the search bar moves the panel.
+    pub drag_to_move: bool,
+    /// `system` follows the appearance, `colorful` paints every tile in its colour.
+    pub icon_style: String,
+    /// The keyboard layout while the panel is open, as `input_layouts` names it. Empty leaves it alone.
+    pub input_layout: String,
     pub tray_icon: bool,
     /// Seconds after closing in which the panel opens where it was left. 0 always starts over.
     pub pop_to_root: u64,
@@ -72,10 +80,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { hotkey: DEFAULT_HOTKEY.into(), hide_on_blur: true, clipboard_history: true,
-            appearance: "dark".into(), glass: false, animations: true, window_mode: "expanded".into(),
+            appearance: "dark".into(), glass: false, animations: true, window_mode: "expanded".into(), compact_widgets: false,
             bar_button1: "cmd:clipboard".into(), bar_button2: "cmd:emoji".into(),
             bar_button3: "f:files-system/search-files".into(), bar_button4: "f:quicklinks/search".into(),
-            interface_size: 1.0, follow_cursor: true,
+            interface_size: 1.0, follow_cursor: true, drag_to_move: false, icon_style: "system".into(), input_layout: String::new(),
             tray_icon: true, pop_to_root: 0, escape_key: "navigateBackOrClose".into(),
             number_format: "system".into(), show_suggestions: true, search_sensitivity: Sensitivity::default(),
             clip_days: 90, clip_text_search: false, clip_action: "paste".into(),

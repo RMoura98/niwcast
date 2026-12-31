@@ -12,7 +12,7 @@ pub const SHORTCUTS: &str = "shortcuts";
 const OF_ONE_PC: &[(&str, &str)] = &[("general", "appFolders"), ("files-system", "fileSearchScopes")];
 /// Belongs to one PC, and Tinycast leaves it out of a backup too.
 const NEVER: &[(&str, &str)] =
-    &[("calendar-widgets", "flightNumber"), ("extensions", "searchPaths")];
+    &[("calendar-widgets", "flightNumber"), ("extensions", "searchPaths"), ("general", "inputLayout")];
 /// Feature switches a backup may set, because none of them is a consent. The rest, such as snippets (which
 /// watch typing), AI, extensions, dictation and the calendar, are only ever turned on by the person.
 const SWITCHES: &[(&str, &str)] = &[

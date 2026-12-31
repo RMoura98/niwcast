@@ -32,6 +32,7 @@ pub fn schema() -> Vec<Field> {
         options: options.iter().map(|(value, label)| (value.to_string(), label.to_string())).collect(),
     };
     let on = || Control::Toggle;
+    let layouts = std::iter::once((String::new(), "None".to_string())).chain(niwcast_windows::input_layouts()).collect();
     let all = [
         ("hotkey", "Show Launcher", "", Control::Text),
         ("trayIcon", "Show in system tray", "", on()),
@@ -42,17 +43,21 @@ pub fn schema() -> Vec<Field> {
         ("escapeKey", "Escape Key Behavior", "", choice(&[
             ("navigateBackOrClose", "Navigate back or close window"), ("closeAndPopToRoot", "Close window and pop to root"),
         ])),
+        ("inputLayout", "Auto-switch input source", "", Control::Choice { options: layouts }),
         ("hideOnBlur", "Close when another window is clicked", "", on()),
         ("appearance", "Appearance", "", choice(&[("system", "System"), ("light", "Light"), ("dark", "Dark")])),
         ("glass", "Glass background", "Lets the desktop show through the launcher, blurred.", on()),
+        ("iconStyle", "Icon style", "", choice(&[("system", "System"), ("colorful", "Colorful")])),
         ("animations", "Show animations", "", on()),
         ("interfaceSize", "Interface size", "", choice(&[("1.0", "Default"), ("1.1", "Large"), ("1.2", "Larger")])),
         ("windowMode", "Window mode", "", choice(&[("expanded", "Expanded"), ("compact", "Compact")])),
+        ("compactWidgets", "Show Widgets in Compact Mode", "", on()),
         ("barButton1", "Compact bar, first button", "", choice(BAR)),
         ("barButton2", "Compact bar, second button", "", choice(BAR)),
         ("barButton3", "Compact bar, third button", "", choice(BAR)),
         ("barButton4", "Compact bar, fourth button", "", choice(BAR)),
         ("followCursor", "Follow the cursor across displays", "", on()),
+        ("dragToMove", "Drag to move the launcher", "", on()),
         ("numberFormat", "Number format", "", choice(&[("system", "System"), ("english", "English")])),
         ("showSuggestions", "Show suggestions", "", on()),
         ("searchSensitivity", "Search sensitivity", "", choice(&[("low", "Low"), ("medium", "Medium"), ("high", "High")])),
@@ -78,6 +83,18 @@ pub fn schema() -> Vec<Field> {
         key: key.into(), label: label.into(), help: help.into(), control,
     };
     all.into_iter().map(field).collect()
+}
+
+/// With the chosen keyboard layout in its menu, also when it is no longer on this PC.
+pub fn schema_for(settings: &Settings) -> Vec<Field> {
+    let mut all = schema();
+    let chosen = &settings.input_layout;
+    if let Some(Control::Choice { options }) = all.iter_mut().find(|f| f.key == "inputLayout").map(|f| &mut f.control) {
+        if !options.iter().any(|(id, _)| id == chosen) {
+            options.push((chosen.clone(), "Not on this PC".into()));
+        }
+    }
+    all
 }
 
 /// A menu's values are text, so numbers with a menu are written as text here.

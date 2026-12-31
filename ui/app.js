@@ -473,18 +473,34 @@ function setFilter(id) {
 function setSlim(on) {
   if (on === slim) return;
   slim = on;
-  document.body.classList.toggle('slim', on);
-  invoke('slim', { on });
+  sizeSlim();
   rowInputs();
   drawStrips();
   drawHint();
 }
+// Compact mode may show the widgets under the bar instead of its buttons. PalettePresentation.swift
+const slimWidgets = () => slim && !!info.compactWidgets && $('strips').offsetHeight > 0;
+function sizeSlim() {
+  const on = slimWidgets(), was = document.body.classList.contains('slim-widgets');
+  document.body.classList.toggle('slim', slim);
+  document.body.classList.toggle('slim-widgets', on);
+  if (on !== was) drawHint();
+  // Until they are drawn, the window keeps the height it had with them last time.
+  invoke('slim', { on: slim, widgets: on ? $('strips').offsetHeight + 8 : null });
+  clearTimeout(noWidgets);
+  if (slim && info.compactWidgets && !on) noWidgets = setTimeout(() => { if (slim && document.hasFocus()) invoke('slim', { on: true, widgets: 0 }); }, 400);
+}
+let noWidgets = 0;
+new ResizeObserver(() => { if (slim && info?.compactWidgets) sizeSlim(); }).observe($('strips'));
+// Taken away and put back within one frame, they have not changed size.
+new MutationObserver(() => { if (slim && slimWidgets() !== document.body.classList.contains('slim-widgets')) sizeSlim(); }).observe($('strips'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 const light = matchMedia('(prefers-color-scheme: light)');
 function look() {
   const theme = info.appearance === 'system' ? (light.matches ? 'light' : 'dark') : info.appearance;
   document.documentElement.dataset.theme = theme;
   document.documentElement.toggleAttribute('data-glass', !!info.glass);
   document.documentElement.toggleAttribute('data-still', !info.animations);
+  document.documentElement.dataset.icons = info.iconStyle ?? 'system';
   drawSlots();
   drawHint();
   COLUMNS = info.emojiColumns || 8;
@@ -568,8 +584,7 @@ function open(next, query = '', was = null) {
   preview();
   const small = !!info.compact && next === 'root' && !query;
   slim = small; // The window already has this size when the panel opens.
-  document.body.classList.toggle('slim', small);
-  invoke('slim', { on: small });
+  sizeSlim();
   $('back').hidden = view === 'root';
   $('glass').hidden = view !== 'root';
   placeholder(VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search…');
@@ -645,7 +660,7 @@ function closeCustom() {
   $('list').replaceChildren();
 }
 function drawStrips() {
-  const wanted = view === 'root' && !slim && !$('query').value && document.hasFocus();
+  const wanted = view === 'root' && (!slim || info.compactWidgets) && !$('query').value && document.hasFocus();
   if (!wanted) return dropStrips();
   if (strips.length) return;
   for (const [area, home] of homes) {
@@ -852,7 +867,7 @@ document.addEventListener('keydown', (e) => {
   if (inputKey(e, key)) return stop();
   if (stripFocus) {
     if (guard(() => stripFocus.home.key?.(e, stripFocus.ctx))) return stop();
-    if (key === 'ArrowDown') { stop(); stripFocus = null; $('query').focus(); select(selected); return footer(); }
+    if (key === 'ArrowDown') { stop(); stripFocus = null; setSlim(false); $('query').focus(); select(selected); return footer(); }
     if (key === 'ArrowUp') return stop();
     stripFocus = null;
     $('query').focus();
@@ -884,12 +899,14 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (slim) {
-    if (key === 'ArrowUp') { stop(); setSlim(false); $('query').focus(); if (strips.length) above(); return; }
+    if (key === 'ArrowUp') { stop(); if (!slimWidgets()) setSlim(false); $('query').focus(); if (strips.length) above(); return; }
     const slots = [...$('slots').children].filter((b) => !b.hidden), at = slots.indexOf(document.activeElement);
     if (key === 'ArrowDown') { stop(); setSlim(false); return $('query').focus(); }
-    if (key === 'ArrowRight') { stop(); return (slots[at + 1] ?? slots.at(-1)).focus(); }
-    if (key === 'ArrowLeft') { stop(); return (slots[at - 1] ?? $('query')).focus(); }
-    if (key === 'Enter') { stop(); return at < 0 ? setSlim(false) : slots[at].click(); }
+    // With widgets there are no buttons, and nothing is chosen until the arrows reach a widget.
+    if (slimWidgets()) { if (['Enter', 'ArrowLeft', 'ArrowRight'].includes(key)) return stop(); }
+    else if (key === 'ArrowRight') { stop(); return (slots[at + 1] ?? slots.at(-1)).focus(); }
+    else if (key === 'ArrowLeft') { stop(); return (slots[at - 1] ?? $('query')).focus(); }
+    else if (key === 'Enter') { stop(); return at < 0 ? setSlim(false) : slots[at].click(); }
     if (key.length === 1) $('query').focus();
   }
   if (/^Ctrl\+\d$/.test(key)) {
@@ -972,6 +989,54 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener('wheel', () => { document.body.classList.remove('pointing'); pointer = null; }, { passive: true });
 document.addEventListener('mousedown', (e) => {
   if (!custom && !e.target.closest('input, #preview pre, #preview code')) e.preventDefault(); // Typing always goes to the search field.
+});
+// The empty search bar moves the panel, if the person turned that on. Text in it keeps every press for itself.
+// Ported from Tinycast (AGPL-3.0): Tinycast/DesignSystem/Interaction/WindowDragHandle.swift
+const header = $('query').closest('header');
+header.addEventListener('pointerdown', (e) => {
+  const field = e.target === $('query');
+  if (!info.dragToMove || e.button || !(e.target === header || e.target === $('glass') || (field && !$('query').value && !composing))) return;
+  let held = 'pressed', busy = false, again = false;
+  const move = async () => {
+    if (busy) { again = true; return; }
+    busy = true;
+    do { again = false; await invoke('drag', { phase: 'move' }); } while (again && held === 'moving');
+    busy = false;
+  };
+  const onMove = (m) => {
+    // A press that hardly moves is still a click.
+    if (held === 'pressed' && Math.hypot(m.screenX - e.screenX, m.screenY - e.screenY) > 3) {
+      held = 'moving';
+      header.setPointerCapture(e.pointerId);
+      // How far the pointer has come since the press, so that the panel does not lag behind it.
+      invoke('drag', { phase: 'start', by: [m.screenX - e.screenX, m.screenY - e.screenY].map((n) => n * devicePixelRatio) });
+    }
+    if (held === 'moving') move();
+  };
+  const done = () => {
+    if (held === 'moving') invoke('drag', { phase: 'end' });
+    held = '';
+    header.removeEventListener('pointermove', onMove);
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) header.removeEventListener(name, done);
+  };
+  header.addEventListener('pointermove', onMove);
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) header.addEventListener(name, done);
+});
+let composing = false;
+$('query').addEventListener('compositionstart', () => { composing = true; });
+$('query').addEventListener('compositionend', () => { composing = false; });
+
+// Files and pictures pasted into the main search go to Quick AI. Text beside a picture, as Office copies it, is text.
+$('query').addEventListener('paste', async (e) => {
+  const files = [...e.clipboardData.files];
+  if (view !== 'root' || !info.asksAi || !files.length || e.clipboardData.getData('text/plain')) return;
+  e.preventDefault();
+  try {
+    const { handOver } = await import('./features/ai/view.js');
+    if (!handOver) return;
+    handOver(files);
+    await act('open', 'f:ai/quick-ai');
+  } catch (error) { status(String(error), true); }
 });
 // In these pages a click only selects a row, so a right click selects it and opens its actions.
 const SELECTS = /^(files-system|quicklinks|notes-snippets|extensions)\//;
