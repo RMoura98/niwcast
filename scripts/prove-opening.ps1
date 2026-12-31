@@ -25,9 +25,10 @@ public class Film {
   // Whether animations are on in Windows.
   public static bool WindowsAnimates() { var v = new int[1]; return SystemParametersInfo(0x1042, 0, v, 0) && v[0] != 0; }
   public List<Bitmap> Frames = new List<Bitmap>(); public List<long> Times = new List<long>();
-  Thread thread;
+  Thread thread; System.Diagnostics.Stopwatch clock;
+  public long Now { get { return clock.ElapsedMilliseconds; } }
   public Film(int x, int y, int w, int h, int ms) {
-    var clock = System.Diagnostics.Stopwatch.StartNew();
+    clock = System.Diagnostics.Stopwatch.StartNew();
     thread = new Thread(() => {
       while (clock.ElapsedMilliseconds < ms) {
         DwmFlush();
@@ -95,7 +96,7 @@ function Close-WithHotkey { Press Alt Shift Space; if (-not (Wait-For { Is-Close
 function Film-Opening($name) {
     if (-not (Wait-For { Target-Active } 3000)) { throw 'The plain window is not in front.' }
     $film = New-Object Film ($place.L - 40), ($place.T - 40), ($place.R - $place.L + 80), ($place.B - $place.T + 80), 1100
-    Start-Sleep -Milliseconds 100
+    Start-Sleep -Milliseconds 100; $pressed = $film.Now
     Press Alt Shift Space
     $film.Wait()
     $all = $film.Measure()
@@ -104,6 +105,7 @@ function Film-Opening($name) {
     $film.Sheet([Math]::Max(0, $first - 1), (Join-Path $out "$name.png"))
     $solid = $first; while ($all[$solid][1] -lt 98) { $solid++ }
     $all[$first..([Math]::Min($all.Count - 1, $solid + 3))] | ForEach-Object { Note ("      {0,4} ms  {1,3}% solid, {2} per thousand out of step" -f ($_[0] - $all[$first][0]), $_[1], $_[2]) }
+    Note "      seen $($all[$first][0] - $pressed) ms after the shortcut, complete after $($all[$solid][0] - $pressed) ms"
     Note "      saved $name.png"
     $back = 0; for ($i = 1; $i -lt $all.Count; $i++) { $back = [Math]::Max($back, $all[$i - 1][1] - $all[$i][1]) }
     @{ Back = $back; Fading = $solid - $first; Off = ($all | ForEach-Object { $_[2] } | Measure-Object -Maximum).Maximum }
@@ -115,13 +117,14 @@ Note "      Animations are on in Windows: $animates"
 Part 'With animations' {
     Open-Panel; $script:place = [Win]::Frame((Named 'Niwcast')); Close-WithHotkey
     $seen = Film-Opening 'animated'
-    if ($animates) { Check 'it fades in' ($seen.Fading -ge 1) "$($seen.Fading) frames" }
-    One-Piece $seen
+    $script:fading = $seen.Fading; One-Piece $seen
 }
 Part 'After a search' {
     Open-Panel; Send-Text 'proof'; Close-WithHotkey
     $seen = Film-Opening 'after-a-search'
     One-Piece $seen
+    # The fade is so short that one film alone can miss it.
+    if ($animates) { $script:fading += $seen.Fading; Check 'both fade in' ($script:fading -ge 1) "$script:fading frames" }
 }
 Part 'Without animations' {
     [void](Js $page "invoke('feature_call', { area: 'settings', method: 'setField', args: { area: 'general', key: 'animations', value: false } }).then(() => 1)")

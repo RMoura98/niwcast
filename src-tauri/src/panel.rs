@@ -226,7 +226,7 @@ fn lift(app: &AppHandle) -> tauri::Result<()> {
 
 /// The page has drawn what the panel opens with: the whole window fades in, contents included.
 pub fn unveil(app: &AppHandle) {
-    const FADE: Duration = Duration::from_millis(130);
+    const FADE: Duration = Duration::from_millis(60);
     if !VEILED.swap(false, Ordering::SeqCst) {
         return;
     }
