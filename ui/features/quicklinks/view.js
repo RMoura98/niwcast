@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children.filter((c) => c != null && c !== false));
   return node;
 };
-const message = (e) => String(e?.message ?? e);
+const message = (e) => tr(String(e?.message ?? e));
 const action = (id, label, keys, run) => ({ id, label, keys: keys ? keys.split('+') : [], run });
 const fold = (s) => (s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -22,7 +22,7 @@ const mute = (e) => { if (e.ctrlKey && /^[rpfgjuosnhtw]$/i.test(e.key)) e.preven
 // Search Quicklinks
 
 const search = {
-  placeholder: 'Search quicklinks...',
+  placeholder: tr('Search quicklinks...'),
   mount(root, ctx) {
     Object.assign(this, { root, ctx, text: '', data: null, selected: null });
     this.rows = el('div', { className: 'list' });
@@ -58,21 +58,21 @@ const search = {
     this.found = this.data.enabled ? this.matches() : [];
     if (!this.found.some((l) => l.id === this.selected)) this.selected = this.found[0]?.id ?? null;
     if (!this.found.length) {
-      const none = !this.data.enabled ? 'Quicklinks are turned off in Settings' : this.data.links.length ? 'No matching quicklinks' : 'No quicklinks yet';
+      const none = !this.data.enabled ? tr('Quicklinks are turned off in Settings') : this.data.links.length ? tr('No matching quicklinks') : tr('No quicklinks yet');
       ctx.inputs('', []);
       this.root.replaceChildren(el('div', { className: 'empty', textContent: none }));
       return ctx.actions(this.data.enabled ? [this.creating()] : []);
     }
     let section = null;
     this.rows.replaceChildren(...this.found.flatMap((l) => {
-      const title = l.pinnedAt != null ? 'Pinned' : 'Quicklinks';
+      const title = l.pinnedAt != null ? tr('Pinned') : tr('Quicklinks');
       const heading = title === section ? [] : [el('h2', { textContent: title })];
       section = title;
       const row = el('div', { className: 'row' }, el('span', { className: 'icon' }, drawn(ctx, symbol(l))),
         el('span', { className: 'names' }, el('span', { textContent: l.name }), el('small', { textContent: l.link })),
         l.hotkey && el('span', { className: 'keys' }, ...l.hotkey.map((k) => el('kbd', { textContent: k }))),
         l.alias && el('span', { className: 'accessory', textContent: l.alias }),
-        !(l.showsInRootSearch && l.isEnabled) && el('span', { className: 'hidden-mark', textContent: 'Hidden', title: 'Not in the main search' }));
+        !(l.showsInRootSearch && l.isEnabled) && el('span', { className: 'hidden-mark', textContent: tr('Hidden'), title: tr('Not in the main search') }));
       row.setAttribute('role', 'option');
       row.dataset.id = l.id;
       row.onclick = () => { this.selected = l.id; this.select(); };
@@ -91,25 +91,25 @@ const search = {
       if (on) row.scrollIntoView({ block: 'nearest' });
     }
     if (l === this.found[0]) this.rows.scrollTop = 0;
-    const facts = [['Name', l.name], ['Link', l.link], ['Alias', l.alias], ['Open With', l.program ?? 'Default app'], ['Shortcut', l.hotkey?.join(' + ')],
-      ['Created', l.createdAt && new Date(l.createdAt * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })]];
-    this.detail.replaceChildren(el('div', { className: 'stage' }, drawn(ctx, symbol(l))), el('h2', { textContent: 'Information' }),
+    const facts = [[tr('Name'), l.name], [tr('Link'), l.link], [tr('Alias'), l.alias], [tr('Open With'), l.program ?? tr('Default app')], [tr('Shortcut'), l.hotkey?.join(' + ')],
+      [tr('Created'), l.createdAt && new Date(l.createdAt * 1000).toLocaleDateString(niwcast.language.locale, { dateStyle: 'medium' })]];
+    this.detail.replaceChildren(el('div', { className: 'stage' }, drawn(ctx, symbol(l))), el('h2', { textContent: tr('Information') }),
       el('dl', {}, ...facts.filter(([, v]) => v).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v, title: v })))));
     ctx.inputs(l.id, l.arguments.map((a) => ({ id: a.name, label: a.name, options: a.options.map((o) => [o, o]), isOptional: a.isOptional })));
     ctx.actions([
-      action('open', 'Open Quicklink', '', () => this.open(l)),
-      l.openWith && action('open', 'Open With Default App', 'Ctrl+Enter', () => this.open(l, true)),
-      action('copy', 'Copy Link', 'Ctrl+Shift+C', () => this.act(l, 'copy')),
-      action('link', 'Copy Deeplink', '', () => this.act(l, 'copy-deeplink')),
-      action('edit', 'Edit Quicklink', 'Ctrl+E', () => this.act(l, 'edit')),
+      action('open', tr('Open Quicklink'), '', () => this.open(l)),
+      l.openWith && action('open', tr('Open With Default App'), 'Ctrl+Enter', () => this.open(l, true)),
+      action('copy', tr('Copy Link'), 'Ctrl+Shift+C', () => this.act(l, 'copy')),
+      action('link', tr('Copy Deeplink'), '', () => this.act(l, 'copy-deeplink')),
+      action('edit', tr('Edit Quicklink'), 'Ctrl+E', () => this.act(l, 'edit')),
       this.creating(),
-      action('plus', 'Duplicate Quicklink', 'Ctrl+D', () => this.act(l, 'duplicate')),
-      action('pin', l.pinnedAt != null ? 'Unpin Quicklink' : 'Pin Quicklink', 'Ctrl+.', () => this.act(l, 'pin')),
-      l.isFile && action('folder', 'Show in File Explorer', 'Ctrl+F', () => this.act(l, 'reveal')),
-      action('delete', 'Delete Quicklink', 'Ctrl+Shift+Delete', () => this.remove(l)),
+      action('plus', tr('Duplicate Quicklink'), 'Ctrl+D', () => this.act(l, 'duplicate')),
+      action('pin', l.pinnedAt != null ? tr('Unpin Quicklink') : tr('Pin Quicklink'), 'Ctrl+.', () => this.act(l, 'pin')),
+      l.isFile && action('folder', tr('Show in File Explorer'), 'Ctrl+F', () => this.act(l, 'reveal')),
+      action('delete', tr('Delete Quicklink'), 'Ctrl+Shift+Delete', () => this.remove(l)),
     ].filter(Boolean));
   },
-  creating() { return action('plus', 'Create Quicklink', 'Ctrl+N', () => this.ctx.call('create').then(() => this.ctx.open('editor'))); },
+  creating() { return action('plus', tr('Create Quicklink'), 'Ctrl+N', () => this.ctx.call('create').then(() => this.ctx.open('editor'))); },
   async open(l, defaultApp = false) {
     if (this.busy || this.ctx.missing()) return;
     this.busy = true;
@@ -124,7 +124,7 @@ const search = {
       const { kind, value } = await asked;
       if (kind === 'close') ctx.close();
       else if (kind === 'view') { if (value === 'search') this.load(); else ctx.open(value); }
-      else if (kind === 'ask') ctx.status('Fill in the fields beside the search box first.');
+      else if (kind === 'ask') ctx.status(tr('Fill in the fields beside the search box first.'));
       else if (kind === 'status') ctx.status(value);
     } catch (e) { ctx.status(message(e), true); }
   },
@@ -132,12 +132,12 @@ const search = {
   async offer({ id, values, program }) {
     const l = this.data.links.find((one) => one.id === id);
     if (!l) return;
-    const sure = await this.ctx.confirm({ title: `Couldn’t open “${l.name}”`, text: `${program} isn’t installed any more.`, yes: 'Open with Default', symbol: 'open' });
+    const sure = await this.ctx.confirm({ title: tr`Couldn’t open “${l.name}”`, text: tr`${program} isn’t installed any more.`, yes: tr('Open with Default'), symbol: 'open' });
     if (sure) await this.follow(this.ctx.call('open', { id, values, defaultApp: true }));
   },
   async remove(l) {
     const sure = !this.data.confirmsDelete || await this.ctx.confirm({
-      title: `Delete “${l.name}”?`, text: 'Its shortcut, favorite slot and learned ranking go with it.', yes: 'Delete', danger: true, symbol: 'delete',
+      title: tr`Delete “${l.name}”?`, text: tr('Its shortcut, favorite slot and learned ranking go with it.'), yes: tr('Delete'), danger: true, symbol: 'delete',
     });
     if (sure) await this.act(l, 'delete');
   },
@@ -156,14 +156,14 @@ const search = {
 // The editor
 
 const PLACEHOLDERS = [
-  ['Argument', '{argument}'], ['Named Argument', '{argument name="Query"}'], ['Clipboard', '{clipboard}'], ['Selected Text', '{selection}'],
-  ['Date', '{date}'], ['Time', '{time}'], ['Date & Time', '{datetime}'], ['Custom Date Format', '{date format="yyyy-MM-dd"}'], ['UUID', '{uuid}'],
+  [tr('Argument'), '{argument}'], [tr('Named Argument'), '{argument name="Query"}'], [tr('Clipboard'), '{clipboard}'], [tr('Selected Text'), '{selection}'],
+  [tr('Date'), '{date}'], [tr('Time'), '{time}'], [tr('Date & Time'), '{datetime}'], [tr('Custom Date Format'), '{date format="yyyy-MM-dd"}'], ['UUID', '{uuid}'],
 ];
 const ICONS = ['link', 'globe', 'search', 'star', 'flag', 'folder', 'file', 'document', 'image', 'film', 'code', 'puzzle',
   'chat', 'calendar', 'clock', 'chart', 'money', 'game', 'plane', 'food', 'bulb', 'mic', 'camera'];
 const KINDS = {
-  web: 'Opens a web page.', network: 'Opens a network location.', deeplink: 'Opens a link in another app.', path: 'Opens a file, folder or program.',
-  unknown: 'Resolved when you open it. Placeholders are filled in first.', none: 'This doesn\'t look like a URL, file path, or deeplink.',
+  web: tr('Opens a web page.'), network: tr('Opens a network location.'), deeplink: tr('Opens a link in another app.'), path: tr('Opens a file, folder or program.'),
+  unknown: tr('Resolved when you open it. Placeholders are filled in first.'), none: tr('This doesn\'t look like a URL, file path, or deeplink.'),
 };
 
 const editor = {
@@ -177,9 +177,9 @@ const editor = {
     const start = draft ?? {};
     const link = el('textarea', { value: start.link ?? '', placeholder: 'https://github.com/search?q={argument}', spellcheck: false, id: 'ql-link' });
     const hint = el('small');
-    const insert = el('select', { title: 'Insert a placeholder' }, el('option', { textContent: 'Insert Placeholder', value: '' }),
+    const insert = el('select', { title: tr('Insert a placeholder') }, el('option', { textContent: tr('Insert Placeholder'), value: '' }),
       ...PLACEHOLDERS.map(([label, value]) => el('option', { textContent: label, value })));
-    insert.setAttribute('aria-label', 'Insert Placeholder');
+    insert.setAttribute('aria-label', tr('Insert Placeholder'));
     insert.onchange = () => {
       link.focus();
       link.setRangeText(insert.value, link.selectionStart, link.selectionEnd, 'end');
@@ -193,22 +193,22 @@ const editor = {
       if (mine !== turn) return;
       kind = found;
       const filled = text.includes('{') && text.includes('}');
-      hint.textContent = !text ? 'A web address, a file or folder, or a link such as mailto: or ms-settings:.' : KINDS[filled ? 'unknown' : kind];
+      hint.textContent = !text ? tr('A web address, a file or folder, or a link such as mailto: or ms-settings:.') : KINDS[filled ? 'unknown' : kind];
       hint.classList.toggle('problem', !!text && !filled && kind === 'none');
       automatic.replaceChildren(drawn(ctx, symbol({ kind, link: text })));
     };
     link.oninput = look;
     const input = (value, placeholder) => el('input', { value: value ?? '', placeholder, spellcheck: false, autocomplete: 'off' });
     const field = (label, ...nodes) => el('label', {}, el('span', { textContent: label }), ...nodes);
-    const name = input(start.name, 'Search GitHub'), alias = input(start.alias, 'gh');
+    const name = input(start.name, tr('Search GitHub')), alias = input(start.alias, 'gh');
     let icon = start.icon ?? null;
     const icons = el('div', { className: 'icons' });
     icons.setAttribute('role', 'radiogroup');
-    icons.setAttribute('aria-label', 'Icon');
+    icons.setAttribute('aria-label', tr('Icon'));
     const choice = (value) => {
-      const button = el('button', { type: 'button', title: value ?? 'Automatic', onclick: () => { icon = value; mark(); } }, value && drawn(ctx, value));
+      const button = el('button', { type: 'button', title: value ?? tr('Automatic'), onclick: () => { icon = value; mark(); } }, value && drawn(ctx, value));
       button.setAttribute('role', 'radio');
-      button.setAttribute('aria-label', value ?? 'Automatic');
+      button.setAttribute('aria-label', value ?? tr('Automatic'));
       return Object.assign(button, { choice: value });
     };
     const automatic = choice(null);
@@ -226,7 +226,7 @@ const editor = {
       to.focus();
     };
     mark();
-    const program = el('select', {}, el('option', { value: '', textContent: 'Default app' }));
+    const program = el('select', {}, el('option', { value: '', textContent: tr('Default app') }));
     const offer = (path, title) => program.append(el('option', { value: path, textContent: title }));
     if (start.openWith) offer(start.openWith, start.openWith.split(/[\\/]/).pop());
     program.value = start.openWith ?? '';
@@ -240,8 +240,8 @@ const editor = {
       const box = el('input', { type: 'checkbox', checked });
       return [box, el('label', { className: 'check' }, box, el('span', {}, label, el('small', { textContent: detail })))];
     };
-    const [shown, shownField] = check('Show in root search', 'List this quicklink alongside apps and commands.', start.showsInRootSearch ?? true);
-    const [pinned, pinnedField] = check('Pin to top', 'Keep it above the other quicklinks.', start.pinnedAt != null);
+    const [shown, shownField] = check(tr('Show in root search'), tr('List this quicklink alongside apps and commands.'), start.showsInRootSearch ?? true);
+    const [pinned, pinnedField] = check(tr('Pin to top'), tr('Keep it above the other quicklinks.'), start.pinnedAt != null);
     this.problem = el('p', { className: 'problem', hidden: true });
     this.problem.setAttribute('role', 'alert');
     this.values = () => ({
@@ -251,9 +251,9 @@ const editor = {
     this.start = JSON.stringify(this.values());
     this.inputs = { name, link };
     const form = el('div', { className: 'form' },
-      el('div', { className: 'side' }, field('Link', link), hint, insert, field('Open With', program)),
-      el('div', { className: 'side' }, el('div', { className: 'pair' }, field('Name', name), field('Alias', alias)),
-        el('div', { className: 'group' }, el('span', { textContent: 'Icon' }), icons), shownField, pinnedField, this.problem));
+      el('div', { className: 'side' }, field(tr('Link'), link), hint, insert, field(tr('Open With'), program)),
+      el('div', { className: 'side' }, el('div', { className: 'pair' }, field(tr('Name'), name), field(tr('Alias'), alias)),
+        el('div', { className: 'group' }, el('span', { textContent: tr('Icon') }), icons), shownField, pinnedField, this.problem));
     form.oninput = () => { this.problem.hidden = true; };
     // Its own fields, so its keys stay out of the launcher's. Esc, Ctrl+K and Ctrl+, still reach the app.
     form.onkeydown = (e) => {
@@ -272,7 +272,7 @@ const editor = {
       }
     };
     root.replaceChildren(form);
-    ctx.actions([action('check', 'Save Quicklink', 'Ctrl+S', () => this.save())]);
+    ctx.actions([action('check', tr('Save Quicklink'), 'Ctrl+S', () => this.save())]);
     look();
     link.focus();
   },
@@ -280,8 +280,8 @@ const editor = {
   async save() {
     if (this.saving || !this.values) return;
     const draft = this.values(), { ctx } = this;
-    if (!draft.link) return this.fail('Enter a link to open.', this.inputs.link);
-    if (!draft.name) return this.fail('Enter a name for the quicklink.', this.inputs.name);
+    if (!draft.link) return this.fail(tr('Enter a link to open.'), this.inputs.link);
+    if (!draft.name) return this.fail(tr('Enter a name for the quicklink.'), this.inputs.name);
     this.saving = true;
     try {
       const done = await ctx.call('save', draft);
@@ -294,7 +294,7 @@ const editor = {
   back(ctx) {
     if (this.values && !this.asked && JSON.stringify(this.values()) !== this.start) {
       this.asked = true;
-      ctx.status('Not saved yet. Esc again leaves without saving.', true);
+      ctx.status(tr('Not saved yet. Esc again leaves without saving.'), true);
       setTimeout(() => { this.asked = false; }, 4000);
       return true;
     }
@@ -315,15 +315,15 @@ const review = {
     try {
       const { links, skipped } = await ctx.call('import.review');
       if (!links.length) return ctx.open('search');
-      const many = `${links.length} Quicklink${links.length === 1 ? '' : 's'}`;
-      const note = (l) => [l.program && `Opens in ${l.program}`, { path: 'Opens a file or program', network: 'Opens a network location', deeplink: 'Opens another app', unknown: 'Depends on what you fill in' }[l.kind]].filter(Boolean).join(', ');
+      const many = links.length === 1 ? tr('1 Quicklink') : tr`${links.length} Quicklinks`;
+      const note = (l) => [l.program && tr`Opens in ${l.program}`, { path: tr('Opens a file or program'), network: tr('Opens a network location'), deeplink: tr('Opens another app'), unknown: tr('Depends on what you fill in') }[l.kind]].filter(Boolean).join(', ');
       this.list = el('div', { className: 'list', tabIndex: 0 }, ...links.map((l) => el('div', { className: 'row' }, el('span', { className: 'icon' }, drawn(ctx, symbol(l))),
         el('span', { className: 'names' }, el('span', { textContent: l.name }), el('small', { textContent: l.link, title: l.link })), el('span', { className: `accessory${l.kind === 'web' ? '' : ' problem'}`, textContent: note(l) }))));
-      root.replaceChildren(el('div', { className: 'review' }, el('h1', { textContent: `Import ${many}?` }),
-        el('p', { textContent: `Check where they go before you add them.${skipped ? ` ${skipped} already in your library will be skipped.` : ''}` }), this.list));
+      root.replaceChildren(el('div', { className: 'review' }, el('h1', { textContent: tr`Import ${many}?` }),
+        el('p', { textContent: [tr('Check where they go before you add them.'), skipped && tr`${skipped} already in your library will be skipped.`].filter(Boolean).join(' ') }), this.list));
       this.list.focus();
       let busy = false;
-      ctx.actions([action('check', `Import ${many}`, '', async () => {
+      ctx.actions([action('check', tr`Import ${many}`, '', async () => {
         if (busy) return;
         busy = true;
         try { const done = await ctx.call('import.add'); ctx.open('search'); ctx.status(done); } catch (e) { busy = false; ctx.status(message(e), true); }

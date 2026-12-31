@@ -33,12 +33,12 @@ function ask({ title, text, content, focus, yes, danger, symbol, run, closed }) 
     buttons.append(node);
     return node;
   };
-  const cancel = button('Cancel', '', () => close());
+  const cancel = button(tr('Cancel'), '', () => close());
   let busy = false;
   const accept = async () => {
     if (busy) return;
     busy = true;
-    try { await run(); } catch (e) { const said = String(e); problem.textContent = said[0].toUpperCase() + said.slice(1); busy = false; }
+    try { await run(); } catch (e) { const said = tr(String(e)); problem.textContent = said[0].toUpperCase() + said.slice(1); busy = false; }
   };
   const ok = button(yes, danger ? 'danger' : 'main', accept);
   const card = el('div', content ? 'x-card wide' : 'x-card');
@@ -79,12 +79,12 @@ addEventListener('focus', () => dialog?.last.focus());
 // ---- Clipboard
 async function edit(row) {
   const known = await invoke('clip_detail', { id: row.id });
-  if (known?.text == null) return status('That entry is gone.', true);
+  if (known?.text == null) return status(tr('That entry is gone.'), true);
   const field = el('textarea');
   field.value = known.text;
   field.spellcheck = false;
-  field.setAttribute('aria-label', 'Clipboard entry');
-  ask({ title: 'Edit Entry', text: 'Ctrl+Enter saves.', content: field, focus: field, yes: 'Save', run: async () => {
+  field.setAttribute('aria-label', tr('Clipboard entry'));
+  ask({ title: tr('Edit Entry'), text: tr('Ctrl+Enter saves.'), content: field, focus: field, yes: tr('Save'), run: async () => {
     await tool('save', row.id, field.value);
     close();
     await show(row.id);
@@ -101,8 +101,8 @@ async function show(id) {
   if (at() >= 0) select(at());
 }
 const deleteAll = () => ask({
-  title: 'Delete All Entries', text: 'Are you sure you want to delete all clipboard history entries? Pinned entries are kept.',
-  yes: 'Delete All', danger: true, run: async () => { await tool('clear'); close(); await search(); },
+  title: tr('Delete All Entries'), text: tr('Are you sure you want to delete all clipboard history entries? Pinned entries are kept.'),
+  yes: tr('Delete All'), danger: true, run: async () => { await tool('clear'); close(); await search(); },
 });
 
 let looking = false, looks = Promise.resolve();
@@ -206,7 +206,7 @@ niwcast.extras = {
     if (row.id.startsWith('app:')) drag(node, row);
     if (row.id.startsWith('app:') && row.actions.some((a) => a.id === 'quit-app')) {
       node.querySelector('.icon')?.classList.add('running');
-      node.setAttribute('aria-description', 'Running');
+      node.setAttribute('aria-description', tr('Running'));
     }
   },
   /** For `ctx.confirm`. */

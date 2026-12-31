@@ -190,7 +190,7 @@ impl Notes {
 
     pub fn save(&self, id: &str, text: &str) -> Result<(), String> {
         let path = files::inside(&self.folder, id)?;
-        std::fs::create_dir_all(&self.folder).map_err(|e| files::error("create", &self.folder, &e))?;
+        std::fs::create_dir_all(&self.folder).map_err(|e| files::error("Couldn't create {}: {}", &self.folder, &e))?;
         files::save(&path, text)
     }
 
@@ -213,7 +213,7 @@ impl Notes {
         if to.exists() && name.to_lowercase() != id.to_lowercase() {
             return Err("There is already a file with that name.".into());
         }
-        std::fs::rename(&from, &to).map_err(|e| files::error("rename", &from, &e))?;
+        std::fs::rename(&from, &to).map_err(|e| files::error("Couldn't rename {}: {}", &from, &e))?;
         Ok(name)
     }
 

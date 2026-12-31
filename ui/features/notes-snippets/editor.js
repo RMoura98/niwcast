@@ -181,8 +181,8 @@ export function createEditor(parent, { changed, moved, open, sized }) {
   };
 
   const extensions = [
-    parsed, drawing, caret, history(), search({ top: true }), EditorView.lineWrapping, placeholder('Start writing…'),
-    EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note' }),
+    parsed, drawing, caret, history(), search({ top: true }), EditorView.lineWrapping, placeholder(tr('Start writing…')),
+    EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': tr('Note') }),
     Prec.high(keymap.of([
       { key: 'Enter', run: () => act('newline') || insertNewline(view) },
       { key: 'Backspace', run: () => act('deleteBackward') },

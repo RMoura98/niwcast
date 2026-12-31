@@ -39,7 +39,7 @@ function inBlock(block, numbers, open) {
   // From the end, so that earlier places stay where they are.
   for (const [at, found] of [...marks].sort((a, b) => b[0] - a[0])) {
     const { n, from } = nodes.findLast((x) => x.from < at);
-    const sup = el('sup', { className: 'cited' }, ...[...found].sort((a, b) => a[0] - b[0]).map(([number, url]) => el('a', { href: url, title: url, aria: { label: `Source ${number}` }, onclick: (e) => { e.preventDefault(); open(url); } }, number)));
+    const sup = el('sup', { className: 'cited' }, ...[...found].sort((a, b) => a[0] - b[0]).map(([number, url]) => el('a', { href: url, title: url, aria: { label: tr`Source ${number}` }, onclick: (e) => { e.preventDefault(); open(url); } }, number)));
     const link = n.parentElement.closest('a, code');
     if (at - from < n.data.length) n.splitText(at - from);
     (link ?? n).after(sup);

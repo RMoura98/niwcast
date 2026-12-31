@@ -32,6 +32,7 @@ Utf8 "$data/features/settings/local.json" '{"onboarded":true}'
 Utf8 "$data/apps.txt" "ProofProgram`nCalculator`nNotepad"
 $inside = { param($name) (New-Item -ItemType Directory -Force "$made/$name").FullName }
 Utf8 "$data/settings.json" (@{ hotkey = $script:hotkey; defaults = 2; clipboardHistory = $false; appearance = 'dark'; trayIcon = $false; features = @{
+    settings = @{ language = 'en' }
     'files-system' = @{ fileSearchScopes = "$made/files".Replace('/', [IO.Path]::DirectorySeparatorChar) }
     'notes-snippets' = @{ notesFolder = (& $inside 'notes'); snippetsFolder = (& $inside 'snippets') }
 } } | ConvertTo-Json -Depth 5)

@@ -15,6 +15,7 @@ use crate::{
     types::*,
 };
 use serde::{de::DeserializeOwned, Deserialize};
+use niwcast_feature::tr;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -70,8 +71,8 @@ impl Setup {
         let mut on: Vec<String> = App::ALL.iter().filter(|a| config.is_on(a.id())).map(|a| a.title().into()).collect();
         match config.connections.iter().filter(|c| !c.off).count() {
             0 => {}
-            1 => on.push("1 API connection".into()),
-            n => on.push(format!("{n} API connections")),
+            1 => on.push(tr!("1 API connection")),
+            n => on.push(tr!("{0} API connections", n)),
         }
         on.join(", ")
     }

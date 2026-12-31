@@ -1,7 +1,7 @@
 import { api } from './page.js';
 import { el } from './preview.js';
 
-const WORDS = { running: 'Running', succeeded: 'Finished', failed: 'Failed', stopped: 'Stopped' };
+const WORDS = { running: tr('Running'), succeeded: tr('Finished'), failed: tr('Failed'), stopped: tr('Stopped') };
 const button = (name, label, run) => {
   const node = el('button');
   node.type = 'button';
@@ -20,7 +20,7 @@ foot.append(dot, state, ended);
 document.body.append(head, log, foot);
 
 let now = null, revision = 0, timer = 0, loading = false, again = false;
-const say = (text) => { ended.textContent = text; };
+const say = (text) => { ended.textContent = tr(text); };
 /* Colours, and lines that a program redraws. Rules from Tinycast's Tinycast/Features/CustomCommands/UI/TerminalLogView.swift (AGPL-3.0).
    Rust sends whole colour codes only. `plain` in run.rs reads a log by the same rules. */
 let look = { color: 0, bold: false, dim: false }, returned = false;
@@ -83,7 +83,7 @@ async function load() {
   loading = false;
   clearInterval(timer);
   if (!now) {
-    name.textContent = 'No custom command has run yet';
+    name.textContent = tr('No custom command has run yet');
     return tools.replaceChildren();
   }
   now.at = performance.now();
@@ -104,19 +104,19 @@ async function load() {
   if (running) timer = setInterval(tick, 100);
   tick();
 }
-const copy = button('copy', 'Copy Output', async () => {
+const copy = button('copy', tr('Copy Output'), async () => {
   flush();
   try { await navigator.clipboard.writeText(log.textContent); } catch (e) { return say(String(e)); }
   copy.replaceChildren(api.icon('check'));
   setTimeout(() => copy.replaceChildren(api.icon('copy')), 1200);
 });
-const stop = button('stop', 'Stop', () => work('stopCommand', { run: now.run }));
-const rerun = button('refresh', 'Run Again', () => work('rerunCommand'));
+const stop = button('stop', tr('Stop'), () => work('stopCommand', { run: now.run }));
+const rerun = button('refresh', tr('Run Again'), () => work('rerunCommand'));
 function tick() {
   const s = (now.state === 'running' ? now.millis + performance.now() - now.at : now.millis) / 1000;
-  const time = s < 10 ? `${s.toFixed(1)} s` : s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`;
-  const code = now.state === 'failed' && now.exitCode != null ? ` with exit code ${now.exitCode}` : '';
-  state.textContent = `${WORDS[now.state]}${code} · ${time}`;
+  const time = s < 10 ? `${s.toFixed(1)} s` : s < 60 ? `${Math.floor(s)} s` : tr`${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`;
+  const word = now.state === 'failed' && now.exitCode != null ? tr`Failed with exit code ${now.exitCode}` : WORDS[now.state];
+  state.textContent = `${word} · ${time}`;
 }
 api.on('output', (o) => {
   if (loading) { again = true; return; }

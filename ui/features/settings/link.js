@@ -12,7 +12,7 @@ async function draw() {
   if (!link) { ctx.close(); return; }
   const state = await ctx.call('state');
   useTheme(state);
-  await niwcast.language.use(state.language);
+  await niwcast.language.use(state.shownLanguage);
   const known = link.symbol && NIWCAST_ICONS[link.symbol];
   const own = window.niwcast.SHAPES?.[link.symbol];
   const icon = known ? drawing(link.symbol) : own ? ctx.icon(link.symbol) : /^[^\x00-\x7f]/.test(link.symbol) ? raw(link.symbol) : drawing('link');

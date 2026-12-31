@@ -7,7 +7,7 @@ export const el = (tag, props = {}, ...children) => {
   node.append(...children.flat().filter((c) => c != null && c !== false));
   return node;
 };
-export const message = (e) => String(e?.message ?? e);
+export const message = (e) => tr(String(e?.message ?? e));
 
 /** A button that asks once more before it runs. */
 export function sure(label, again, run, props = {}) {
@@ -28,7 +28,7 @@ export function confirm(root, text, label, run) {
   const back = document.activeElement;
   const shade = el('div', { className: 'shade' });
   const close = () => { shade.remove(); back?.focus?.(); };
-  const no = el('button', { type: 'button', onclick: close }, 'Cancel');
+  const no = el('button', { type: 'button', onclick: close }, tr('Cancel'));
   shade.append(el('div', { className: 'pick notice', aria: { role: 'alertdialog', label: text } }, el('p', {}, text),
     el('div', { className: 'buttons' }, no, el('button', { type: 'button', className: 'danger', onclick: () => { close(); run(); } }, label))));
   shade.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } };
@@ -42,11 +42,11 @@ export function day(at) {
   const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const then = new Date(at), now = new Date();
   const days = Math.round((start(now) - start(then)) / 86_400_000);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
+  if (days <= 0) return tr('Today');
+  if (days === 1) return tr('Yesterday');
   // A week starts on Monday here, as Windows' own calendar does in most countries.
-  if (days <= (now.getDay() + 6) % 7) return 'This Week';
-  return then.getMonth() === now.getMonth() && then.getFullYear() === now.getFullYear() ? 'This Month' : 'Earlier';
+  if (days <= (now.getDay() + 6) % 7) return tr('This Week');
+  return then.getMonth() === now.getMonth() && then.getFullYear() === now.getFullYear() ? tr('This Month') : tr('Earlier');
 }
 
 /**
@@ -86,7 +86,7 @@ export function pick(root, { title, items, onPick, onClose, stay = false, icon }
       section = item.section;
       return head ? [head, row] : [row];
     }));
-    if (!shown.length) list.append(el('p', { className: 'none' }, items.length ? 'Nothing matches.' : 'Nothing to choose yet.'));
+    if (!shown.length) list.append(el('p', { className: 'none' }, items.length ? tr('Nothing matches.') : tr('Nothing to choose yet.')));
     mark();
   };
   filter.oninput = () => { at = 0; draw(); };

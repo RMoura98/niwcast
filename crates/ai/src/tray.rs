@@ -8,6 +8,7 @@ use crate::{
     usage::{duration, Window},
     Goto,
 };
+use niwcast_feature::{lang, tr};
 use niwcast_tray::{MenuItem, Picture, Tray, TrayHandler, SIZE};
 use std::{
     path::PathBuf,
@@ -50,7 +51,7 @@ impl UsageTray {
         }
         let plans = self.engine.plans();
         let shown = target(&plans, &lock(&self.pin));
-        let tip = shown.map_or("AI Usage".into(), |(app, w)| format!("{} {}: {}% used", plan_name(app), w.title, w.used.round()));
+        let tip = shown.map_or_else(|| tr!("AI Usage"), |(app, w)| format!("{} {}", plan_name(app), tr!("{0}: {1}% used", lang::tr(&w.title), w.used.round())));
         let mut icon = lock(&self.icon);
         if icon.is_none() {
             let Some(me) = self.me.upgrade() else { return };
@@ -132,44 +133,44 @@ fn menu(plans: &Plans, pin: &str, now: i64) -> Vec<MenuItem> {
         }
         let age = r.at.map(|t| t.elapsed()).unwrap_or_default();
         let note = match () {
-            _ if r.error.is_some() => Some("Couldn't refresh".into()),
-            _ if age >= STALE => Some(format!("Updated {} ago", duration(age.as_millis() as i64))),
+            _ if r.error.is_some() => Some(tr!("Couldn't refresh")),
+            _ if age >= STALE => Some(tr!("Updated {0} ago", duration(age.as_millis() as i64))),
             _ => None,
         };
         items.push(Heading([Some(plan_name(*app).into()), plan.plan.clone(), note].into_iter().flatten().collect::<Vec<String>>().join(" · ")));
         for w in &plan.windows {
-            let reset = w.resets_at.map(|t| if t > now { format!(", resets in {}", duration(t - now)) } else { ", reset due".into() });
-            items.push(Heading(format!("    {}: {}% used{}", w.title, w.used.round(), reset.unwrap_or_default())));
+            let reset = w.resets_at.map(|t| if t > now { format!(", {}", tr!("resets in {0}", duration(t - now))) } else { format!(", {}", tr!("reset due")) });
+            items.push(Heading(format!("    {}{}", tr!("{0}: {1}% used", lang::tr(&w.title), w.used.round()), reset.unwrap_or_default())));
             if let Some(at) = w.runs_out(now) {
-                items.push(Heading(format!("        At this pace, runs out in {}", duration(at - now))));
+                items.push(Heading(format!("        {}", tr!("At this pace, runs out in {0}", duration(at - now)))));
             }
         }
         if let Some((_, count)) = plan.credit {
-            items.push(MenuItem::pick("reset", format!("Reset ChatGPT Limits… ({count} free)")));
+            items.push(MenuItem::pick("reset", tr!("Reset ChatGPT Limits… ({0} free)", count)));
         }
     }
     if items.is_empty() {
         items.push(match plans {
-            [] => MenuItem::pick("providers", "Turn On Claude or Codex…"),
-            _ if plans.iter().any(|(_, r)| r.busy) => Heading("Checking usage…".into()),
-            _ if plans.iter().all(|(_, r)| r.no_limits) => Heading("No plan limits to show".into()),
-            _ => Heading("Couldn't read usage".into()),
+            [] => MenuItem::pick("providers", tr!("Turn On Claude or Codex…")),
+            _ if plans.iter().any(|(_, r)| r.busy) => Heading(tr!("Checking usage…")),
+            _ if plans.iter().all(|(_, r)| r.no_limits) => Heading(tr!("No plan limits to show")),
+            _ => Heading(tr!("Couldn't read usage")),
         });
     }
     items.push(Line);
     if windows(plans).count() > 1 {
         let pinned = windows(plans).any(|(app, w)| key(app, w) == pin);
-        let mut choices = vec![MenuItem::Pick { id: "pin:".into(), label: "Most Used".into(), checked: !pinned }];
+        let mut choices = vec![MenuItem::Pick { id: "pin:".into(), label: tr!("Most Used"), checked: !pinned }];
         for (app, r) in plans.iter().filter(|(_, r)| r.plan.is_some()) {
             choices.extend([Line, Heading(plan_name(*app).into())]);
             choices.extend(r.plan.iter().flat_map(|p| &p.windows).map(|w| {
                 let key = key(*app, w);
-                MenuItem::Pick { checked: key == pin, id: format!("pin:{key}"), label: w.title.clone() }
+                MenuItem::Pick { checked: key == pin, id: format!("pin:{key}"), label: lang::tr(&w.title) }
             }));
         }
-        items.push(Submenu("Show in System Tray".into(), choices));
+        items.push(Submenu(tr!("Show in System Tray"), choices));
     }
-    items.extend([MenuItem::pick("refresh", "Refresh"), MenuItem::pick("settings", "AI Settings…")]);
+    items.extend([MenuItem::pick("refresh", tr!("Refresh")), MenuItem::pick("settings", tr!("AI Settings…"))]);
     items
 }
 

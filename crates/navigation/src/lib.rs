@@ -303,9 +303,9 @@ impl Inner {
             return Err(format!("Couldn’t reach “{name}”. It has closed."));
         }
         // The first one that fails explains the rest.
-        let each = |verb: &str, work: &dyn Fn(&Open) -> Result| {
+        let each = |sentence: &str, work: &dyn Fn(&Open) -> Result| {
             let open = same_app.iter().filter(|w| self.desk.is_open(w));
-            open.map(work).fold(Ok(()), Result::and).map_err(|e| format!("Couldn’t {verb} “{}”: {e}.", window.app))
+            open.map(work).fold(Ok(()), Result::and).map_err(|e| sentence.replacen("{}", &window.app, 1).replacen("{}", &e.to_string(), 1))
         };
         match action {
             "open" => {
@@ -327,12 +327,12 @@ impl Inner {
             }
             // Windows has no hidden apps, so their windows go to the taskbar.
             "hide" => {
-                each("hide", &|w| if w.minimized { Ok(()) } else { self.desk.minimize(w) })?;
+                each("Couldn’t hide “{}”: {}.", &|w| if w.minimized { Ok(()) } else { self.desk.minimize(w) })?;
                 self.host.hide_panel();
                 Ok(json!("close"))
             }
             // The rows leave when the windows do, so an app that asks about unsaved work keeps them.
-            "quit" => each("quit", &|w| self.desk.close(w)).map(|_| json!("refresh")),
+            "quit" => each("Couldn’t quit “{}”: {}.", &|w| self.desk.close(w)).map(|_| json!("refresh")),
             _ => Err("Unknown action.".into()),
         }
     }

@@ -2,9 +2,9 @@
 //! Ported from Tinycast (AGPL-3.0), Tinycast/Features/Widgets: Model/Flight*.swift and Service/FlightTracker.swift.
 //! Tinycast asks its own server. This asks AeroDataBox directly with the person's own key.
 use crate::calendar::{model::Time, offline};
-use chrono::{NaiveDateTime, TimeDelta, Utc};
+use chrono::{Datelike, NaiveDateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
-use niwcast_feature::Value;
+use niwcast_feature::{lang, tr, Value};
 use serde::Serialize;
 use std::{collections::HashMap, sync::Mutex};
 
@@ -93,9 +93,9 @@ impl Stop {
     }
 
     fn facilities(&self) -> Option<String> {
-        let parts: Vec<String> = [("Gate", &self.gate), ("Terminal", &self.terminal)]
+        let parts: Vec<String> = [self.gate.as_ref().map(|g| tr!("Gate {0}", g)), self.terminal.as_ref().map(|t| tr!("Terminal {0}", t))]
             .into_iter()
-            .filter_map(|(label, v)| Some(format!("{label} {}", v.as_ref()?)))
+            .flatten()
             .collect();
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
@@ -104,15 +104,20 @@ impl Stop {
     fn clock(&self, time: Time, now: Time, h24: bool) -> String {
         let zone = self.zone.unwrap_or(Tz::UTC);
         let (local, today) = (time.with_timezone(&zone), now.with_timezone(&zone));
-        let day = if local.date_naive() == today.date_naive() { String::new() } else { local.format("%a ").to_string() };
+        let day = if local.date_naive() == today.date_naive() { String::new() } else { format!("{} ", weekday(local)) };
         let mark = if self.zone.is_none() { " UTC" } else { "" };
         format!("{day}{}{mark}", crate::calendar::model::clock(time, zone, h24))
     }
 
     fn stamp(&self, time: Time, h24: bool) -> String {
         let local = time.with_timezone(&self.zone.unwrap_or(Tz::UTC));
-        local.format(if h24 { "%a, %b %-d %Y, %H:%M %Z" } else { "%a, %b %-d %Y, %-I:%M %p %Z" }).to_string()
+        let rest = local.format(if h24 { "%Y, %H:%M %Z" } else { "%Y, %-I:%M %p %Z" });
+        format!("{}, {} {rest}", weekday(local), lang::date(local.month(), local.day()))
     }
+}
+
+fn weekday(day: impl Datelike) -> &'static str {
+    lang::weekday(day.weekday().num_days_from_monday(), false)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -303,9 +308,9 @@ impl Tracker {
 fn length(d: TimeDelta) -> String {
     let m = d.num_minutes().max(1);
     match (m / 60, m % 60) {
-        (0, m) => format!("{m}m"),
-        (h, 0) => format!("{h}h"),
-        (h, m) => format!("{h}h {m}m"),
+        (0, m) => tr!("{0}m", m),
+        (h, 0) => tr!("{0}h", h),
+        (h, m) => tr!("{0}h {1}m", h, m),
     }
 }
 
@@ -313,23 +318,23 @@ fn length(d: TimeDelta) -> String {
 pub fn view(r: &Route, asked: &str, now: Time, h24: bool) -> Value {
     let dep = r.from.time().map(|t| r.from.clock(t, now, h24));
     let arr = r.to.time().map(|t| r.to.clock(t, now, h24));
-    let departure = dep.as_ref().map(|t| format!("Dep {t}"));
-    let arrival = arr.as_ref().map(|t| format!("{} {t}", if r.phase == Phase::InFlight { "ETA" } else { "Arr" }));
+    let departure = dep.as_ref().map(|t| tr!("Dep {0}", t));
+    let arrival = arr.as_ref().map(|t| if r.phase == Phase::InFlight { tr!("ETA {0}", t) } else { tr!("Arr {0}", t) });
     let arriving = matches!(r.phase, Phase::InFlight | Phase::Landed);
     let location = if arriving { &r.to } else { &r.from }.facilities();
-    let title = r.phase.title().to_string();
+    let title = lang::tr(r.phase.title());
     // `extra` is for a card with room for a third part.
     let mut extra = None;
     let (status, detail) = match r.phase {
-        Phase::Scheduled => (dep.as_ref().map_or(title, |t| format!("Departs {t}")), location.clone()),
+        Phase::Scheduled => (dep.as_ref().map_or(title, |t| tr!("Departs {0}", t)), location.clone()),
         Phase::Boarding => {
             extra = location.as_ref().and(departure.clone());
             (title, location.clone().or(departure.clone()))
         }
         Phase::GateClosed => {
             extra = departure.clone();
-            let status = r.from.gate.as_ref().map_or(title, |g| format!("Gate {g} closed"));
-            (status, r.from.terminal.as_ref().map(|t| format!("Terminal {t}")))
+            let status = r.from.gate.as_ref().map_or(title, |g| tr!("Gate {0} closed", g));
+            (status, r.from.terminal.as_ref().map(|t| tr!("Terminal {0}", t)))
         }
         Phase::Delayed => {
             extra = location.clone();
@@ -342,26 +347,26 @@ pub fn view(r: &Route, asked: &str, now: Time, h24: bool) -> Value {
         Phase::Landed => match (&arr, r.to.revised) {
             (Some(t), Some(_)) => {
                 extra = location.clone();
-                (format!("Landed {t}"), None)
+                (tr!("Landed {0}", t), None)
             }
             _ => (title, location.clone()),
         },
-        Phase::Cancelled => (title, Some("Check airline".into())),
+        Phase::Cancelled => (title, Some(tr!("Check airline"))),
         Phase::Unknown => match dep.as_ref() {
-            Some(t) => (format!("Departure {t}"), arrival.clone().or(location.clone())),
+            Some(t) => (tr!("Departure {0}", t), arrival.clone().or(location.clone())),
             None => (arrival.clone().unwrap_or(title), location.clone()),
         },
     };
-    let gate = r.from.gate.as_ref().filter(|_| matches!(r.phase, Phase::Boarding | Phase::Scheduled)).map(|g| format!("Gate {g}"));
+    let gate = r.from.gate.as_ref().filter(|_| matches!(r.phase, Phase::Boarding | Phase::Scheduled)).map(|g| tr!("Gate {0}", g));
     let progress = r.progress(now);
-    let remaining = r.to.time().filter(|t| progress.is_some() && *t > now).map(|t| format!("{} left", length(t - now)));
+    let remaining = r.to.time().filter(|t| progress.is_some() && *t > now).map(|t| tr!("{0} left", length(t - now)));
     let end = |s: &Stop| {
         niwcast_feature::json!({
             "code": s.code, "name": s.name, "facilities": s.facilities(), "stamp": s.time().map(|t| s.stamp(t, h24)),
         })
     };
     niwcast_feature::json!({
-        "number": r.number.as_deref().unwrap_or(asked), "phase": r.phase, "phaseTitle": r.phase.title(),
+        "number": r.number.as_deref().unwrap_or(asked), "phase": r.phase, "phaseTitle": lang::tr(r.phase.title()),
         "status": status, "detail": detail, "extra": extra, "gate": gate, "delay": r.delay().map(|d| format!("+{}", length(d))),
         "departure": departure, "arrival": arrival, "location": location, "progress": progress, "remaining": remaining,
         "from": end(&r.from), "to": end(&r.to), "duration": r.duration().map(length),

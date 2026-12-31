@@ -4,7 +4,7 @@ import { el } from './dom.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const number = (n) => n.toLocaleString();
-const bytes = (n) => (n < 1000 ? `${n} bytes` : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} KB`);
+const bytes = (n) => (n < 1000 ? tr`${n} bytes` : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} KB`);
 
 export class Gauge {
   constructor() {
@@ -33,26 +33,26 @@ export class Gauge {
     const level = full >= 1 ? 2 : full >= 0.8 ? 1 : 0, percent = `${Math.round(full * 100)}%`;
     this.ring.className = `gauge level${level}`;
     this.fill.setAttribute('stroke-dasharray', `${Math.min(100, full * 100)} 100`);
-    this.ring.setAttribute('aria-label', `Context ${percent}, ${context.sent} of ${context.total} messages sent`);
+    this.ring.setAttribute('aria-label', tr`Context ${percent}, ${context.sent} of ${context.total} messages sent`);
     const row = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
     const bar = el('i');
     bar.style.width = `${Math.min(100, full * 100)}%`;
     const tools = c.scope.enabled && c.model?.can.tools && prefs.mcpEnabled ? servers.filter((s) => s.server.enabled && !c.scope.excluded.includes(s.server.slug)).length : 0;
     this.card.className = `context limit level${level}`;
     this.card.replaceChildren(
-      el('div', { className: 'limit-top' }, el('b', {}, 'Context'), el('b', {}, percent)), el('div', { className: 'track' }, bar),
-      context.sent < context.total && el('p', { className: 'error' }, 'The oldest messages are no longer sent to the model.'),
-      el('h3', {}, 'Tokens'),
+      el('div', { className: 'limit-top' }, el('b', {}, tr('Context')), el('b', {}, percent)), el('div', { className: 'track' }, bar),
+      context.sent < context.total && el('p', { className: 'error' }, tr('The oldest messages are no longer sent to the model.')),
+      el('h3', {}, tr('Tokens')),
       el('dl', {}, ...(u ? [
-        row('In context', u.contextWindow ? `${number(held)} of ${number(u.contextWindow)}` : number(held)),
-        row('Input', `${number(input)}${u.cachedInputTokens ? ` · ${number(u.cachedInputTokens)} cached` : ''}`),
-        row('Output', `${number(u.outputTokens ?? 0)}${u.reasoningTokens ? ` · ${number(u.reasoningTokens)} thinking` : ''}`),
-        ...(u.costUsd ? [row('Cost', `$${u.costUsd.toPrecision(2)}`)] : [])] : [row('Last reply', 'Not reported yet')])),
-      el('h3', {}, 'Next message'),
-      el('dl', {}, row('Model', c.model?.name ?? 'None'), row('History', `${bytes(context.bytes)} of ${bytes(context.budget)}`), row('Messages', `${context.sent} of ${context.total}`),
-        ...(chat.files.length ? [row('Attached', `${chat.files.length} · ${bytes(chat.files.reduce((n, f) => n + f.data.length * 3 / 4, 0) | 0)}`)] : []),
-        row('System prompt', c.preset || prefs.systemPromptEnabled ? 'On' : 'Off'), row('Web search', prefs.webSearch && c.model?.can.webSearch ? 'On' : 'Off'),
-        row('MCP servers', tools ? `${tools} in reach` : 'None')));
+        row(tr('In context'), u.contextWindow ? tr`${number(held)} of ${number(u.contextWindow)}` : number(held)),
+        row(tr('Input'), [number(input), u.cachedInputTokens && tr`${number(u.cachedInputTokens)} cached`].filter(Boolean).join(' · ')),
+        row(tr('Output'), [number(u.outputTokens ?? 0), u.reasoningTokens && tr`${number(u.reasoningTokens)} thinking`].filter(Boolean).join(' · ')),
+        ...(u.costUsd ? [row(tr('Cost'), `$${u.costUsd.toPrecision(2)}`)] : [])] : [row(tr('Last reply'), tr('Not reported yet'))])),
+      el('h3', {}, tr('Next message')),
+      el('dl', {}, row(tr('Model'), c.model?.name ?? tr('None')), row(tr('History'), tr`${bytes(context.bytes)} of ${bytes(context.budget)}`), row(tr('Messages'), tr`${context.sent} of ${context.total}`),
+        ...(chat.files.length ? [row(tr('Attached'), `${chat.files.length} · ${bytes(chat.files.reduce((n, f) => n + f.data.length * 3 / 4, 0) | 0)}`)] : []),
+        row(tr('System prompt'), c.preset || prefs.systemPromptEnabled ? tr('On') : tr('Off')), row(tr('Web search'), prefs.webSearch && c.model?.can.webSearch ? tr('On') : tr('Off')),
+        row(tr('MCP servers'), tools ? tr`${tools} in reach` : tr('None'))));
     [...this.card.childNodes].filter((n) => n.nodeType === 3).forEach((n) => n.remove());
   }
 }

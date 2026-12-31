@@ -10,7 +10,7 @@ window.__TAURI__.event.listen('toast', ({ payload }) => {
   mark.setAttribute('aria-hidden', 'true');
   line.setAttribute('d', MARKS[payload.tone] ?? MARKS.info);
   mark.append(line);
-  text.textContent = payload.message;
+  text.textContent = tr(payload.message);
   box.className = MARKS[payload.tone] ? payload.tone : 'info';
   box.replaceChildren(mark, text);
   box.hidden = false;

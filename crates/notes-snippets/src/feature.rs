@@ -674,7 +674,7 @@ impl Feature for NotesSnippets {
         let Some(term) = term.filter(|t| !t.is_empty()) else { return vec![] };
         vec![Row {
             id: format!("define:{term}"),
-            title: format!("Define “{term}”"),
+            title: tr!("Define “{0}”", term),
             accessory: "Dictionary".into(),
             section: "Dictionary".into(),
             symbol: "text".into(),

@@ -17,7 +17,7 @@ mod settings;
 mod shell;
 
 use crate::{features::Features, log::Log, results::Results, settings::Settings};
-use niwcast_feature::{Outcome, Row, Values};
+use niwcast_feature::{lang, Outcome, Row, Values};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -98,8 +98,9 @@ fn info(app: AppHandle, state: State<App>) -> Value {
     let known: Vec<_> = state.results.own_commands().into_iter().map(|c| (format!("cmd:{}", c.id), c)).chain(state.features.commands()).collect();
     let bar = [&settings.bar_button1, &settings.bar_button2, &settings.bar_button3, &settings.bar_button4];
     let bar = bar.into_iter().filter_map(|wanted| known.iter().find(|(id, _)| id == wanted));
-    let bar: Vec<Value> = bar.map(|(id, c)| json!({ "id": id, "title": c.title, "symbol": c.symbol })).collect();
+    let bar: Vec<Value> = bar.map(|(id, c)| json!({ "id": id, "title": results::shown_names(id, c).0, "symbol": c.symbol })).collect();
     json!({
+        "language": lang::code(),
         "appearance": settings.appearance,
         "compact": settings.is_compact(),
         "compactWidgets": settings.compact_widgets,
@@ -286,7 +287,7 @@ fn tray_menu(app: &AppHandle, clipboard: bool) -> tauri::Result<Menu<tauri::Wry>
         match (shown, id) {
             (false, _) => {}
             (_, "") => menu.append(&PredefinedMenuItem::separator(app)?)?,
-            _ => menu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?,
+            _ => menu.append(&MenuItem::with_id(app, id, lang::tr(title), true, None::<&str>)?)?,
         }
     }
     Ok(menu)

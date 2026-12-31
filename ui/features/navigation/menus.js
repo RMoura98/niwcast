@@ -8,15 +8,15 @@ const el = (tag, cls, ...children) => {
 };
 
 export const menus = {
-  placeholder: 'Search menu bar items...',
+  placeholder: tr('Search menu bar items...'),
   mount(root, ctx) {
     Object.assign(this, { root, ctx, text: '', list: null, shown: [], at: 0, ticket: 0 });
-    root.append(el('p', 'empty', 'Reading menu…'));
+    root.append(el('p', 'empty', tr('Reading menu…')));
     ctx.call('menus.load').then((list) => {
       if (this.ctx !== ctx) return void (list.turn && ctx.call('menus.forget', { turn: list.turn }).catch(() => {})); // Closed meanwhile.
       this.list = list;
       return this.filter();
-    }).catch((e) => { if (this.ctx === ctx) root.replaceChildren(el('p', 'empty', String(e?.message ?? e))); });
+    }).catch((e) => { if (this.ctx === ctx) root.replaceChildren(el('p', 'empty', tr(String(e?.message ?? e)))); });
   },
   unmount() {
     if (this.list?.turn) this.ctx.call('menus.forget', { turn: this.list.turn }).catch(() => {});
@@ -40,14 +40,14 @@ export const menus = {
     const { root, list, shown } = this;
     if (!shown.length) {
       const hint = !list.items.length && list.hint;
-      root.replaceChildren(el('div', 'empty', el('span', '', list.message ?? `No menu items found in ${list.name}`), hint && el('small', '', hint)));
+      root.replaceChildren(el('div', 'empty', el('span', '', tr(list.message) ?? tr`No menu items found in ${list.name}`), hint && el('small', '', tr(hint))));
       return this.ctx.actions([]);
     }
     const box = el('div', 'menu-items'), count = new Map();
     box.setAttribute('role', 'listbox');
-    const section = (item) => (searching ? 'Results' : item.parents[0] ?? list.name);
+    const section = (item) => (searching ? tr('Results') : item.parents[0] ?? list.name);
     for (const i of shown) count.set(section(list.items[i]), (count.get(section(list.items[i])) ?? 0) + 1);
-    if (list.note) box.append(el('p', 'note', list.note));
+    if (list.note) box.append(el('p', 'note', tr(list.note)));
     let last = null;
     this.rows = shown.map((i, n) => {
       const item = list.items[i], title = section(item);
@@ -55,7 +55,7 @@ export const menus = {
       last = title;
       const path = (searching ? item.parents : item.parents.slice(1)).join(' → ');
       const row = el('div', 'row', this.icon(), el('span', 'title', item.title), path && el('span', 'path', path),
-        item.opens && el('span', 'accessory', 'Opens menu'),
+        item.opens && el('span', 'accessory', tr('Opens menu')),
         item.keys.length > 0 && el('span', 'keys', ...item.keys.map((k) => el('kbd', '', k))));
       row.setAttribute('role', 'option');
       row.title = [...item.parents, item.title].join(' → ');
@@ -78,7 +78,7 @@ export const menus = {
     this.rows[n].setAttribute('aria-selected', 'true');
     if (n === 0) this.root.firstChild.scrollTop = 0; else this.rows[n].scrollIntoView({ block: 'nearest' });
     const { opens } = this.list.items[this.shown[n]];
-    this.ctx.actions([{ id: 'menu', label: opens ? 'Open Menu' : 'Activate Menu Item', keys: ['Enter'], run: () => this.activate() }]);
+    this.ctx.actions([{ id: 'menu', label: opens ? tr('Open Menu') : tr('Activate Menu Item'), keys: ['Enter'], run: () => this.activate() }]);
   },
   activate() {
     const index = this.shown[this.at], { ctx } = this;

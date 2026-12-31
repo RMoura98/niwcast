@@ -7,7 +7,7 @@ use crate::{
     settings::Settings,
     text::{self, Context},
 };
-use niwcast_feature::Result;
+use niwcast_feature::{lang, tr, Result};
 use std::{
     sync::{
         mpsc::{channel, Receiver, RecvTimeoutError, Sender},
@@ -339,7 +339,7 @@ impl<O: Outside, M: Microphone> Session<O, M> {
         if destination.copies() || problem.is_some() {
             // Tinycast drops the text when a paste fails. Here it is kept, so nobody has to say it again.
             match (self.outside.copy(&all), problem) {
-                (Ok(()), Some(p)) => self.outside.message(&format!("{p} Your dictation is on the clipboard.")),
+                (Ok(()), Some(p)) => self.outside.message(&format!("{} {}", lang::tr(&p), tr!("Your dictation is on the clipboard."))),
                 (Err(e), _) => self.outside.message(&e),
                 (Ok(()), None) => {}
             }

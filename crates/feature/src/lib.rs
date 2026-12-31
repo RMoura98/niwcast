@@ -1,5 +1,7 @@
 //! What a Niwcast feature gives the app ([`Feature`]) and gets from it ([`Host`]).
 //! No Tauri here, so a feature crate builds and tests on its own.
+pub mod lang;
+
 use serde::{Deserialize, Serialize};
 pub use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};

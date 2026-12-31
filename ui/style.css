@@ -161,8 +161,8 @@ body.digits .accessory:has(+ .digit) { display: none; }
 [data-theme=light] #status.error { color: #b91c1c; }
 kbd { font: 500 11px/16px Inter, "Segoe UI", sans-serif; min-width: 18px; height: 18px; padding: 0 4px; text-align: center; color: var(--dim); border: 1px solid rgb(var(--ink) / .2); border-radius: 4px; }
 
-#menu { position: absolute; z-index: 3; bottom: 46px; width: 320px; background: var(--raised); border: 1px solid rgb(var(--ink) / .2); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .4); overflow: hidden; transform-origin: bottom right; }
-#menu.left { width: 276px; transform-origin: bottom left; }
+#menu { position: absolute; z-index: 3; bottom: 46px; width: max-content; min-width: 320px; max-width: min(460px, calc(100vw - 16px)); background: var(--raised); border: 1px solid rgb(var(--ink) / .2); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .4); overflow: hidden; transform-origin: bottom right; }
+#menu.left { min-width: 276px; transform-origin: bottom left; }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-still]) #panel.enter { animation: panel-in .18s cubic-bezier(.2, 0, 0, 1); }
   :root:not([data-still]) #menu { animation: menu-in .12s ease-out; }
@@ -171,13 +171,13 @@ kbd { font: 500 11px/16px Inter, "Segoe UI", sans-serif; min-width: 18px; height
 @keyframes panel-in { from { opacity: 0; transform: scale(.98); } }
 @keyframes menu-in { from { opacity: 0; transform: scale(.95); } }
 @keyframes menu-out { to { opacity: 0; transform: scale(.97); } }
-#menu.top { top: 54px; right: 12px; bottom: auto; width: 220px; transform-origin: top right; }
+#menu.top { top: 54px; right: 12px; bottom: auto; min-width: 220px; transform-origin: top right; }
 #menu.top #menu-query { position: fixed; top: 0; opacity: 0; pointer-events: none; }
-#menu.choice { right: auto; }
+#menu.choice { right: auto; width: 220px; }
 #menu .keys svg { width: 14px; height: 14px; }
 #menu.left { left: 8px; } #menu.right { right: 8px; }
 #menu-list { padding: 6px; max-height: 292px; overflow-y: auto; }
-#menu h2 { padding: 5px 8px; }
+#menu h2 { padding: 5px 8px; width: 0; min-width: 100%; }
 #menu .row { height: 36px; gap: 8px; border-radius: 6px; margin-top: 1px; }
 #menu hr { height: 1px; margin: 6px 8px; border: 0; background: var(--line); }
 #menu .destructive { color: #ff6961; }

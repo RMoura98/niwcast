@@ -8,9 +8,9 @@ const video = h('video');
 video.muted = true;
 video.playsInline = true;
 const REASONS = {
-  NotAllowedError: 'Niwcast can’t use the camera. Allow it in Windows Settings, Privacy & security, Camera, then open this again.',
-  NotFoundError: 'No camera found. Connect one and open this again.',
-  NotReadableError: 'Another app is using the camera. Close it there and open this again.',
+  NotAllowedError: tr('Niwcast can’t use the camera. Allow it in Windows Settings, Privacy & security, Camera, then open this again.'),
+  NotFoundError: tr('No camera found. Connect one and open this again.'),
+  NotReadableError: tr('Another app is using the camera. Close it there and open this again.'),
 };
 let info, stream, cameras = [], problem = '', shown = false, closing = false, busy = false, opened = 0;
 const remembered = (key) => { try { return localStorage.getItem(`camera.${key}`); } catch { return null; } };
@@ -40,7 +40,7 @@ async function startCamera(id) {
     if (closing) return next.getTracks().forEach((t) => t.stop());
     stream = next;
     const [track] = stream.getVideoTracks();
-    track.onended = () => { stopCamera(); problem = 'The camera was disconnected.'; render(); };
+    track.onended = () => { stopCamera(); problem = tr('The camera was disconnected.'); render(); };
     video.srcObject = stream;
     await video.play();
     problem = '';
@@ -48,7 +48,7 @@ async function startCamera(id) {
     cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
   } catch (e) {
     stopCamera();
-    problem = REASONS[e.name] ?? 'The camera didn’t start. Open this again to retry.';
+    problem = REASONS[e.name] ?? tr('The camera didn’t start. Open this again to retry.');
   }
   render();
   show();
@@ -80,7 +80,7 @@ async function takePhoto() {
 
 const untilStart = () => {
   const m = Math.ceil((info.start - Date.now()) / 60_000);
-  return m > 0 ? `in ${m} min` : 'Now';
+  return m > 0 ? tr`in ${m} min` : tr('Now');
 };
 function render() {
   if (closing) return;
@@ -91,16 +91,16 @@ function render() {
     return b;
   };
   const join = info.mode === 'join';
-  const mirror = button('Mirror', '', '', () => { mirrored = !mirrored; remember('mirrored', mirrored); render(); });
+  const mirror = button(tr('Mirror'), '', '', () => { mirrored = !mirrored; remember('mirrored', mirrored); render(); });
   mirror.setAttribute('aria-pressed', String(mirrored));
   video.classList.toggle('mirrored', mirrored);
-  const stage = info.camera ? h('div', 'cw-stage', stream ? video : h('p', '', problem || 'Starting the camera…'))
-    : h('div', 'cw-ask', h('b', '', `Join ${info.title}?`), h('span', '', `${untilStart()} · ${info.when} · ${info.provider}`));
+  const stage = info.camera ? h('div', 'cw-stage', stream ? video : h('p', '', problem || tr('Starting the camera…')))
+    : h('div', 'cw-ask', h('b', '', tr`Join ${info.title}?`), h('span', '', `${untilStart()} · ${info.when} · ${info.provider}`));
   const live = info.camera && stream;
-  root.replaceChildren(stage, h('div', 'cw-controls', live ? mirror : null, live && cameras.length > 1 ? button('Switch Camera', '', '', switchCamera) : null,
+  root.replaceChildren(stage, h('div', 'cw-controls', live ? mirror : null, live && cameras.length > 1 ? button(tr('Switch Camera'), '', '', switchCamera) : null,
     h('span', 'gap', join && info.camera ? `${info.title} · ${untilStart()}` : ''),
-    button(join ? 'Not Now' : 'Close', 'Esc', '', () => finish()),
-    join ? button('Join', '↵', 'main', () => finish(true)) : live ? button('Take Photo', '↵', 'main', takePhoto) : null));
+    button(join ? tr('Not Now') : tr('Close'), 'Esc', '', () => finish()),
+    join ? button(tr('Join'), '↵', 'main', () => finish(true)) : live ? button(tr('Take Photo'), '↵', 'main', takePhoto) : null));
   if (live && video.paused) video.play().catch(() => {});
 }
 

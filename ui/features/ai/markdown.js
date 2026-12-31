@@ -66,7 +66,7 @@ export function render(text, { open, copy }, depth = 0) {
       const code = body.join('\n');
       const language = fence[3].trim().split(/\s/)[0];
       out.push(el('div', { className: 'code' },
-        el('div', { className: 'code-top' }, el('span', {}, language || 'text'), el('button', { type: 'button', onclick: () => copy(code) }, 'Copy')),
+        el('div', { className: 'code-top' }, el('span', {}, language || 'text'), el('button', { type: 'button', onclick: () => copy(code) }, tr('Copy'))),
         el('pre', { tabIndex: 0 }, el('code', {}, highlight(code, language).map(([kind, t]) => (kind ? el('span', { className: `c-${kind}` }, t) : t))))));
       continue;
     }

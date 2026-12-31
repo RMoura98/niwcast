@@ -9,11 +9,11 @@ const icon = el('span', { className: 'sheet-icon', ...drag });
 const title = el('h1', drag);
 const said = el('span', { className: 'said', aria: { role: 'status' } });
 const text = el('div', { className: 'answer', tabIndex: 0 });
-const language = el('select', { hidden: true, aria: { label: 'Translate to' }, onchange: () => { run('quickRetry', { language: language.value }); text.focus(); } });
+const language = el('select', { hidden: true, aria: { label: tr('Translate to') }, onchange: () => { run('quickRetry', { language: language.value }); text.focus(); } });
 const button = (label, key, onclick, className = '') => el('button', { type: 'button', className, onclick }, label, key && el('kbd', {}, key));
-const retry = button('Try Again', 'Ctrl+R', () => run('quickRetry'));
-const copy = button('Copy', 'Ctrl+C', () => run('quickCopy', {}, 'Copied'));
-const replace = button('Replace', '↵', () => run('quickReplace'), 'main');
+const retry = button(tr('Try Again'), 'Ctrl+R', () => run('quickRetry'));
+const copy = button(tr('Copy'), 'Ctrl+C', () => run('quickCopy', {}, tr('Copied')));
+const replace = button(tr('Replace'), '↵', () => run('quickReplace'), 'main');
 let now = null, closing = false;
 
 async function run(method, args = {}, done = '') {
@@ -30,9 +30,8 @@ function draw(q) {
   if (!q) return;
   if (now?.symbol !== q.symbol) icon.replaceChildren(ctx.icon(q.symbol));
   now = q;
-  title.textContent = q.title;
-  document.title = q.title;
-  said.textContent = q.busy && q.text ? q.progress : q.same ? 'Nothing to change' : '';
+  title.textContent = document.title = tr(q.title);
+  said.textContent = q.busy && q.text ? tr(q.progress) : q.same ? tr('Nothing to change') : '';
   said.classList.remove('error');
   const ready = !q.busy && !q.error;
   replace.disabled = !ready;
@@ -40,10 +39,10 @@ function draw(q) {
   retry.hidden = q.busy;
   language.hidden = q.language == null;
   if (q.language != null) language.value = q.language;
-  const parts = q.error ? [el('p', { className: 'error' }, q.error)]
-    : q.busy && !q.text ? [el('p', { className: 'working' }, el('i', { className: 'spin' }), 'Working…')]
+  const parts = q.error ? [el('p', { className: 'error' }, tr(q.error))]
+    : q.busy && !q.text ? [el('p', { className: 'working' }, el('i', { className: 'spin' }), tr('Working…'))]
       : q.diff ? [el('p', { className: 'diff' }, ...q.diff.map(([kind, t]) => el({ '=': 'span', '-': 'del', '+': 'ins' }[kind], {}, t)))]
-        : q.markdown ? render(q.text, { open: (url) => run('openLink', { url }), copy: (t) => run('copyText', { text: t }, 'Copied') })
+        : q.markdown ? render(q.text, { open: (url) => run('openLink', { url }), copy: (t) => run('copyText', { text: t }, tr('Copied')) })
           : [el('p', { className: 'plain' }, q.text)];
   text.className = `answer ${q.markdown && !q.error ? 'md' : ''}`;
   text.replaceChildren(...parts);
@@ -51,7 +50,7 @@ function draw(q) {
 
 const sheet = el('div', { className: 'sheet' },
   el('div', { className: 'sheet-top', ...drag }, icon, title, language),
-  text, el('div', { className: 'bottom' }, said, button('Dismiss', 'Esc', close), retry, copy, replace));
+  text, el('div', { className: 'bottom' }, said, button(tr('Dismiss'), 'Esc', close), retry, copy, replace));
 document.body.append(sheet);
 // The window grows with the text, from its top left corner.
 ctx.fit?.(sheet);
@@ -73,7 +72,7 @@ addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus() && do
 
 ctx.on('quick', draw);
 ctx.call('setup').then((s) => {
-  language.append(el('option', { value: '' }, 'Same as this PC'), ...s.languages.map(([id, name]) => el('option', { value: id }, name)));
+  language.append(el('option', { value: '' }, tr('Same as this PC')), ...s.languages.map(([id, name]) => el('option', { value: id }, tr(name))));
   if (now?.language != null) language.value = now.language;
 }).catch(() => {});
 ctx.call('quick').then(draw).then(() => text.focus());

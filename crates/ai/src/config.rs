@@ -139,7 +139,10 @@ pub fn symbol(name: &str) -> String {
 
 /// Checks a name and instructions the way both presets and quick actions need.
 pub fn named(name: &str, instructions: &str, what: &str) -> Result<(String, String), String> {
-    let name = non_empty(name).ok_or(format!("Give the {what} a name."))?;
+    let name = non_empty(name).ok_or(match what {
+        "preset" => "Give the preset a name.",
+        _ => "Give the action a name.",
+    })?;
     if name.chars().any(char::is_control) {
         return Err("The name contains a character Niwcast can't store.".into());
     }

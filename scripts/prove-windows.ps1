@@ -17,7 +17,10 @@ function Click($x, $y) { [Win]::Move($x, $y); Start-Sleep -Milliseconds 150; [Wi
 function Start-App($settings, $local = '{"onboarded":true}') {
     if ($script:proc) { $script:proc | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 700 }
     Remove-Item "$data/settings.json" -ErrorAction SilentlyContinue
-    if ($settings) { [IO.File]::WriteAllText("$data/settings.json", $settings) }
+    # The checks look for English, whatever Windows speaks.
+    $json = if ($settings) { $settings | ConvertFrom-Json } else { New-Object PSObject }
+    $json | Add-Member features @{ settings = @{ language = 'en' } } -Force
+    [IO.File]::WriteAllText("$data/settings.json", ($json | ConvertTo-Json -Depth 5))
     [IO.File]::WriteAllText("$data/features/settings/local.json", $local)
     Start-Copy
 }

@@ -432,7 +432,7 @@ impl Feature for Dictation {
                 Row {
                     id: m.id.into(),
                     title: m.name(),
-                    subtitle: format!("{}. {}", m.languages, m.summary),
+                    subtitle: format!("{}. {}", lang::tr(m.languages), lang::tr(m.summary)),
                     accessory,
                     symbol: "mic".into(),
                     actions,

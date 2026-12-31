@@ -1,6 +1,7 @@
 //! Snippets are Markdown files with a small header, in one folder.
 //! Ported from Tinycast (AGPL-3.0): Tinycast/Features/Snippets/Model/{SnippetMarkdownSerializer,SnippetRepository}.swift
 use crate::{files, fold, template::Source};
+use niwcast_feature::{lang, tr};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -80,11 +81,11 @@ pub fn parse(content: &str, file: &str) -> Result<Snippet, String> {
         if line.trim().is_empty() {
             continue;
         }
-        let fail = |why: &str| format!("Line {}: {why}", i + 2);
+        let fail = |why: &str| tr!("Line {0}: {1}", i + 2, lang::tr(why));
         let (key, value) = line.split_once(':').ok_or_else(|| fail("expected a name and a value separated by ':'."))?;
         let (key, value) = (key.trim().to_lowercase(), value.trim());
         if seen.contains(&key) {
-            return Err(fail(&format!("'{key}' is there twice.")));
+            return Err(fail(&tr!("'{0}' is there twice.", key)));
         }
         let flag = || match value {
             "true" => Ok(true),
@@ -102,7 +103,7 @@ pub fn parse(content: &str, file: &str) -> Result<Snippet, String> {
             "enabled" => snippet.enabled = flag()?,
             "show_confirmation" => snippet.show_confirmation = flag()?,
             "pinned" => snippet.pinned = flag()?,
-            _ => return Err(fail(&format!("'{key}' isn't a snippet setting."))),
+            _ => return Err(fail(&tr!("'{0}' isn't a snippet setting.", key))),
         }
         seen.push(key);
     }
@@ -262,7 +263,7 @@ impl Library {
         }
         let content = serialize(&snippet);
         if !path.exists() || files::read(&path)? != content {
-            std::fs::create_dir_all(&self.folder).map_err(|e| files::error("create", &self.folder, &e))?;
+            std::fs::create_dir_all(&self.folder).map_err(|e| files::error("Couldn't create {}: {}", &self.folder, &e))?;
             files::save(&path, &content)?;
         }
         self.snippets.retain(|s| !s.id.eq_ignore_ascii_case(id));

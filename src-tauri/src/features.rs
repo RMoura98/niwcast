@@ -4,7 +4,7 @@ use crate::{
     settings::{merge, save},
     App,
 };
-use niwcast_feature::{Command, Feature, Host, HostRef, LinkInput, Outcome, Result, Row, Tone, Value, Values, Window};
+use niwcast_feature::{lang, Command, Feature, Host, HostRef, LinkInput, Outcome, Result, Row, Tone, Value, Values, Window};
 use niwcast_windows as windows;
 use serde_json::json;
 use std::{
@@ -409,8 +409,9 @@ impl Host for AppHost {
         let place = window.remember.then(|| self.data_dir().join(format!("window-{}.json", window.name)));
         let left = place.as_deref().and_then(Left::read);
         let (width, height) = left.as_ref().map_or((window.width, window.height), |l| (l.width, l.height));
+        let title = lang::tr(&window.title);
         let mut builder = WebviewWindowBuilder::new(&self.app, label, url)
-            .title(&window.title)
+            .title(&title)
             .inner_size(width * grow, if fits { 200.0 } else { height * grow })
             .resizable(window.resizable)
             .always_on_top(window.always_on_top)
@@ -425,7 +426,7 @@ impl Host for AppHost {
             builder = builder.background_color(panel::backdrop(&self.app));
         }
         if window.decorations {
-            let bar = json!({ "title": window.title, "resizable": window.resizable });
+            let bar = json!({ "title": title, "resizable": window.resizable });
             builder = builder.initialization_script(format!("window.niwcastBar = {bar};"));
         }
         if let Some((w, h)) = window.minimum {

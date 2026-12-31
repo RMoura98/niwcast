@@ -12,7 +12,7 @@ use crate::{
 };
 use base64::Engine;
 use chrono::{TimeDelta, Utc};
-use niwcast_feature::{json, Action, Outcome, Result, Row, Value};
+use niwcast_feature::{json, lang, tr, Action, Outcome, Result, Row, Value};
 use std::time::Instant;
 
 fn row(id: impl Into<String>, title: impl Into<String>, symbol: &str) -> Row {
@@ -40,8 +40,8 @@ impl Inner {
         } else {
             actions.push(Action::new("details", "Show Details", main("Ctrl+I")));
         }
-        let provider = m.link.as_ref().map(|l| l.provider.title());
-        let subtitle = [Some(model::time_range(m, self.tz, h24)), provider.map(Into::into), Some(m.calendar_name.clone())];
+        let provider = m.link.as_ref().map(|l| lang::tr(l.provider.title()));
+        let subtitle = [Some(model::time_range(m, self.tz, h24)), provider, Some(m.calendar_name.clone())];
         Row {
             subtitle: subtitle.into_iter().flatten().collect::<Vec<_>>().join(" · "),
             accessory: model::row_pill(m, Utc::now(), self.tz).unwrap_or_default(),
@@ -66,7 +66,7 @@ impl Inner {
         let card = due.map(|m| Row {
             id: format!("meeting-card:{}", m.id),
             section: "Next Meeting".into(),
-            subtitle: format!("{} · {}", model::time_range(&m, self.tz, h24), m.link.as_ref().map_or("", |l| l.provider.title())),
+            subtitle: format!("{} · {}", model::time_range(&m, self.tz, h24), m.link.as_ref().map_or(String::new(), |l| lang::tr(l.provider.title()))),
             accessory: model::countdown(m.start, now),
             ..self.meeting_row(&m, h24)
         });
@@ -103,7 +103,7 @@ impl Inner {
                 let place = self.config().weather_place;
                 if let (true, Some(place)) = (query.trim().is_empty(), place) {
                     let actions = vec![Action::new("remove", "Remove", "Enter")];
-                    rows.insert(0, Row { subtitle: "The weather city now".into(), actions, ..row("city:now", place.city, "check") });
+                    rows.insert(0, Row { subtitle: tr!("The weather city now"), actions, ..row("city:now", place.city, "check") });
                 }
                 rows
             }
@@ -126,16 +126,16 @@ impl Inner {
             .collect();
         if rows.is_empty() && query.is_empty() {
             rows.push(if self.has_calendars() {
-                Row { actions: vec![Action::new("open", "Create Event", "Enter")], ..row("create-event", model::nothing_scheduled(days), "calendar") }
+                Row { actions: vec![Action::new("open", "Create Event", "Enter")], ..row("create-event", lang::tr(model::nothing_scheduled(days)), "calendar") }
             } else {
-                Row { subtitle: "No sign-in needed".into(), ..row("add-calendar", "Add a calendar to see your schedule", "plus") }
+                Row { subtitle: tr!("No sign-in needed"), ..row("add-calendar", tr!("Add a calendar to see your schedule"), "plus") }
             });
         }
         let broken: Vec<(String, String)> =
             lock(&self.feeds).iter().filter_map(|f| Some((f.source.name.clone(), f.error.clone()?))).collect();
         rows.extend(broken.into_iter().map(|(name, error)| Row {
             section: "Couldn't Update".into(),
-            subtitle: error,
+            subtitle: lang::tr(&error),
             ..row("manage-calendars", name, "refresh")
         }));
         rows
@@ -157,7 +157,7 @@ impl Inner {
                     actions.push(Action::new("remove", "Remove Calendar", "Ctrl+Delete"));
                 }
                 Row {
-                    subtitle: f.error.clone().unwrap_or_else(|| f.source.host()),
+                    subtitle: f.error.as_deref().map_or_else(|| f.source.host(), lang::tr),
                     accessory: if off { "Hidden" } else { "" }.into(),
                     section: "Calendars".into(),
                     actions,
@@ -166,7 +166,7 @@ impl Inner {
             })
             .collect();
         if query.is_empty() {
-            rows.push(Row { section: "More".into(), ..row("add-calendar", "Add Calendar", "plus") });
+            rows.push(Row { section: "More".into(), ..row("add-calendar", tr!("Add Calendar"), "plus") });
         }
         rows
     }
@@ -184,7 +184,7 @@ impl Inner {
                 let day = ["Yesterday", "", "Tomorrow"].get((days + 1) as usize).copied().unwrap_or_default();
                 Some(Row {
                     subtitle: c.zone.replace('_', " "),
-                    accessory: format!("{day} {}", model::clock(now, zone, h24)).trim().into(),
+                    accessory: format!("{} {}", lang::tr(day), model::clock(now, zone, h24)).trim().into(),
                     section: "World Clocks".into(),
                     actions: vec![
                         Action::new("copy", "Copy Time", "Enter"),
@@ -197,7 +197,7 @@ impl Inner {
             })
             .collect();
         if query.is_empty() && clocks.len() < CLOCK_LIMIT {
-            rows.push(Row { section: "More".into(), ..row("add-clock", "Add Clock", "plus") });
+            rows.push(Row { section: "More".into(), ..row("add-clock", tr!("Add Clock"), "plus") });
         }
         rows
     }
@@ -206,22 +206,22 @@ impl Inner {
         let now = self.config().flight_number;
         let mut rows = vec![];
         if let Some(n) = flight::number(query) {
-            rows.push(Row { actions: vec![Action::new("set", "Track Flight", "Enter")], ..row("flight", format!("Track {n}"), "search") });
+            rows.push(Row { actions: vec![Action::new("set", "Track Flight", "Enter")], ..row("flight", tr!("Track {0}", n), "search") });
         } else if !query.trim().is_empty() {
-            rows.push(row("none", "Enter a flight number, such as BA282", "search"));
+            rows.push(row("none", tr!("Enter a flight number, such as BA282"), "search"));
         }
         if !now.is_empty() {
             rows.push(Row { section: "Tracking".into(), actions: vec![Action::new("open", "Show Details", "Enter")], ..row("flight-details", &now, "check") });
-            rows.push(Row { section: "Tracking".into(), actions: vec![Action::new("clear", "Stop Tracking", "Enter")], ..row("flight", "Stop Tracking", "close") });
+            rows.push(Row { section: "Tracking".into(), actions: vec![Action::new("clear", "Stop Tracking", "Enter")], ..row("flight", tr!("Stop Tracking"), "close") });
         } else if rows.is_empty() {
-            rows.push(row("none", "Type a flight number, such as BA282", "search"));
+            rows.push(row("none", tr!("Type a flight number, such as BA282"), "search"));
         }
         if self.host.secret("flightKey").is_none() {
             rows.push(Row {
                 section: "Setup".into(),
-                subtitle: "Add your AeroDataBox key in Settings".into(),
+                subtitle: tr!("Add your AeroDataBox key in Settings"),
                 actions: vec![Action::new("open", "Open Settings", "Enter")],
-                ..row("settings:widgets", "Flight data needs a key", "settings")
+                ..row("settings:widgets", tr!("Flight data needs a key"), "settings")
             });
         }
         rows
@@ -607,7 +607,7 @@ fn picked_city(key: &str) -> Result<places::City> {
 
 fn cities(kind: &str, query: &str, label: &str) -> Vec<Row> {
     if query.trim().is_empty() {
-        return vec![row("none", "Type a city, such as Lisbon or Portland, Oregon", "search")];
+        return vec![row("none", tr!("Type a city, such as Lisbon or Portland, Oregon"), "search")];
     }
     places::search(query, 20)
         .into_iter()
@@ -621,16 +621,16 @@ fn cities(kind: &str, query: &str, label: &str) -> Vec<Row> {
 }
 
 fn add_calendar(query: &str) -> Vec<Row> {
-    let help = |title: &str, how: &str| Row { section: "Where to Find the Link".into(), subtitle: how.into(), ..row("none", title, "link") };
+    let help = |title: &str, how: &str| Row { section: "Where to Find the Link".into(), subtitle: lang::tr(how), ..row("none", lang::tr(title), "link") };
     let mut rows = vec![];
     if !query.trim().is_empty() {
         rows.push(match feed_url(query) {
             Ok(url) => {
                 let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(Into::into)).unwrap_or_default();
                 let actions = vec![Action::new("add", "Add Calendar", "Enter")];
-                Row { section: "Calendar".into(), subtitle: host, actions, ..row("add", "Add This Calendar", "plus") }
+                Row { section: "Calendar".into(), subtitle: host, actions, ..row("add", tr!("Add This Calendar"), "plus") }
             }
-            Err(e) => Row { section: "Calendar".into(), ..row("none", e, "close") },
+            Err(e) => Row { section: "Calendar".into(), ..row("none", lang::tr(&e), "close") },
         });
     }
     rows.extend([

@@ -4,10 +4,10 @@ import { Chat } from './chat.js';
 import { confirm, day, el, matches, message, timeOf } from './dom.js';
 
 export const history = {
-  placeholder: 'Search chats…',
+  placeholder: tr('Search chats…'),
   mount(root, ctx) {
     Object.assign(this, { root, ctx, text: '', items: [], at: 0, shown: null });
-    this.list = el('div', { className: 'chats', aria: { role: 'listbox', label: 'Chats' } });
+    this.list = el('div', { className: 'chats', aria: { role: 'listbox', label: tr('Chats') } });
     this.look = new Chat(ctx, 'look', { say: (t, bad) => ctx.status(t, bad), changed() {}, top: root, only: true });
     this.page = el('div', { className: 'past' }, this.list, this.look.box);
     root.append(this.page);
@@ -34,7 +34,7 @@ export const history = {
     this.page.classList.toggle('none', !items.length);
     if (!items.length) {
       this.shown = null;
-      this.list.replaceChildren(el('div', { className: 'blank' }, this.ctx.icon('chat'), el('p', { title: problem }, problem ? 'Chat history is unavailable' : this.text.trim() ? 'No matching chats' : 'No chats yet')));
+      this.list.replaceChildren(el('div', { className: 'blank' }, this.ctx.icon('chat'), el('p', { title: problem }, problem ? tr('Chat history is unavailable') : this.text.trim() ? tr('No matching chats') : tr('No chats yet'))));
       this.ctx.actions([]);
       return;
     }
@@ -42,11 +42,11 @@ export const history = {
     this.rows = items.map((i, n) => {
       const row = el('div', { className: 'past-row', aria: { role: 'option' }, onclick: () => this.choose(n), ondblclick: () => this.open() },
         this.ctx.icon(i.pinned ? 'pin' : 'chat'), el('span', { className: 'words' }, el('span', { className: 'name' }, i.title), i.preview && el('small', {}, i.preview)),
-        el('small', {}, i.streaming ? 'Answering…' : timeOf(i.updated)));
+        el('small', {}, i.streaming ? tr('Answering…') : timeOf(i.updated)));
       return row;
     });
     this.list.replaceChildren(...items.flatMap((i, n) => {
-      const head = i.pinned ? 'Pinned' : day(i.updated);
+      const head = i.pinned ? tr('Pinned') : day(i.updated);
       const out = head === section ? [this.rows[n]] : [el('h2', {}, head), this.rows[n]];
       section = head;
       return out;
@@ -66,20 +66,20 @@ export const history = {
     this.shown = id;
     const chat = await this.ctx.call('peek', { id }).catch(() => null);
     if (!this.root || this.shown !== id) return;
-    if (chat) this.look.show(chat); else this.look.empty('That chat could not be read.');
+    if (chat) this.look.show(chat); else this.look.empty(tr('That chat could not be read.'));
   },
   open() { const { id } = this.items[this.at]; this.look.run(async () => { await this.ctx.call('nextQuick', { id }); this.ctx.open('quick'); }); },
   offer() {
     const c = this.items[this.at], run = (method, args, done) => () => this.look.run(async () => { await this.ctx.call(method, { id: c.id, ...args }); if (done) this.ctx.status(done); });
     const act = (id, label, keys, go, more) => ({ id, label, keys: keys ? keys.split('+') : [], run: go, ...more });
     this.acts = [
-      act('open', 'Open Chat', '', () => this.open()),
-      act('window', 'Continue in AI Chat', 'Ctrl+J', run('toWindow', { draft: '' })),
-      act('copy', 'Copy Chat', 'Ctrl+Shift+C', run('copy', {}, 'Chat copied')),
-      act('pin', c.pinned ? 'Unpin' : 'Pin', 'Ctrl+Shift+P', run('pin', { pinned: !c.pinned })),
-      act('delete', 'Delete Chat', 'Ctrl+X', run('delete')),
-      act('delete-all', 'Delete All Chats…', 'Ctrl+Shift+X', () => confirm(this.root, "Delete every chat that isn't pinned? It can't be undone.", 'Delete All',
-        () => this.look.run(async () => this.ctx.status(`${await this.ctx.call('deleteAll')} chats deleted`)))),
+      act('open', tr('Open Chat'), '', () => this.open()),
+      act('window', tr('Continue in AI Chat'), 'Ctrl+J', run('toWindow', { draft: '' })),
+      act('copy', tr('Copy Chat'), 'Ctrl+Shift+C', run('copy', {}, tr('Chat copied'))),
+      act('pin', c.pinned ? tr('Unpin') : tr('Pin'), 'Ctrl+Shift+P', run('pin', { pinned: !c.pinned })),
+      act('delete', tr('Delete Chat'), 'Ctrl+X', run('delete')),
+      act('delete-all', tr('Delete All Chats…'), 'Ctrl+Shift+X', () => confirm(this.root, tr("Delete every chat that isn't pinned? It can't be undone."), tr('Delete All'),
+        () => this.look.run(async () => this.ctx.status(tr`${await this.ctx.call('deleteAll')} chats deleted`)))),
     ];
     this.ctx.actions(this.acts);
   },

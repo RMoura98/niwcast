@@ -11,31 +11,31 @@ const el = (tag, cls, text) => {
 const { SHAPES, drawing } = window.niwcast;
 
 const VIEWS = {
-  root: 'Search for apps and commands…',
-  clipboard: 'Type to filter entries…',
-  emoji: 'Search emoji and symbols…',
-  calculator: 'Search calculations…',
-  fallbacks: 'Search fallbacks…',
+  root: tr('Search for apps and commands…'),
+  clipboard: tr('Type to filter entries…'),
+  emoji: tr('Search emoji and symbols…'),
+  calculator: tr('Search calculations…'),
+  fallbacks: tr('Search fallbacks…'),
 };
 let COLUMNS = 8;
 // The menu at the top right of a page. Titles and order from Tinycast (AGPL-3.0):
 // Tinycast/Features/Clipboard/Model/ClipboardFilter.swift and Tinycast/Features/Emoji/Model/EmojiCatalog.swift
 const FILTERS = {
   clipboard: [
-    ['all', 'All Types', 'types', 'Clipboard history is empty'],
-    ['text', 'Text Only', 'text', 'No text in clipboard history'],
-    ['image', 'Images Only', 'image', 'No images in clipboard history'],
-    ['file', 'Files Only', 'file', 'No files in clipboard history'],
-    ['color', 'Colors Only', 'dropper', 'No colors in clipboard history'],
-    ['link', 'Links Only', 'link', 'No links in clipboard history'],
-    ['email', 'Emails Only', 'at', 'No email addresses in clipboard history'],
+    ['all', tr('All Types'), 'types', tr('Clipboard history is empty')],
+    ['text', tr('Text Only'), 'text', tr('No text in clipboard history')],
+    ['image', tr('Images Only'), 'image', tr('No images in clipboard history')],
+    ['file', tr('Files Only'), 'file', tr('No files in clipboard history')],
+    ['color', tr('Colors Only'), 'dropper', tr('No colors in clipboard history')],
+    ['link', tr('Links Only'), 'link', tr('No links in clipboard history')],
+    ['email', tr('Emails Only'), 'at', tr('No email addresses in clipboard history')],
   ],
   emoji: [
-    ['all', 'All Categories', 'grid'],
+    ['all', tr('All Categories'), 'grid'],
     ...[['Pinned', 'pin'], ['Frequently Used', 'clock'], ['Smileys & People', 'emoji'], ['Animals & Nature', 'paw'],
       ['Food & Drink', 'food'], ['Activity', 'game'], ['Travel & Places', 'plane'], ['Objects', 'bulb'], ['Symbols', 'hash'],
       ['Flags', 'flag'], ['Arrows', 'arrow'], ['Currency', 'money'], ['Math', 'root'], ['Shapes & Punctuation', 'triangle'],
-      ['CJK Symbols', 'globe'], ['Keys & Technical', 'key']].map(([title, symbol]) => [title, title, symbol, 'No emoji found']),
+      ['CJK Symbols', 'globe'], ['Keys & Technical', 'key']].map(([title, symbol]) => [title, tr(title), symbol, tr('No emoji found')]),
   ],
 };
 let trail = []; // The screens to go back to, with their search text and selected row.
@@ -50,7 +50,7 @@ let asked = null; // The row that `ask` is about, while its title is all that is
 let pointer = null; // Where the mouse stood when rows last moved by themselves.
 
 const status = (text = '', error = false) => {
-  $('status').textContent = text ?? '';
+  $('status').textContent = tr(text ?? '');
   $('status').classList.toggle('error', error);
 };
 
@@ -150,7 +150,7 @@ function drawMore(upTo = drawn + CHUNK) {
     if (row.section !== section) {
       section = row.section;
       if (section && !isMeeting(row)) {
-        const heading = el('h2', '', section);
+        const heading = el('h2', '', tr(section));
         if (view === 'emoji') heading.append(el('small', '', String(rows.filter((r) => r.section === section).length)));
         // The rates and the fallbacks have a button at the end of their heading, as in Tinycast.
         const extra = row.actions.find((a) => (row.id.startsWith('calc') && a.id === 'refresh-rates') || (row.id.startsWith('fallback:') && a.id === 'configure'));
@@ -250,7 +250,7 @@ function draw() {
   drawMore();
   if (!rows.length) {
     const typed = !!$('query').value.trim();
-    const none = !$('query').value && filterNow()?.[3] || { emoji: 'No emoji found', clipboard: 'No matching entries', calculator: typed ? 'No matching calculations' : 'No calculations yet' }[view] || 'No results';
+    const none = !$('query').value && filterNow()?.[3] || { emoji: tr('No emoji found'), clipboard: tr('No matching entries'), calculator: typed ? tr('No matching calculations') : tr('No calculations yet') }[view] || tr('No results');
     list.append(nothing(none, !typed && { clipboard: 'clipboard', calculator: 'calculator' }[view] || 'search'));
   }
   const strip = stripFocus;
@@ -305,23 +305,23 @@ async function preview() {
   else if (src) stage.append(picture(src));
   else stage.append(drawing(SHAPES[d.symbol] ? d.symbol : 'image'));
   const facts = [
-    ['Source', d.source?.name], ['Type', d.type], ['Characters', d.characters?.toLocaleString()], ['Words', d.words?.toLocaleString()],
-    ['Dimensions', d.size?.join('×')], ['Path', d.path], ['Size', d.missing ? 'File not found' : bytes(d.bytes)], ['Copied', copied(d.copiedAt)],
+    [tr('Source'), d.source?.name, d.source?.id], [tr('Type'), tr(d.type)], [tr('Characters'), d.characters?.toLocaleString()], [tr('Words'), d.words?.toLocaleString()],
+    [tr('Dimensions'), d.size?.join('×')], [tr('Path'), d.path, null, 'path'], [tr('Size'), d.missing ? tr('File not found') : bytes(d.bytes)], [tr('Copied'), copied(d.copiedAt)],
   ];
   const table = el('dl');
-  for (const [label, value] of facts) {
+  for (const [label, value, source, cls] of facts) {
     if (value == null) continue;
     const line = el('div'), out = el('dd');
-    if (label === 'Path') { out.append(el('bdi', '', value)); out.className = 'path'; out.title = value; } else out.textContent = value;
-    if (label === 'Source' && d.source.id) loadIcon(d.source.id).then((icon) => { if (icon) out.prepend(picture(icon)); });
+    if (cls) { out.append(el('bdi', '', value)); out.className = cls; out.title = value; } else out.textContent = value;
+    if (source) loadIcon(source).then((icon) => { if (icon) out.prepend(picture(icon)); });
     line.append(el('dt', '', label), out);
     table.append(line);
   }
-  $('preview').replaceChildren(stage, el('h2', '', 'Information'), table);
+  $('preview').replaceChildren(stage, el('h2', '', tr('Information')), table);
 }
 function bytes(n) {
   if (n == null) return null;
-  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  const units = [tr('bytes'), 'KB', 'MB', 'GB', 'TB'];
   let at = 0;
   while (n >= 1000 && at < 4) { n /= 1024; at++; }
   return `${n.toLocaleString(undefined, { maximumFractionDigits: at > 1 ? 1 : 0 })} ${units[at]}`;
@@ -329,8 +329,8 @@ function bytes(n) {
 function copied(ms) {
   const at = new Date(ms), day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const ago = Math.round((day(new Date()) - day(at)) / 864e5);
-  const date = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : at.toLocaleDateString(undefined, { dateStyle: 'medium' });
-  return `${date} at ${at.toLocaleTimeString()}`;
+  const date = ago === 0 ? tr('Today') : ago === 1 ? tr('Yesterday') : at.toLocaleDateString(niwcast.language.locale, { dateStyle: 'medium' });
+  return tr`${date} at ${at.toLocaleTimeString()}`;
 }
 
 // Fields beside the search field, for a row or a page that needs values. The words above `ctx.inputs` say how a page uses them.
@@ -366,7 +366,7 @@ function drawInputs(key, list = [], { values, beside = false, sign } = {}) {
   const nodes = list.map((a) => {
     const node = el(a.options?.length ? 'button' : 'input'), label = a.label || a.id;
     const owed = () => node.classList.toggle('missing', !a.isOptional && !now[a.id]);
-    node.title = `${label} (${a.isOptional ? 'optional' : 'required'})`;
+    node.title = a.isOptional ? tr`${label} (optional)` : tr`${label} (required)`;
     node.setAttribute('aria-label', node.title);
     node.style.width = `${Math.min(Math.max(label.length * 7 + 50, 88), 176)}px`;
     if (a.options?.length) {
@@ -438,7 +438,7 @@ function placeholder(text = hint) {
 /** The main search on one row alone, with the cursor in the first field it needs. */
 async function ask({ id, values }) {
   const row = await invoke('row', { id });
-  if (!row) return status('That is no longer available.', true);
+  if (!row) return status(tr('That is no longer available.'), true);
   asked = { id, title: row.title };
   await open('root', row.title);
   drawInputs(row.id, row.inputs, { sign: row.symbol, values });
@@ -500,8 +500,8 @@ function drawSlots() {
   $('slots').replaceChildren(...info.bar.map(({ id, title, symbol }) => {
     const button = el('button');
     button.type = 'button';
-    button.title = title;
-    button.setAttribute('aria-label', title);
+    button.title = tr(title);
+    button.setAttribute('aria-label', button.title);
     button.append(drawing(symbol));
     button.onclick = () => act('open', id);
     return button;
@@ -531,7 +531,7 @@ async function search(keep = false) {
     if (!alone) asked = null;
     const found = alone ? [alone] : await invoke('search', { view, query, filter });
     if (mine !== ticket) return; // A newer keystroke already asked again.
-    rows = found;
+    rows = found.map(localized);
     // Clipboard history starts on the newest copy, below the pinned ones. ClipboardStore.swift, `landingIndex`
     if (!keep) selected = view === 'clipboard' && !query.trim() ? Math.max(0, rows.findIndex((r) => r.section !== 'Pinned')) : 0;
     draw();
@@ -574,7 +574,7 @@ function open(next, query = '', was = null) {
   sizeSlim();
   $('back').hidden = view === 'root';
   $('glass').hidden = view !== 'root';
-  placeholder(VIEWS[view] ?? pages.get(view)?.placeholder ?? 'Search…');
+  placeholder(VIEWS[view] ?? pages.get(view)?.placeholder ?? tr('Search…'));
   $('query').value = query;
   status(view === 'root' ? info.problems[0] : '', view === 'root' && info.problems.length > 0);
   closeMenu();
@@ -584,15 +584,18 @@ function open(next, query = '', was = null) {
   return search();
 }
 
+/** The app's own words in a row, but not its title and subtitle: those can be the person's, so Rust translates them. */
+const localized = (row) => ({ ...row, accessory: tr(row.accessory), badges: row.badges?.map((b) => tr(b)), actions: row.actions.map((a) => ({ ...a, label: tr(a.label) })) });
+
 // Views and strips that features draw themselves. See "A custom view" in the feature notes.
 const pages = new Map(), homes = new Map();
 function guard(work) {
-  try { return work(); } catch (e) { status(`This view has a problem: ${e.message}`, true); }
+  try { return work(); } catch (e) { status(tr`This view has a problem: ${e.message}`, true); }
 }
 function context(area, onActions) {
   const base = niwcast.feature(area), stops = [];
   // Pages may write keys as `Ctrl+N` too.
-  const listed = (actions, { title } = {}) => onActions(actions.map((a) => (typeof a.keys === 'string' ? { ...a, keys: a.keys.split('+').filter(Boolean) } : a)), title);
+  const listed = (actions, { title } = {}) => onActions(actions.map((a) => ({ ...a, label: tr(a.label), keys: typeof a.keys === 'string' ? a.keys.split('+').filter(Boolean) : a.keys })), title);
   return {
     ...base,
     on(event, fn) { stops.push(base.on(event, fn)); },
@@ -710,10 +713,10 @@ async function act(action, id) {
 // Menus: the Niwcast menu at the bottom left, and the actions for the selected row.
 // Check for Updates and Changelog join it with the first release: until then there is nothing for them to show.
 const APP_MENU = () => [
-  { label: 'About Niwcast', symbol: 'about', run: () => act('open', 'f:settings/about') },
-  { label: 'Support Niwcast', symbol: 'heart', run: () => { closeMenu(); invoke('feature_call', { area: 'settings', method: 'sponsor', args: {} }).then(() => invoke('hide'), (e) => status(String(e), true)); } },
-  { label: 'Settings', symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'f:settings/open') },
-  { label: 'Quit Niwcast', symbol: 'quit', destructive: true, run: () => act('open', 'cmd:quit') },
+  { label: tr('About Niwcast'), symbol: 'about', run: () => act('open', 'f:settings/about') },
+  { label: tr('Support Niwcast'), symbol: 'heart', run: () => { closeMenu(); invoke('feature_call', { area: 'settings', method: 'sponsor', args: {} }).then(() => invoke('hide'), (e) => status(String(e), true)); } },
+  { label: tr('Settings'), symbol: 'settings', keys: ['Ctrl', ','], run: () => act('open', 'f:settings/open') },
+  { label: tr('Quit Niwcast'), symbol: 'quit', destructive: true, run: () => act('open', 'cmd:quit') },
 ];
 // Actions that take something away are red. They and what changes the row itself start a new group.
 const DESTRUCTIVE = /^(delete|remove|trash|uninstall|clear|force-quit)/, GROUPS = /^(favorite|pin)$/;
@@ -727,18 +730,20 @@ function toggleMenu(kind) {
   const field = kind === 'choice' && inputs.nodes[inputAt()], input = field && inputs.list[inputs.nodes.indexOf(field)];
   if (kind === 'choice' && !field) return;
   menu = kind === 'choice'
-    ? { kind, field, heading: input.label, all: [...(input.isOptional ? [['', 'None']] : []), ...input.options]
+    ? { kind, field, heading: input.label, all: [...(input.isOptional ? [['', tr('None')]] : []), ...input.options]
         .map(([value, label]) => ({ label, plain: true, on: (inputs.values[input.id] ?? '') === value, run: () => { field.choose(value); closeMenu(); } })) }
     : kind === 'filter'
     ? { kind, all: filters().map(([id, label, symbol], i, [first]) => ({ label, symbol, on: id === filter, divider: i === 1 && first[0] === 'all', run: () => setFilter(id) })) }
     : kind === 'app'
-    ? { kind, heading: `Niwcast v${info.version}`, all: grouped(APP_MENU()) }
-    : { kind, heading: custom || stripFocus ? (custom ?? stripFocus).heading ?? 'Actions' : rows[selected].title, all: grouped(actions.map((a) => ({ id: a.id, label: a.label, symbol: SHAPES[a.symbol] ? a.symbol : a.id, keys: a.keys, divider: a.divider, destructive: DESTRUCTIVE.test(a.id), run: () => { closeMenu(); a.run(); } }))) };
+    ? { kind, heading: tr`Niwcast v${info.version}`, all: grouped(APP_MENU()) }
+    : { kind, heading: custom || stripFocus ? (custom ?? stripFocus).heading ?? tr('Actions') : rows[selected].title, all: grouped(actions.map((a) => ({ id: a.id, label: a.label, symbol: SHAPES[a.symbol] ? a.symbol : a.id, keys: a.keys, divider: a.divider, destructive: DESTRUCTIVE.test(a.id), run: () => { closeMenu(); a.run(); } }))) };
   $('menu').className = { app: 'left', actions: 'right', filter: 'top', choice: 'top choice' }[kind];
   $('menu').style.left = field ? `${Math.max(8, Math.min(field.getBoundingClientRect().left, innerWidth - 228))}px` : '';
   (field || $({ app: 'menu-button', actions: 'actions-button', filter: 'filter' }[kind])).setAttribute('aria-expanded', 'true');
   $('menu').hidden = false;
+  $('menu').style.minWidth = '';
   drawMenu();
+  $('menu').style.minWidth = `${$('menu').offsetWidth}px`; // Long wordings make it wider. Searching it doesn't make it narrow again.
   if (kind === 'filter' || kind === 'choice') pick(Math.max(0, menu.all.findIndex((item) => item.on)));
   $('menu-query').focus();
 }
@@ -779,7 +784,7 @@ function drawMenu() {
     node.onclick = () => item.run();
     $('menu-list').append(node);
   });
-  if (!menu.items.length) $('menu-list').append(el('p', 'empty', 'No Results'));
+  if (!menu.items.length) $('menu-list').append(el('p', 'empty', tr('No Results')));
   const best = Math.max(...menu.items.map((item) => fits.get(item)));
   pick(Math.max(0, menu.items.findIndex((item) => fits.get(item) === best)));
 }
@@ -1079,7 +1084,7 @@ listen('panel-reset', async ({ payload }) => {
   await open(view, $('query').value);
   if (!custom && rows.length) select(Math.min(at, rows.length - 1));
 });
-listen('look-changed', async () => { info = await invoke('info'); look(); if (!custom && !menu) search(true); });
+listen('look-changed', async () => { info = await invoke('info'); if (niwcast.language.follow(info.language)) return; look(); if (!custom && !menu) search(true); });
 listen('panel-hidden', () => { closed = true; $('menu').hidden = true; closeCustom(); });
 listen('results-changed', ({ payload }) => { if (!menu && !custom && payload === view) search(true); });
-invoke('info').then(async (i) => { info = i; look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));
+invoke('info').then(async (i) => { info = i; if (niwcast.language.follow(i.language)) return new Promise(() => {}); look(); await loadPages(i.features); return open('root'); }).then(() => invoke('ui_ready'));

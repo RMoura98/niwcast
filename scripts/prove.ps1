@@ -21,7 +21,7 @@ Start-Watched 240 $exe $others
 # The welcome guide would open over the checks.
 [IO.File]::WriteAllText("$data/features/settings/local.json", '{"onboarded":true}')
 # Alt+Space may belong to another app on this PC.
-[IO.File]::WriteAllText("$data/settings.json", '{"hotkey":"Alt+Shift+Space","defaults":2}')
+[IO.File]::WriteAllText("$data/settings.json", '{"hotkey":"Alt+Shift+Space","defaults":2,"features":{"settings":{"language":"en"}}}')
 $env:NIWCAST_DATA = $data
 Start-Copy
 
@@ -111,9 +111,9 @@ foreach ($look in @(
     @{ name = '10-light'; appearance = 'light' },
     @{ name = '12-compact'; windowMode = 'compact' })) {
     Part "Look $($look.name)" {
-        $json = @{ hotkey = 'Alt+Shift+Space'; defaults = 2 }
+        $json = @{ hotkey = 'Alt+Shift+Space'; defaults = 2; features = @{ settings = @{ language = 'en' } } }
         foreach ($key in $look.Keys) { if ($key -ne 'name') { $json[$key] = $look[$key] } }
-        [IO.File]::WriteAllText("$data/settings.json", ($json | ConvertTo-Json))
+        [IO.File]::WriteAllText("$data/settings.json", ($json | ConvertTo-Json -Depth 5))
         Start-Copy
         Open-Panel
         $high = { $r = [Win]::Frame((Named 'Niwcast')); ($r.B - $r.T) / (($r.R - $r.L) / 750) }

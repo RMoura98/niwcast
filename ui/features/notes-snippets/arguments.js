@@ -61,7 +61,7 @@ async function draw() {
   const title = el('h1', { id: 'name', textContent: name });
   const box = el('div', { className: 'asked' }, el('div', { className: 'tile' }, glyph('braces')), title,
     ...wanted.map((a, i) => el('div', { className: 'field' }, named ? el('span', { textContent: a.name }) : null, inputs[i])),
-    el('div', { className: 'buttons' }, el('button', { type: 'button', textContent: 'Cancel', onclick: cancel }), el('button', { type: 'button', className: 'main', textContent: 'Expand', onclick: () => submit() })));
+    el('div', { className: 'buttons' }, el('button', { type: 'button', textContent: tr('Cancel'), onclick: cancel }), el('button', { type: 'button', className: 'main', textContent: tr('Expand'), onclick: () => submit() })));
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-labelledby', 'name');
   main.replaceChildren(box);

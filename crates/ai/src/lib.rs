@@ -152,7 +152,7 @@ impl Feature for Ai {
         }
         vec![Row {
             id: "ask".into(),
-            title: format!("Ask AI “{}”", types::clip(q, 200)),
+            title: tr!("Ask AI “{0}”", types::clip(q, 200)),
             symbol: "chat".into(),
             actions: vec![Action::new("open", "Ask AI", "")],
             ..Default::default()

@@ -136,7 +136,10 @@ impl Settings {
         let mut new = self.other.keys().filter(|k| !before.other.contains_key(*k));
         let first = new.next()?;
         let more = new.count();
-        Some(format!("settings.json has an unknown setting \u{201c}{first}\u{201d}{}.", if more > 0 { format!(" (+{more} more)") } else { String::new() }))
+        Some(match more {
+            0 => format!("settings.json has an unknown setting “{first}”."),
+            _ => format!("settings.json has an unknown setting “{first}” (+{more} more)."),
+        })
     }
 
     /// Whether this kind of command is switched off. Commands on another page's own feature follow that feature.

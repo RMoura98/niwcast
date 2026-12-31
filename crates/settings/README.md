@@ -71,15 +71,17 @@ When Launch at login starts the app, it passes `--at-login`, so only a start by 
 
 ### Language
 
-`ui/language.js` works on any page: load it, then `await niwcast.language.use(code)` and `niwcast.language.tr('Clipboard
-History')`. Text with no translation stays English. `settings.language()` gives the code the person chose (`en` at first,
-`system`, or one of nine). The settings, welcome and link pages are translated. **The panel and the other features' pages
-aren't yet**: they need to pass their text through `tr`. Most of their words are already in `ui/lang/`, because it is made
-from every area's source:
+The whole app speaks nine languages. It follows Windows, or the choice in Settings > General. What a person named or wrote is
+never translated, text without a translation stays English, and extensions are English only.
 
-`python3 -I tools/build-language.py <Tinycast clone> <source folders…>`, with `--missing` to list what has no translation.
-Tinycast's own translations come first; the ones it lacks are in `tools/own-words.json`. Those were written by Claude and no
-native speaker has read them.
+- **Pages** load `ui/language.js` first and pass their text through `tr`: `tr('Clipboard History')`, or `` tr`Saved as ${name}` ``
+  with values. Messages, badges, action labels and section headings may stay English in Rust, because the launcher translates them.
+- **Rust** uses `niwcast_feature::lang`: `tr!("Saved as {}", name)` for rows, window titles, menus and whole sentences, `lang::date`
+  for dates. Search finds a command by its English name and by its translated one.
+- **The words** are in `ui/lang/<code>.js`, for both. Don't edit those by hand. From the repository's folder,
+  `python3 -I crates/settings/tools/build-language.py <Tinycast clone>` makes them again, and `--missing` lists what has no
+  translation. Tinycast's own translations come first. The ones it lacks are in `tools/own-words.json`: Claude wrote those, and
+  no native speaker has read them yet.
 
 ### Updates (built, and off)
 
@@ -209,7 +211,7 @@ Steps marked ⌨ take over the keyboard for a moment. Step 9 opens a file picker
 14. Only with the owner's own export and passphrase: import from Raycast. Never proven on a real file.
 15. Picture of General, Window Management and Backup in the light and dark looks.
 16. File Search: add a folder under Search Scopes and a pattern under Ignore Patterns, then remove both. File search follows.
-17. Language = Português, then 日本語: every settings page is translated and nothing is cut off. Set it back to English.
+17. Language = Português, then 日本語: the launcher, its open pages, the tray menu and every settings page change without a restart, and nothing is cut off. Set it back.
 18. Commands > Import Raycast Scripts opens the folder picker of files-system.
 19. Dictation > Downloads: the models are listed. Download the smallest, cancel, download again, remove.
 20. Updates, without publishing: in a test build only, point `create_with` at a server on the PC with a setup file signed by

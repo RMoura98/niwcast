@@ -42,17 +42,17 @@ const SHAPES = {
 export const draw = (name, cls = '') => svg('svg', { viewBox: '0 0 18 18', class: `cw-icon ${cls}`, 'aria-hidden': 'true' }, svg('path', { d: SHAPES[name] }));
 
 export const KINDS = {
-  weather: { tint: 'cyan', title: 'Weather', icon: 'partly', about: 'Hourly forecast for a city you choose.' },
-  flightTracker: { tint: 'blue', title: 'Flight Tracker', icon: 'plane', about: 'Track a flight’s status, gate and arrival time.' },
-  agenda: { tint: 'red', title: 'Agenda', icon: 'calendar', about: 'See upcoming meetings and open their details.' },
-  worldClocks: { tint: 'cyan', title: 'World Clocks', icon: 'globe', about: 'Compare cities and copy the local time.' },
-  notes: { tint: 'yellow', title: 'Notes', icon: 'note', about: 'Open recently edited notes.' },
-  aiUsage: { tint: 'indigo', title: 'AI Usage', icon: 'gauge', about: 'Check plan limits and reset times.' },
-  chatSessions: { tint: 'indigo', title: 'AI Chat Sessions', icon: 'chat', about: 'Resume a conversation or see who’s replying.' },
-  nowPlaying: { tint: 'pink', title: 'Now Playing', icon: 'music', about: 'See and control what’s playing on your PC.' },
-  network: { tint: 'blue', title: 'Network', icon: 'net', about: 'Track download and upload speeds.' },
-  memory: { tint: 'purple', title: 'Memory Usage', icon: 'memory', about: 'See how much physical memory is in use.' },
-  cpu: { tint: 'mint', title: 'CPU Usage', icon: 'chip', about: 'Follow CPU activity across all cores.' },
+  weather: { tint: 'cyan', title: tr('Weather'), icon: 'partly', about: tr('Hourly forecast for a city you choose.') },
+  flightTracker: { tint: 'blue', title: tr('Flight Tracker'), icon: 'plane', about: tr('Track a flight’s status, gate and arrival time.') },
+  agenda: { tint: 'red', title: tr('Agenda'), icon: 'calendar', about: tr('See upcoming meetings and open their details.') },
+  worldClocks: { tint: 'cyan', title: tr('World Clocks'), icon: 'globe', about: tr('Compare cities and copy the local time.') },
+  notes: { tint: 'yellow', title: tr('Notes'), icon: 'note', about: tr('Open recently edited notes.') },
+  aiUsage: { tint: 'indigo', title: tr('AI Usage'), icon: 'gauge', about: tr('Check plan limits and reset times.') },
+  chatSessions: { tint: 'indigo', title: tr('AI Chat Sessions'), icon: 'chat', about: tr('Resume a conversation or see who’s replying.') },
+  nowPlaying: { tint: 'pink', title: tr('Now Playing'), icon: 'music', about: tr('See and control what’s playing on your PC.') },
+  network: { tint: 'blue', title: tr('Network'), icon: 'net', about: tr('Track download and upload speeds.') },
+  memory: { tint: 'purple', title: tr('Memory Usage'), icon: 'memory', about: tr('See how much physical memory is in use.') },
+  cpu: { tint: 'mint', title: tr('CPU Usage'), icon: 'chip', about: tr('Follow CPU activity across all cores.') },
 };
 const GRAPHS = { cpu: 'cpu', memory: 'memory', network: 'network' };
 
@@ -69,7 +69,7 @@ const sky = (code) => {
 export const clock = (at, zone, h24) => new Intl.DateTimeFormat('en-US', {
   timeZone: zone, hour: h24 ? '2-digit' : 'numeric', minute: '2-digit', hourCycle: h24 ? 'h23' : 'h12',
 }).format(at);
-const weekday = (at, zone, weekday = 'short') => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday }).format(at);
+const weekday = (at, zone, weekday = 'short') => new Intl.DateTimeFormat(niwcast.language.locale, { timeZone: zone, weekday }).format(at);
 const percent = (n) => `${Math.round(n * 100)}%`;
 const bytes = (n, step = 1000) => {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -88,8 +88,9 @@ const SYMBOLS = {
   'Choose City': 'search', 'Change City': 'search', Retry: 'refresh', Refresh: 'refresh', 'Next Hour': 'right', 'Next Page': 'right',
   'Open Flight Tracker': 'plane', 'Change Flight': 'edit', 'Add Calendar': 'plus', 'My Schedule': 'calendar', 'Show Details': 'eye', 'Change Clocks': 'clock',
   Play: 'play', Pause: 'stop', 'Next Track': 'right', 'Previous Track': 'back', 'Open Task Manager': 'chart',
-  'Search Notes': 'search', 'Create Note': 'plus', 'Chat History': 'chat', 'AI Settings': 'settings',
+  'Search Notes': 'search', 'Create Note': 'plus', 'Chat History': 'chat', 'AI Settings': 'settings', 'Calendar Settings': 'settings', 'Add Flight Data Key': 'settings',
 };
+const symbolOf = new Map(Object.entries(SYMBOLS).map(([label, symbol]) => [tr(label), symbol]));
 const ITEMS = { agenda: 'calendar', worldClocks: 'copy', notes: 'document', chatSessions: 'chat', nowPlaying: 'open' };
 
 // What the cards show stays here while the launcher is closed, so they come back as they were.
@@ -101,7 +102,7 @@ export class Strip {
     Object.assign(this, { root, ctx, interactive, data, selected: -1, timers: new Map(), stopped: false });
     this.row = h('div', 'cw-strip');
     this.row.setAttribute('role', 'listbox');
-    this.row.setAttribute('aria-label', 'Widgets');
+    this.row.setAttribute('aria-label', tr('Widgets'));
     root.append(this.row);
     ctx.on('agenda', () => this.reload());
     ctx.on('layout', () => this.reload());
@@ -261,7 +262,7 @@ export class Strip {
           b.onclick = (e) => { e.stopPropagation(); this.page(card, by); };
           return b;
         };
-        node.append(h('div', 'cw-pager', arrow('up', 'Previous Page', -1), dots, arrow('down', 'Next Page', 1)));
+        node.append(h('div', 'cw-pager', arrow('up', tr('Previous Page'), -1), dots, arrow('down', tr('Next Page'), 1)));
       }
     }
     if (this.selected >= 0 && this.home.cards[this.selected] === card) this.actions();
@@ -293,10 +294,10 @@ export class Strip {
 
   drawWeather(card) {
     const w = this.weather;
-    if (!this.home.city) return this.note(card, 'Weather unavailable', 'Choose City');
-    if (!w) return this.note(card, 'Weather', 'Loading…');
+    if (!this.home.city) return this.note(card, tr('Weather unavailable'), tr('Choose City'));
+    if (!w) return this.note(card, tr('Weather'), tr('Loading…'));
     const hours = this.visible(card);
-    if (!hours.length) return this.note(card, 'Weather unavailable', 'Refresh to try again');
+    if (!hours.length) return this.note(card, tr('Weather unavailable'), tr('Refresh to try again'));
     const warm = (c) => `${Math.round(this.home.fahrenheit ? c * 1.8 + 32 : c)}°`;
     const time = (hour) => clock(hour.at, w.zone, this.home.h24);
     const [first, ...rest] = hours;
@@ -306,18 +307,18 @@ export class Strip {
         h('span', '', h('b', 'cw-big', warm(first.celsius)), first.at > Date.now() ? h('small', '', ` ${time(first)}`) : null)));
     for (const hour of rest) box.append(h('div', 'cw-hour', h('small', '', time(hour)), draw(sky(hour.condition)), h('span', '', warm(hour.celsius))));
     // The forecast's licence asks for the credit to be near the data.
-    box.title = `${w.error ? `${w.error}\n` : ''}Weather data: MET Norway, CC BY 4.0. Updated ${clock(w.fetched, undefined, this.home.h24)}`;
+    box.title = [w.error && tr(w.error), tr`Weather data: MET Norway, CC BY 4.0. Updated ${clock(w.fetched, undefined, this.home.h24)}`].filter(Boolean).join('\n');
     return box;
   }
 
   drawFlight(card) {
     const f = this.flight;
-    if (!f) return this.note(card, 'Looking up flight', 'Loading…');
+    if (!f) return this.note(card, tr('Looking up flight'), tr('Loading…'));
     if (f.state !== 'found') {
       return this.note(card, ...{
-        none: ['No flight added', 'Add a Flight'], key: [f.number, 'Add a Flight Data Key'],
-        missing: ['Flight not found', 'Check the flight number'], limited: ['Try again later', f.number],
-        error: ['Flight updates unavailable', f.error],
+        none: [tr('No flight added'), tr('Add a Flight')], key: [f.number, tr('Add a Flight Data Key')],
+        missing: [tr('Flight not found'), tr('Check the flight number')], limited: [tr('Try again later'), f.number],
+        error: [tr('Flight updates unavailable'), tr(f.error)],
       }[f.state]);
     }
     const x = f.flight, status = () => h('b', `phase ${x.phase}`, x.status), delay = x.delay ? h('span', 'alert', x.delay) : null;
@@ -353,10 +354,10 @@ export class Strip {
   }
   drawAgenda(card) {
     const { calendar } = this.home;
-    if (calendar === 'off') return this.note(card, 'Calendar is off', 'Turn it on in Settings');
-    if (calendar === 'none') return this.note(card, 'No calendar added', 'Add Calendar');
+    if (calendar === 'off') return this.note(card, tr('Calendar is off'), tr('Turn it on in Settings'));
+    if (calendar === 'none') return this.note(card, tr('No calendar added'), tr('Add Calendar'));
     const list = this.visible(card);
-    if (!list.length) return this.note(card, this.home.due ? 'No other meetings' : 'Nothing on your calendar', 'Enjoy the free time');
+    if (!list.length) return this.note(card, this.home.due ? tr('No other meetings') : tr('Nothing on your calendar'), tr('Enjoy the free time'));
     return this.columns(list, card.span === 3 ? 1 : 2, (m) => {
       const bar = h('i', 'cw-bar');
       bar.style.background = m.color || 'var(--accent)';
@@ -379,8 +380,8 @@ export class Strip {
 
   drawMedia(card) {
     const t = this.track, { span } = card;
-    if (t === undefined) return this.note(card, 'Now Playing', 'Loading…');
-    if (!t) return this.note(card, 'Nothing playing', 'Play something in any app', 'play');
+    if (t === undefined) return this.note(card, tr('Now Playing'), tr('Loading…'));
+    if (!t) return this.note(card, tr('Nothing playing'), tr('Play something in any app'), 'play');
     const button = (command, icon, label) => {
       const b = h('button', '', draw(icon));
       b.type = 'button'; b.title = label; b.tabIndex = -1; b.setAttribute('aria-label', label);
@@ -388,9 +389,9 @@ export class Strip {
       return b;
     };
     const buttons = span > 3 ? h('div', 'cw-transport',
-      span >= 6 && t.canPrevious ? button('previous', 'previous', 'Previous Track') : null,
-      t.canToggle ? button('toggle', t.playing ? 'pause' : 'play', t.playing ? 'Pause' : 'Play') : null,
-      span >= 6 && t.canNext ? button('next', 'next', 'Next Track') : null) : null;
+      span >= 6 && t.canPrevious ? button('previous', 'previous', tr('Previous Track')) : null,
+      t.canToggle ? button('toggle', t.playing ? 'pause' : 'play', t.playing ? tr('Pause') : tr('Play')) : null,
+      span >= 6 && t.canNext ? button('next', 'next', tr('Next Track')) : null) : null;
     let line = null;
     if (span >= 6 && t.duration > 0) {
       line = h('div', 'cw-progress', h('span', '', h('i')), span > 6 ? h('small') : null);
@@ -420,11 +421,11 @@ export class Strip {
     const head = h('div', 'cw-reading');
     if (id === 'network') {
       const rate = (n, cls, arrow, label) => h('span', '', h('i', cls, arrow), wide ? h('small', '', label) : null, n == null ? '—' : `${bytes(n)}/s`);
-      head.append(rate(last?.rates?.down, 'down', '↓', 'Download '), rate(last?.rates?.up, 'up', '↑', 'Upload '));
+      head.append(rate(last?.rates?.down, 'down', '↓', `${tr('Download')} `), rate(last?.rates?.up, 'up', '↑', `${tr('Upload')} `));
     } else {
-      head.append(h('small', 'cw-name', draw(KINDS[id].icon), id === 'cpu' ? 'CPU' : 'Memory'));
+      head.append(h('small', 'cw-name', draw(KINDS[id].icon), id === 'cpu' ? 'CPU' : tr('Memory')));
       const cpu = last?.cpu, mem = last?.memory;
-      if (id === 'cpu') head.append(wide && cpu ? h('small', '', `User ${percent(cpu.user)}  System ${percent(cpu.system)}`) : '', h('b', '', cpu ? percent(cpu.user + cpu.system) : '—'));
+      if (id === 'cpu') head.append(wide && cpu ? h('small', '', tr`User ${percent(cpu.user)}  System ${percent(cpu.system)}`) : '', h('b', '', cpu ? percent(cpu.user + cpu.system) : '—'));
       else head.append(wide && mem ? h('small', '', percent(mem.used / mem.total)) : '', h('b', '', mem ? bytes(mem.used, 1024) + (wide ? ` / ${bytes(mem.total, 1024)}` : '') : '—'));
     }
     return h('div', `cw-graph ${id}`, head, this.chart(id));
@@ -482,34 +483,34 @@ export class Strip {
     if (OTHERS[card.id]) return OTHERS[card.id].choices(this, card);
     switch (card.id) {
       case 'weather':
-        if (!this.home.city) return [['Choose City', go('weather-city')]];
-        return [this.weather?.error || !this.visible(card).length ? ['Retry', () => this.loadWeather(true)]
-          : [this.capacity(card) === 1 ? 'Next Hour' : 'Next Page', () => this.page(card, 1)], ['Change City', go('weather-city')]];
+        if (!this.home.city) return [[tr('Choose City'), go('weather-city')]];
+        return [this.weather?.error || !this.visible(card).length ? [tr('Retry'), () => this.loadWeather(true)]
+          : [this.capacity(card) === 1 ? tr('Next Hour') : tr('Next Page'), () => this.page(card, 1)], [tr('Change City'), go('weather-city')]];
       case 'flightTracker': {
-        const refresh = ['Refresh', () => this.loadFlight(true)], change = ['Change Flight', go('flight-number')];
-        if (this.flight?.state === 'found') return [['Open Flight Tracker', go('flight')], refresh, change];
-        if (this.flight?.state === 'key') return [['Add Flight Data Key', this.settings('widgets')], change];
+        const refresh = [tr('Refresh'), () => this.loadFlight(true)], change = [tr('Change Flight'), go('flight-number')];
+        if (this.flight?.state === 'found') return [[tr('Open Flight Tracker'), go('flight')], refresh, change];
+        if (this.flight?.state === 'key') return [[tr('Add Flight Data Key'), this.settings('widgets')], change];
         return ['error', 'limited'].includes(this.flight?.state) ? [refresh, change] : [change];
       }
       case 'agenda': {
-        if (this.home.calendar === 'off') return [['Calendar Settings', this.settings('calendar')]];
-        if (this.home.calendar === 'none') return [['Add Calendar', go('add-calendar')]];
+        if (this.home.calendar === 'off') return [[tr('Calendar Settings'), this.settings('calendar')]];
+        if (this.home.calendar === 'none') return [[tr('Add Calendar'), go('add-calendar')]];
         const shown = this.visible(card), details = (m) => () => this.open('meeting', { id: m.id, action: 'details' });
-        const schedule = ['My Schedule', go('schedule')];
-        return card.span === 3 && shown.length ? [['Show Details', details(shown[0])], schedule] : [schedule, ...shown.map((m) => [m.title, details(m)])];
+        const schedule = [tr('My Schedule'), go('schedule')];
+        return card.span === 3 && shown.length ? [[tr('Show Details'), details(shown[0])], schedule] : [schedule, ...shown.map((m) => [m.title, details(m)])];
       }
       case 'worldClocks':
         // The one Enter copies is the first on the page, and the menu has every city.
-        return [...new Set([...this.visible(card), ...this.home.clocks])].map((c) => [`Copy Time · ${c.label}`, () => ctx.call('copyTime', { index: this.home.clocks.indexOf(c) })])
-          .concat([['Change Clocks', go('clocks')]]);
+        return [...new Set([...this.visible(card), ...this.home.clocks])].map((c) => [tr`Copy Time · ${c.label}`, () => ctx.call('copyTime', { index: this.home.clocks.indexOf(c) })])
+          .concat([[tr('Change Clocks'), go('clocks')]]);
       case 'nowPlaying': {
         const t = this.track;
-        const open = [t ? `Open ${t.app}` : 'Open Media Player', () => ctx.call('openPlayer')];
+        const open = [t ? tr`Open ${t.app}` : tr('Open Media Player'), () => ctx.call('openPlayer')];
         if (!t) return [open];
-        return [t.canToggle && [t.playing ? 'Pause' : 'Play', () => this.media('toggle')], !t.canToggle && open, t.canPrevious && ['Previous Track', () => this.media('previous')],
-          t.canNext && ['Next Track', () => this.media('next')], t.canToggle && open].filter(Boolean);
+        return [t.canToggle && [t.playing ? tr('Pause') : tr('Play'), () => this.media('toggle')], !t.canToggle && open, t.canPrevious && [tr('Previous Track'), () => this.media('previous')],
+          t.canNext && [tr('Next Track'), () => this.media('next')], t.canToggle && open].filter(Boolean);
       }
-      default: return [['Open Task Manager', () => ctx.call('taskManager')]];
+      default: return [[tr('Open Task Manager'), () => ctx.call('taskManager')]];
     }
   }
   activate(card) { return this.choices(card)[0]?.[1](); }
@@ -525,10 +526,10 @@ export class Strip {
   arrange(card) {
     const { cards } = this.home, i = cards.indexOf(card), sizes = SIZES[cards.length] ?? [], now = sizes.indexOf(card.span), more = [];
     const move = (label, key, symbol, by) => more.push({ label, keys: `Ctrl+Shift+${key}`, symbol, run: () => this.layout('move', card.id, { by }) });
-    if (i > 0) move('Move Left', 'ArrowLeft', 'back', -1);
-    if (i < cards.length - 1) move('Move Right', 'ArrowRight', 'right', 1);
+    if (i > 0) move(tr('Move Left'), 'ArrowLeft', 'back', -1);
+    if (i < cards.length - 1) move(tr('Move Right'), 'ArrowRight', 'right', 1);
     sizes.forEach((span, at) => {
-      if (at !== now) more.push({ label: `${share(span)} Width`, keys: { 1: 'Ctrl+=', [-1]: 'Ctrl+-' }[at - now] ?? '', symbol: 'window', run: () => this.layout('resize', card.id, { by: span }) });
+      if (at !== now) more.push({ label: tr`${share(span)} Width`, keys: { 1: 'Ctrl+=', [-1]: 'Ctrl+-' }[at - now] ?? '', symbol: 'window', run: () => this.layout('resize', card.id, { by: span }) });
     });
     return more;
   }
@@ -536,13 +537,13 @@ export class Strip {
     const card = this.home?.cards[this.selected];
     if (!card || !this.interactive) return;
     const item = (id, label, symbol, keys, run, divider = false) => ({ id, label, symbol, divider, keys: keys ? keys.split('+') : [], run });
-    const list = this.choices(card).map(([label, run], i) => item(`do${i}`, label, SYMBOLS[label] ?? (label.endsWith('Settings') || label.endsWith('Key') ? 'settings' : ITEMS[card.id] ?? 'open'), i ? '' : 'Enter', () => this.act(run)));
+    const list = this.choices(card).map(([label, run], i) => item(`do${i}`, label, symbolOf.get(label) ?? ITEMS[card.id] ?? 'open', i ? '' : 'Enter', () => this.act(run)));
     if (this.pageCount(card) > 1) {
-      list.push(item('previous', 'Previous Page', 'back', 'Ctrl+Shift+ArrowUp', () => this.page(card, -1)), item('next', 'Next Page', 'right', 'Ctrl+Shift+ArrowDown', () => this.page(card, 1)));
+      list.push(item('previous', tr('Previous Page'), 'back', 'Ctrl+Shift+ArrowUp', () => this.page(card, -1)), item('next', tr('Next Page'), 'right', 'Ctrl+Shift+ArrowDown', () => this.page(card, 1)));
     }
-    list.push(item('manage', 'Manage Widgets', 'grid', '', () => this.ctx.open('widgets'), true));
+    list.push(item('manage', tr('Manage Widgets'), 'grid', '', () => this.ctx.open('widgets'), true));
     this.arrange(card).forEach(({ label, keys, symbol, run }, i) => list.push(item(`arrange${i}`, label, symbol, keys, () => this.act(run))));
-    list.push(item('remove', 'Remove Widget', 'delete', '', () => this.act(() => this.layout('remove', card.id))));
+    list.push(item('remove', tr('Remove Widget'), 'delete', '', () => this.act(() => this.layout('remove', card.id))));
     this.ctx.actions(list, { title: KINDS[card.id].title });
   }
   /** Returns true if the key was for a card. */

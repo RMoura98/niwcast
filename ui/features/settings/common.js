@@ -3,7 +3,6 @@
 // Features/Settings/SettingsComponents.swift and Features/Hotkeys (the shortcut recorder).
 const ctx = niwcast.feature('settings');
 
-const { tr } = niwcast.language;
 /** Someone's own words, such as a file or app name, which are never translated. */
 const raw = (text) => document.createTextNode(text);
 const SPOKEN = new Set(['aria-label', 'title', 'placeholder']);

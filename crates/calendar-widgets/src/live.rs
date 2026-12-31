@@ -13,7 +13,7 @@ use crate::{
 };
 use chrono::{TimeDelta, Utc};
 use chrono_tz::Tz;
-use niwcast_feature::{json, HostRef, Outcome, Result, Value, Window};
+use niwcast_feature::{json, lang, tr, HostRef, Outcome, Result, Value, Window};
 use std::{
     collections::HashSet,
     sync::{Arc, Condvar, Mutex, MutexGuard},
@@ -480,8 +480,8 @@ impl Inner {
         let tip = match &event {
             Some(e) => Some(format!("{} • {}", model::short_title(&e.title), model::tray_countdown(e, now))),
             None if config.tray_hides_when_empty => None,
-            None if self.nothing_left_today(now) => Some("No upcoming events".into()),
-            None => Some("Niwcast calendar".into()),
+            None if self.nothing_left_today(now) => Some(tr!("No upcoming events")),
+            None => Some(tr!("Niwcast calendar")),
         };
         // Windows shows no text next to an icon, so Meeting Title puts the minutes on the icon itself.
         let left = event.filter(|e| config.tray == "2" && e.start > now).map(|e| (e.start - now).num_seconds());
@@ -519,12 +519,12 @@ impl Inner {
 impl TrayHandler for Inner {
     fn menu(&self) -> Vec<MenuItem> {
         let (now, h24) = (Utc::now(), self.h24());
-        let pick = |id: String, label: &str| MenuItem::pick(id, label);
+        let pick = |id: String, label: &str| MenuItem::pick(id, lang::tr(label));
         let signed = |id, label, sign, color: &str| MenuItem::Signed { id, label, sign, color: rgb(color) };
         let mut items = vec![];
         if let Some(m) = self.tray_meeting(now) {
             if m.link.is_some() {
-                items.push(signed(format!("join:{}", m.id), format!("Join {}", model::short_title(&m.title)), Sign::Camera, &m.color));
+                items.push(signed(format!("join:{}", m.id), tr!("Join {0}", model::short_title(&m.title)), Sign::Camera, &m.color));
             }
             items.push(pick(format!("calendar:{}", m.id), "Open in Calendar"));
             items.push(pick(format!("dismiss:{}", m.id), "Dismiss Event"));

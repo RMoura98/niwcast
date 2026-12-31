@@ -18,7 +18,7 @@ use niwcast_core::{
     quicklinks::QuicklinkLibrary,
     Engine, Fallback, Hit, Item,
 };
-use niwcast_feature::{json, Action, Input, Outcome, Row, Value, Values};
+use niwcast_feature::{json, lang, Action, Input, Outcome, Row, Value, Values};
 use niwcast_settings::shell::InstalledApp;
 use niwcast_notes_snippets::text::{connect_clipboard, ClipboardLink};
 use niwcast_windows::{self as windows, AppKind, ClipFilter, ClipItem, ClipKind, ClipboardHistory, ClipboardWatcher};
@@ -263,8 +263,9 @@ impl Shared {
         items.extend(lock(&self.app_items).iter().cloned());
         items.extend(self.pages.iter().map(|p| Item {
             id: format!("win:{}", p.id),
-            title: p.name.clone(),
-            alternate_titles: p.other_names.clone(),
+            title: page_name(p),
+            // Also its English name, once that isn't the title.
+            alternate_titles: p.other_names.iter().chain([&p.name]).cloned().collect(),
             keywords: p.keywords.clone(),
             priority: 2,
             ..Item::default()
@@ -300,6 +301,8 @@ impl Results {
         let memory_path = dir.join("memory.json");
 
         let language = sys_locale::get_locale().unwrap_or_default();
+        lang::set_system(&language);
+        lang::set("system"); // Until the settings are read.
         let mut engine = Engine::new(&[language.as_str()]);
         if let Ok(saved) = fs::read_to_string(&memory_path) {
             if let Err(e) = engine.restore(&saved, now()) {
@@ -689,7 +692,7 @@ impl Results {
     fn row(&self, hit: Hit, commands: &[(String, niwcast_feature::Command)]) -> Option<Row> {
         Some(match hit {
             Hit::Calculation { result } => self.calc_row(result),
-            Hit::Item { id, title, .. } if id.starts_with("cmd:") => command_row(&id, &title, "Results"),
+            Hit::Item { id, title, .. } if id.starts_with("cmd:") => command_row(&id, title, "Results"),
             Hit::Item { id, .. } if id.starts_with("f:") => {
                 let (_, command) = commands.iter().find(|(known, _)| *known == id)?;
                 feature_row(&id, command, "Results")
@@ -697,7 +700,7 @@ impl Results {
             Hit::Item { id, title, .. } if id.starts_with("win:") => {
                 let page = self.0.pages.iter().find(|p| id[4..] == p.id)?;
                 Row {
-                    subtitle: page.section.clone(),
+                    subtitle: lang::tr(&page.section),
                     accessory: "Windows Setting".into(),
                     section: "Results".into(),
                     symbol: "settings".into(),
@@ -1258,7 +1261,7 @@ fn fallback_row(f: Fallback, section: &str) -> Row {
     };
     Row {
         id: format!("fallback:{}", f.id),
-        title: f.title,
+        title: if f.builtin.is_some() { lang::tr(&f.title) } else { f.title },
         accessory: if f.builtin.is_some() { "Command" } else { "Quicklink" }.into(),
         section: section.into(),
         symbol,
@@ -1277,9 +1280,11 @@ fn available(settings: &Settings) -> impl Iterator<Item = &'static Command> {
 }
 
 fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Command)]) -> Vec<Item> {
-    let item = |id: &str, title: &str, subtitle: &str, keywords: Vec<String>| Item {
+    let item = |id: &str, english: &str, title: String, subtitle: &str, keywords: Vec<String>| Item {
         id: id.into(),
-        title: title.into(),
+        // The English name still finds it.
+        alternate_titles: if title == english { vec![] } else { vec![english.into()] },
+        title,
         subtitle: Some(subtitle.into()).filter(|s: &String| !s.is_empty()),
         // These win their word until something else is opened more often.
         boosted_terms: match id {
@@ -1300,9 +1305,31 @@ fn command_items(settings: &Settings, features: &[(String, niwcast_feature::Comm
         },
         ..Item::default()
     };
-    let own = available(settings).map(|c| item(c.id, c.title, "", c.keywords.iter().map(|k| k.to_string()).collect()));
-    let added = features.iter().filter(|(_, c)| !c.unlisted).map(|(id, c)| item(id, &c.title, &c.subtitle, c.keywords.clone()));
+    let own = available(settings).map(|c| item(c.id, c.title, lang::tr(c.title), "", c.keywords.iter().map(|k| k.to_string()).collect()));
+    let added = features.iter().filter(|(_, c)| !c.unlisted).map(|(id, c)| {
+        let (title, subtitle) = shown_names(id, c);
+        item(id, &c.title, title, &subtitle, c.keywords.clone())
+    });
     own.chain(added).collect()
+}
+
+/// A feature's command as the app shows it. What the person named themselves stays as it is.
+pub fn shown_names(id: &str, c: &niwcast_feature::Command) -> (String, String) {
+    let words = |text: &str| if is_theirs(id) { text.into() } else { lang::tr(text) };
+    (words(&c.title), words(&c.subtitle))
+}
+
+fn is_theirs(id: &str) -> bool {
+    ["f:quicklinks/link.", "f:files-system/cmd.", "f:notes-snippets/snippet.", "f:extensions/cmd."].iter().any(|t| id.starts_with(t))
+}
+
+/// What Windows calls the page, while Niwcast speaks the same language.
+fn page_name(p: &windows::SettingsPage) -> String {
+    let translated = lang::tr(&p.name);
+    match p.other_names.first() {
+        Some(own) if lang::is_system() => own.clone(),
+        _ => translated,
+    }
 }
 
 /// The settings window's name for a row: `f:notes/search` is `notes:search` there.
@@ -1342,7 +1369,8 @@ const SECTIONS: &[(&str, &[&str])] = &[
 fn kinds_named(query: &str) -> (Option<&'static str>, Vec<&'static str>) {
     let mut started = vec![];
     for (section, others) in SECTIONS {
-        match match_kind(query, &[&[*section], *others].concat()) {
+        let names: Vec<String> = [&[*section], *others].concat().into_iter().flat_map(|n| [n.to_string(), lang::tr(n)]).collect();
+        match match_kind(query, &names.iter().map(String::as_str).collect::<Vec<_>>()) {
             Some(KindMatch::Whole) => return (Some(section), vec![]),
             Some(KindMatch::Start) => started.push(*section),
             None => {}
@@ -1378,7 +1406,8 @@ fn link_inputs(links: &QuicklinkLibrary, id: &str, text: &str) -> Vec<Input> {
 }
 
 fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
-    let mut row = Row { inputs: c.inputs.clone(), subtitle: c.subtitle.clone(), symbol: c.symbol.clone(), ..command_row(id, &c.title, section) };
+    let (title, subtitle) = shown_names(id, c);
+    let mut row = Row { inputs: c.inputs.clone(), subtitle, symbol: c.symbol.clone(), ..command_row(id, title, section) };
     if !c.kind.is_empty() {
         row.accessory = c.kind.clone();
     }
@@ -1388,10 +1417,10 @@ fn feature_row(id: &str, c: &niwcast_feature::Command, section: &str) -> Row {
     row
 }
 
-fn command_row(id: &str, title: &str, section: &str) -> Row {
+fn command_row(id: &str, title: String, section: &str) -> Row {
     Row {
         id: id.into(),
-        title: title.into(),
+        title,
         accessory: "Command".into(),
         section: section.into(),
         symbol: symbol(id).into(),
@@ -1492,6 +1521,14 @@ mod tests {
     #[test]
     fn a_quicklink_row_goes_by_its_own_command() {
         assert_eq!(command_key("link:quicklink:a-1"), "quicklinks:link.a-1");
+    }
+
+    #[test]
+    fn what_the_person_named_is_never_translated() {
+        for id in ["f:quicklinks/link.a-1", "f:files-system/cmd.b2", "f:notes-snippets/snippet.c3"] {
+            assert!(super::is_theirs(id), "{id}");
+        }
+        assert!(!super::is_theirs("f:quicklinks/search") && !super::is_theirs("cmd:clipboard"));
     }
 
     #[test]

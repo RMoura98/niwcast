@@ -74,7 +74,7 @@ const LISTS = {
       const shown = cards.map((c) => c.id);
       const change = (what, id, by) => board.call('layout', { do: what, id, by });
       return [...shown, ...kinds.filter((k) => !shown.includes(k))].map((id, i) => ({
-        id, title: WIDGETS[id] || id, note: '', on: shown.includes(id), arranged: shown.includes(id), flip: (on) => change(on ? 'add' : 'remove', id),
+        id, title: tr(WIDGETS[id] || id), note: '', on: shown.includes(id), arranged: shown.includes(id), flip: (on) => change(on ? 'add' : 'remove', id),
         up: i > 0 && i < shown.length && (() => change('move', id, -1)), down: i < shown.length - 1 && (() => change('move', id, 1)),
       }));
     },
@@ -101,9 +101,9 @@ const LISTS = {
     here: ai.here, area: ai, events: ['setup', 'prefs'], icon: 'key', none: '', lost: 'Its API key is deleted too.', verb: 'Remove',
     async read() {
       const { connections, apps } = await ai.call('setup');
-      const models = (n) => `${n} ${n === 1 ? 'model' : 'models'}`;
-      return [...connections.map((c) => ({ id: c.connection.id, title: c.title, note: c.connection.off ? tr('Off') : `${c.kind} · ${models(c.connection.models.length)}`, edit: () => editAi((page) => page.connection(c)), remove: () => ai.call('removeConnection', { id: c.connection.id }) })),
-        ...apps.filter((a) => a.enabled).map((a) => ({ id: a.id, title: a.title, note: a.status.phase === 'ready' ? models(a.status.models.length) : a.status.phase === 'notInstalled' ? 'Not installed' : a.status.phase === 'signInRequired' ? 'Not signed in' : '', problem: a.status.phase === 'failed' ? a.status.message : '', edit: () => editAi((page) => page.app(a)) }))];
+      const models = (n) => tr(n === 1 ? '1 model' : `${n} models`);
+      return [...connections.map((c) => ({ id: c.connection.id, title: c.title, note: c.connection.off ? tr('Off') : `${tr(c.kind)} · ${models(c.connection.models.length)}`, edit: () => editAi((page) => page.connection(c)), remove: () => ai.call('removeConnection', { id: c.connection.id }) })),
+        ...apps.filter((a) => a.enabled).map((a) => ({ id: a.id, title: a.title, note: a.status.phase === 'ready' ? models(a.status.models.length) : a.status.phase === 'notInstalled' ? tr('Not installed') : a.status.phase === 'signInRequired' ? tr('Not signed in') : '', problem: a.status.phase === 'failed' ? a.status.message : '', edit: () => editAi((page) => page.app(a)) }))];
     },
   },
   presets: {
@@ -116,7 +116,7 @@ const LISTS = {
     here: ai.here, area: ai, events: ['setup', 'mcp'], icon: 'puzzle', none: 'No MCP servers yet.',
     async read() {
       return (await ai.call('setup')).servers.map((s) => ({
-        id: s.server.id, title: s.server.name, note: s.state === 'failed' ? '' : s.status, problem: s.state === 'failed' ? s.status : '', on: s.server.enabled,
+        id: s.server.id, title: s.server.name, note: s.state === 'failed' ? '' : tr(s.status), problem: s.state === 'failed' ? s.status : '', on: s.server.enabled,
         // What is saved and left out here, such as a header's value, is kept.
         flip: (enabled) => {
           const { environment, ...transport } = s.server.transport;
@@ -132,7 +132,7 @@ const LISTS = {
     async read() {
       const { builtIn, actions } = await ai.call('setup');
       const row = (a, title, id = `act.${a.id}`) => ({ id: a.id, title, symbol: a.symbol || 'wand', note: tr(a.preview ? 'Preview' : 'Replace'), command: commandsOf('ai').some((c) => c.id === id) ? `ai:${id}` : null });
-      return [...builtIn.map((a) => ({ ...row(a, a.title), edit: () => editAi((page) => page.builtIn(a)) })),
+      return [...builtIn.map((a) => ({ ...row(a, tr(a.title)), edit: () => editAi((page) => page.builtIn(a)) })),
         ...actions.map((a) => ({ ...row(a, a.name, `act.custom-${a.id}`), edit: () => editAi((page) => page.action(a)), remove: () => ai.call('removeAction', { id: a.id }) }))];
     },
   },

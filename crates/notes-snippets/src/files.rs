@@ -5,9 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn error(action: &str, path: &Path, e: &std::io::Error) -> String {
+/// `sentence` has a `{}` for the file and one for the reason, so that it can be translated whole.
+pub fn error(sentence: &str, path: &Path, e: &std::io::Error) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
-    format!("Couldn't {action} {name}: {e}")
+    sentence.replacen("{}", &name, 1).replacen("{}", &e.to_string(), 1)
 }
 
 /// Only a plain file name reaches the folder: no other folder, drive or stream.
@@ -32,7 +33,7 @@ pub fn list(folder: &Path) -> Result<Vec<Found>, String> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(error("open", folder, &e)),
+        Err(e) => return Err(error("Couldn't open {}: {}", folder, &e)),
     };
     // One unreadable file must not hide the rest.
     Ok(entries
@@ -53,8 +54,8 @@ pub fn read_all(folder: &Path) -> Result<Vec<(String, String)>, String> {
 }
 
 pub fn read(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| error("read", path, &e))?;
-    String::from_utf8(bytes).map_err(|_| error("read", path, &std::io::Error::other("it isn't UTF-8 text")))
+    let bytes = fs::read(path).map_err(|e| error("Couldn't read {}: {}", path, &e))?;
+    String::from_utf8(bytes).map_err(|_| error("Couldn't read {}: {}", path, &std::io::Error::other("it isn't UTF-8 text")))
 }
 
 fn temporary(path: &Path, text: &str) -> std::io::Result<PathBuf> {
@@ -77,12 +78,12 @@ pub fn save(path: &Path, text: &str) -> Result<(), String> {
             let _ = fs::remove_file(&temp);
         })
     });
-    done.map_err(|e| error("save", path, &e))
+    done.map_err(|e| error("Couldn't save {}: {}", path, &e))
 }
 
 /// Writes a new file under the first free name `candidate(1)`, `candidate(2)`, … and returns the name.
 pub fn create(folder: &Path, candidate: impl Fn(usize) -> String, text: &str) -> Result<String, String> {
-    fs::create_dir_all(folder).map_err(|e| error("create", folder, &e))?;
+    fs::create_dir_all(folder).map_err(|e| error("Couldn't create {}: {}", folder, &e))?;
     let taken: Vec<String> = list(folder)?.iter().map(|f| crate::fold(&f.name)).collect();
     for n in 1..10_000 {
         let name = candidate(n);
@@ -94,7 +95,7 @@ pub fn create(folder: &Path, candidate: impl Fn(usize) -> String, text: &str) ->
         match fs::File::create_new(&path).and_then(|mut f| f.write_all(text.as_bytes())) {
             Ok(()) => return Ok(name),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(error("create", &path, &e)),
+            Err(e) => return Err(error("Couldn't create {}: {}", &path, &e)),
         }
     }
     Err("There are too many files with that name.".into())
@@ -109,7 +110,7 @@ pub fn recycle(path: &Path) -> Result<(), String> {
         SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
         SHFILEOPSTRUCTW,
     };
-    let full = std::path::absolute(path).map_err(|e| error("delete", path, &e))?;
+    let full = std::path::absolute(path).map_err(|e| error("Couldn't delete {}: {}", path, &e))?;
     // The list of files ends with a second NUL.
     let from: Vec<u16> = full.as_os_str().encode_wide().chain([0, 0]).collect();
     let mut operation = SHFILEOPSTRUCTW {
@@ -133,7 +134,7 @@ pub fn recycle(path: &Path) -> Result<(), String> {
     let bin = path.with_file_name(".recycled");
     fs::create_dir_all(&bin)
         .and_then(|_| fs::rename(path, bin.join(path.file_name().unwrap_or_default())))
-        .map_err(|e| error("delete", path, &e))
+        .map_err(|e| error("Couldn't delete {}: {}", path, &e))
 }
 
 #[cfg(test)]

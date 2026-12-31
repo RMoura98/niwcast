@@ -15,9 +15,9 @@ function draw(v) {
   picture.className = v.microphone && v.muted ? 'off' : '';
   level.hidden = !!v.microphone;
   words.hidden = !v.microphone;
-  words.textContent = v.muted ? 'Microphone Muted' : 'Microphone Unmuted';
+  words.textContent = v.muted ? tr('Microphone Muted') : tr('Microphone Unmuted');
   fill.style.width = `${v.muted ? 0 : v.percent}%`;
-  read.textContent = v.muted ? 'Muted' : `${v.percent}%`;
+  read.textContent = v.muted ? tr('Muted') : `${v.percent}%`;
 }
 api.on('volume-box', draw);
 api.call('volumeBox').then(draw);

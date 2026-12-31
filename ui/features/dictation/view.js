@@ -14,23 +14,23 @@ const run = (ctx, method, args) => ctx.call(method, args).then(() => refresh(ctx
 const refresh = (ctx) => ctx.call('models').then((next) => update(ctx, next), (e) => ctx.status(String(e), true));
 
 const actionsFor = (ctx, id) => {
-  const turn = { id: 'enable', label: state.enabled ? 'Turn Off Dictation' : 'Turn On Dictation', run: () => { if (!state.enabled) selected = undefined; run(ctx, 'setEnabled', { on: !state.enabled }); } };
+  const turn = { id: 'enable', label: state.enabled ? tr('Turn Off Dictation') : tr('Turn On Dictation'), run: () => { if (!state.enabled) selected = undefined; run(ctx, 'setEnabled', { on: !state.enabled }); } };
   if (id === 'enable') return [turn];
   const m = state.models.find((x) => x.id === id);
   if (!m) return [];
-  if (m.progress) return [{ id: 'cancel', label: 'Cancel Download', run: () => run(ctx, 'cancelDownload') }];
-  if (!m.installed) return [{ id: 'download', label: 'Download Model', run: () => run(ctx, 'download', { id }) }];
+  if (m.progress) return [{ id: 'cancel', label: tr('Cancel Download'), run: () => run(ctx, 'cancelDownload') }];
+  if (!m.installed) return [{ id: 'download', label: tr('Download Model'), run: () => run(ctx, 'download', { id }) }];
   return [
-    { id: 'choose', label: 'Use This Model', run: () => run(ctx, 'choose', { id }) },
-    { id: 'remove', label: 'Remove Model', keys: ['Ctrl', 'Shift', 'X'], run: () => run(ctx, 'remove', { id }) },
+    { id: 'choose', label: tr('Use This Model'), run: () => run(ctx, 'choose', { id }) },
+    { id: 'remove', label: tr('Remove Model'), keys: ['Ctrl', 'Shift', 'X'], run: () => run(ctx, 'remove', { id }) },
   ];
 };
 
 const stateOf = (m) => {
-  if (m.progress?.unpacking) return 'Unpacking...';
-  if (m.progress) return `${megabytes(m.progress.received)} of ${megabytes(m.downloadBytes)}`;
-  if (!m.installed) return `Download ${megabytes(m.downloadBytes)}`;
-  return m.chosen ? 'In use' : 'Installed';
+  if (m.progress?.unpacking) return tr('Unpacking...');
+  if (m.progress) return tr`${megabytes(m.progress.received)} of ${megabytes(m.downloadBytes)}`;
+  if (!m.installed) return tr`Download ${megabytes(m.downloadBytes)}`;
+  return m.chosen ? tr('In use') : tr('Installed');
 };
 
 const row = (ctx, id, icon, title, subtitle, accessory) => {
@@ -67,17 +67,17 @@ const update = (ctx, next) => {
     shape = nextShape;
     const rows = [];
     if (!filter) {
-      rows.push(row(ctx, 'enable', 'mic', state.enabled ? 'Dictation is on' : 'Turn on Dictation',
-        'Uses your microphone. Speech becomes text on this PC, and recordings are never saved or sent.', state.enabled ? 'On' : 'Off'));
-      rows.push(el('h2', '', 'Models'));
+      rows.push(row(ctx, 'enable', 'mic', state.enabled ? tr('Dictation is on') : tr('Turn on Dictation'),
+        tr('Uses your microphone. Speech becomes text on this PC, and recordings are never saved or sent.'), state.enabled ? tr('On') : tr('Off')));
+      rows.push(el('h2', '', tr('Models')));
     }
     for (const m of shown) {
-      const r = row(ctx, m.id, m.installed ? 'check' : 'plus', m.name, `${m.languages}. ${m.summary}`, stateOf(m));
+      const r = row(ctx, m.id, m.installed ? 'check' : 'plus', m.name, `${tr(m.languages)}. ${tr(m.summary)}`, stateOf(m));
       if (m.progress) r.append(el('div', 'bar'));
       rows.push(r);
     }
     if (rows.length) rows.push(el('p', 'credits', state.models.map((m) => `${m.credit} (${m.licence}).`).join(' ')));
-    else rows.push(el('div', 'none', 'No models found'));
+    else rows.push(el('div', 'none', tr('No models found')));
     list.replaceChildren(...rows);
     const ids = [...list.querySelectorAll('.line')].map((r) => r.dataset.id);
     const missing = state.models.find((m) => m.chosen && !m.installed);
@@ -93,7 +93,7 @@ const update = (ctx, next) => {
 
 export default {
   models: {
-    placeholder: 'Search dictation models...',
+    placeholder: tr('Search dictation models...'),
     mount(root, ctx) {
       filter = '';
       selected = shape = undefined;
