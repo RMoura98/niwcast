@@ -78,6 +78,12 @@ function Open-Target($file) {
     }
     if (-not (Wait-For { Target-Active } 8000)) { throw 'The window to paste into is not in front.' }
 }
+# What the target window has written so far. It may be writing right now, so the file is read without keeping it from that.
+function Target-Has($file, $text) {
+    if (-not (Test-Path $file)) { return $false }
+    try { $s = New-Object IO.StreamReader ([IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')) } catch { return $false }
+    try { $s.ReadToEnd().Contains($text) } finally { $s.Dispose() }
+}
 function Target-Active { $p = [uint32]0; [void][Win]::GetWindowThreadProcessId([Win]::GetForegroundWindow(), [ref]$p); $p -eq $script:target.Id }
 function Finish {
     foreach ($p in $script:target, $script:proc, $script:model) { if ($p) { $p | Stop-Process -Force -ErrorAction SilentlyContinue } }

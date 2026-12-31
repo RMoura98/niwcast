@@ -67,7 +67,7 @@ Part 'Copying an answer' {
 }
 
 $typed = Join-Path $out 'pasted.txt'
-function Pasted($text) { (Test-Path $typed) -and [IO.File]::ReadAllText($typed).Contains($text) }
+function Pasted($text) { Target-Has $typed $text }
 
 Part 'Emoji' {
     Keep-Clipboard; Open-Target $typed

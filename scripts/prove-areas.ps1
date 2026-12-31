@@ -95,14 +95,14 @@ Part 'Snippets' {
     [void](Call 'notes-snippets' 'snippets.edit' @{ id = $null }); Open-View 'notes-snippets/snippet-editor' '' '7-snippet-editor'
     Close-Panel; Keep-Clipboard; $typed = Join-Path $out 'pasted.txt'; Open-Target $typed
     Open-Panel; Send-Text 'proof snippet'; Press Enter
-    Check 'Enter pastes a snippet into the last window' (Wait-For { (Test-Path $typed) -and [IO.File]::ReadAllText($typed).Contains('Kind regards from the proof') } 5000)
+    Check 'Enter pastes a snippet into the last window' (Wait-For { Target-Has $typed 'Kind regards from the proof' } 5000)
 }
 Part 'Snippet fields' {
     Keep-Clipboard; $typed = Join-Path $out 'pasted.txt'; Open-Target $typed
     Open-Panel; Send-Text 'proof fields'; Press Enter
     Check 'a snippet with fields asks for them' (Wait-For { Shows 'Snippet' } 6000); Start-Sleep -Milliseconds 700; Shot '7-snippet-fields' @('Snippet')
     Send-Text 'Ascend'; Press Enter
-    Check 'and pastes with the answer' (Wait-For { [IO.File]::ReadAllText($typed).Contains('Dear Ascend, thank you.') } 5000)
+    Check 'and pastes with the answer' (Wait-For { Target-Has $typed 'Dear Ascend, thank you.' } 5000)
 }
 if ($script:target) { $script:target | Stop-Process -Force -ErrorAction SilentlyContinue; $script:target = $null }
 Part 'Calendar and widgets' {
