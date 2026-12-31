@@ -2,7 +2,7 @@
 $report = Join-Path $out 'report.txt'
 Set-Content $report "Niwcast $script:about, $(Get-Date -Format s)" -Encoding utf8
 . (Join-Path $PSScriptRoot 'keys.ps1')
-$script:failed = 0; $script:passed = 0; $script:proc = $null; $script:target = $null; $script:clip = $null; $script:model = $null
+$script:failed = 0; $script:passed = 0; $script:proc = $null; $script:target = $null; $script:clip = $null; $script:clipOther = $null; $script:model = $null
 
 $hidden = @{}; if ($env:SystemRoot) { $hidden.WindowStyle = 'Hidden' }
 
@@ -55,10 +55,16 @@ function Start-Copy([string[]]$how = '--at-login') {
     Start-Sleep -Milliseconds 800
 }
 function Keep-Clipboard {
-    if ($null -ne $script:clip) { return }
+    if ($null -ne $script:clip -or $script:clipOther) { return }
     $script:clip = Get-Clipboard -Raw
     if ($null -eq $script:clip) {
-        if (@([Windows.Forms.Clipboard]::GetDataObject().GetFormats()).Count) { throw 'The clipboard holds a picture or files, which could not be put back.' }
+        # A picture or files. Every form of it is kept, to put it back at the end.
+        $now = [Windows.Forms.Clipboard]::GetDataObject()
+        if (-not $now -or -not @($now.GetFormats()).Count) { return }
+        $copy = New-Object Windows.Forms.DataObject
+        foreach ($form in $now.GetFormats($false)) { try { $part = $now.GetData($form, $false); if ($null -ne $part) { $copy.SetData($form, $false, $part) } } catch { } }
+        if (-not ($copy.ContainsImage() -or $copy.ContainsFileDropList())) { throw 'The clipboard holds something that could not be put back.' }
+        $script:clipOther = $copy
     }
 }
 function Open-Target($file) {
@@ -71,8 +77,10 @@ function Open-Target($file) {
 }
 function Target-Active { $p = [uint32]0; [void][Win]::GetWindowThreadProcessId([Win]::GetForegroundWindow(), [ref]$p); $p -eq $script:target.Id }
 function Finish {
-    if ($null -ne $script:clip) { Set-Clipboard -Value $script:clip }
     foreach ($p in $script:target, $script:proc, $script:model) { if ($p) { $p | Stop-Process -Force -ErrorAction SilentlyContinue } }
+    # After the test copy has gone, so that it never keeps what the person had copied.
+    if ($null -ne $script:clip) { Set-Clipboard -Value $script:clip }
+    if ($script:clipOther) { try { [Windows.Forms.Clipboard]::SetDataObject($script:clipOther, $true, 20, 100) } catch { Note "      the clipboard could not be put back: $_" } }
     $log = App-Log; if ($log) { ($log -split "`n" | Select-Object -Last 300) -join "`n" | Set-Content (Join-Path $out 'app-log.txt') -Encoding utf8 }
     Note "`n$($script:passed) passed, $($script:failed) failed"
     # The watching program starts the person's own copy again, if it was running.

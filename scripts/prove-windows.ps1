@@ -134,12 +134,14 @@ Part 'Title bar' {
 }
 
 Part 'Link question' {
+    # A link to one of Niwcast's own pages opens it. One that brings text along asks first.
+    Open-Link 'niwcast://command/niwcast/emoji'; Check 'a plain link opens its page' (Wait-For { Shows 'Niwcast' } 8000); Start-Sleep -Milliseconds 500; Close-Panel
     $title = 'Open a link in Niwcast'
-    Open-Link 'niwcast://command/niwcast/emoji'
+    Open-Link 'niwcast://command/niwcast/emoji?text=rocket'
     Check 'the question opens' (Wait-For { Shows $title } 8000); Start-Sleep 1; Shot '3-question'
     $r = [Win]::Frame((Named $title)); Note "      $(Size $r)"
     Press Esc; Check 'Esc closes it' (Wait-For { -not (Shows $title) }); Check 'and runs nothing' (-not (Shows 'Niwcast'))
-    Open-Link 'niwcast://command/niwcast/emoji'; [void](Wait-For { Shows $title } 8000); Start-Sleep 1
+    Open-Link 'niwcast://command/niwcast/emoji?text=rocket'; [void](Wait-For { Shows $title } 8000); Start-Sleep 1
     # Inside the see-through edge of its window, so that a click never reaches what is behind.
     Click ($r.L + 8) ($r.T + 100); Check 'a click beside it closes it' (Wait-For { -not (Shows $title) })
 }

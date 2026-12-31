@@ -123,7 +123,7 @@ foreach ($look in @(
         Send-Text 'calc'; Shot "$($look.name)-typed"
         if ($compact) {
             $h = & $high; Check 'it grows while typing' ($h -gt 400) "($([int]$h))"
-            Send-Key Esc; Send-Key Esc; $h = & $high; Check 'Esc shrinks it again' ($h -lt 90) "($([int]$h))"
+            Send-Key Esc; $h = & $high; Check 'Esc shrinks it again' ($h -lt 90) "($([int]$h))"
         }
     }
 }

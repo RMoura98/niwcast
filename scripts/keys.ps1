@@ -78,22 +78,26 @@ public static class Win {
   [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint from, uint to);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
   static volatile uint person; static volatile int seen, watching;
-  static Hook keyboard, mouse;
+  static readonly List<Hook> kept = new List<Hook>(); // Windows calls these, so they must not be cleaned up.
   static void Saw(uint flags, uint sent) { if ((flags & sent) == 0) person = GetTickCount(); seen++; }
   static void Watch() {
     // The flags are 8 bytes into KBDLLHOOKSTRUCT and 12 into MSLLHOOKSTRUCT.
-    keyboard = (c, w, l) => { if (c >= 0) Saw((uint)Marshal.ReadInt32(l, 8), 0x10); return CallNextHookEx(IntPtr.Zero, c, w, l); };
-    mouse = (c, w, l) => { if (c >= 0) Saw((uint)Marshal.ReadInt32(l, 12), 1); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    Hook keyboard = (c, w, l) => { if (c >= 0) Saw((uint)Marshal.ReadInt32(l, 8), 0x10); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    Hook mouse = (c, w, l) => { if (c >= 0) Saw((uint)Marshal.ReadInt32(l, 12), 1); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    lock (kept) { kept.Add(keyboard); kept.Add(mouse); }
     IntPtr here = GetModuleHandle(null);
     watching = SetWindowsHookEx(13, keyboard, here, 0) != IntPtr.Zero && SetWindowsHookEx(14, mouse, here, 0) != IntPtr.Zero ? 1 : -1;
     MSG m; while (watching == 1 && GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
   }
-  public static void Begin() {
+  static void Listen() {
     if (watching == 0) {
       var t = new System.Threading.Thread(Watch) { IsBackground = true, Priority = System.Threading.ThreadPriority.Highest }; t.Start();
       for (int i = 0; watching == 0 && i < 100; i++) System.Threading.Thread.Sleep(20);
     }
     if (watching != 1) throw new Exception("SOMEONE might be using the PC: real keys can't be told apart, so nothing was sent");
+  }
+  public static void Begin() {
+    Listen();
     own = person = GetTickCount();
   }
   public static void Alone() {
@@ -102,16 +106,26 @@ public static class Win {
   }
   // After moving the pointer: SetCursorPos may not be marked as sent by a program.
   static void Done() { System.Threading.Thread.Sleep(20); own = GetTickCount(); }
-  // Windows drops a hook without a word when it is slow. Then a person would go unnoticed, so the test ends.
-  static void Heard(int before) { if (seen == before) throw new Exception("SOMEONE might be using the PC: the watch for real keys stopped"); }
+  // Windows drops a hook without a word when it is slow, as while pages load. Then a person would go unnoticed, so a new one is set, and
+  // the test ends if anything came in after what it sent.
+  static int again;
+  static void Heard(int before, uint sent) {
+    for (int i = 0; seen == before && i < 50; i++) System.Threading.Thread.Sleep(20);
+    if (seen != before) return;
+    if (++again > 10) throw new Exception("SOMEONE might be using the PC: the watch for real keys keeps stopping");
+    watching = 0; Listen();
+    if (unchecked((int)(Last() - sent)) > 50) throw new Exception("SOMEONE might be using the PC: the watch for real keys stopped for a moment");
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint which);
   // Only windows of the program under test may get keys and clicks.
   public static uint Tested;
   public static void Ours(IntPtr h) {
-    uint p; GetWindowThreadProcessId(h, out p);
+    // What is under the pointer may be the web page's own window, which belongs to WebView2, inside Niwcast's.
+    uint p; GetWindowThreadProcessId(GetAncestor(h, 2), out p);
     if (p != Tested) throw new Exception("NOT NIWCAST: another window would get this, so it was not sent");
   }
   public static void OursInFront() { Ours(GetForegroundWindow()); }
-  static void Send(List<INPUT> l) { Alone(); int before = seen; SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); System.Threading.Thread.Sleep(20); Heard(before); }
+  static void Send(List<INPUT> l) { Alone(); int before = seen; SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))); uint sent = GetTickCount(); System.Threading.Thread.Sleep(20); Heard(before, sent); }
   public static void Chord(ushort[] keys) {
     var l = new List<INPUT>();
     foreach (var k in keys) l.Add(Make(k, 0, 0));
