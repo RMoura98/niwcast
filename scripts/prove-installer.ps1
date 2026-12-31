@@ -53,6 +53,8 @@ if ($env:CI) {
     Start-Sleep -Seconds 3
 }
 Get-Process niwcast -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+# The updated copy just made its first settings here. Uninstalling must keep those.
+if ($env:CI) { Start-Sleep -Seconds 1; $before = Fingerprint; Check 'the updated app saved its settings' ([bool]$before) }
 # As "Launch at login" in Settings does, to see that uninstalling removes it.
 New-ItemProperty $run -Name Niwcast -Value "`"$exe`"" -Force | Out-Null
 Start-Process (Join-Path $dir 'uninstall.exe') '/S' -Wait
