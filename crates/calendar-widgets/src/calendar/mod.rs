@@ -1,4 +1,6 @@
-//! The person's calendars: links to iCalendar feeds, kept as secrets because anyone with a link can read it.
+//! The person's calendars: links to iCalendar feeds, kept as secrets because anyone with a link can read it,
+//! and the main calendar of a Google account.
+pub mod google;
 pub mod ics;
 pub mod link;
 pub mod model;

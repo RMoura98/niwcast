@@ -1,7 +1,7 @@
 //! The running state: what was read from the calendars, and the one thread that keeps it fresh.
 //! Follows Tinycast (AGPL-3.0): Tinycast/Features/Calendar/UI/CalendarCoordinator.swift
 use crate::{
-    calendar::{self, ics::Calendar, model, model::Meeting, model::Time, Feed, Fetched, Source},
+    calendar::{self, google::{self, Failure, Token}, ics::Calendar, model, model::Meeting, model::Time, Feed, Fetched, Source},
     settings::Config,
     sys::{self, icon, MenuItem, Picture, Sign, Tray, TrayHandler},
     widgets::{
@@ -16,7 +16,10 @@ use chrono_tz::Tz;
 use niwcast_feature::{json, lang, tr, HostRef, Outcome, Result, Value, Window};
 use std::{
     collections::HashSet,
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 
@@ -24,6 +27,17 @@ const REFRESH_MINUTES: i64 = 10;
 /// Opening the panel reads the calendars again if the last time is longer ago than this.
 const STALE_MINUTES: i64 = 2;
 const SOURCES: &str = "calendars";
+/// The name of the secret, and the id of its calendar.
+const GOOGLE: &str = "google";
+const SIGNED_OUT: &str = "Google ended the sign-in. Sign in to Google Calendar again.";
+
+/// Whether the person is signed in to Google. `Missing` when this build has no Google app to sign in to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Google {
+    Missing,
+    Out,
+    In,
+}
 
 /// A panic elsewhere must not take the feature down with it.
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -67,6 +81,12 @@ pub struct Inner {
     pub counters: Mutex<Option<(Counters, Instant)>>,
     /// The cards before and after the last change, to take it back.
     pub changed: Mutex<Option<(Vec<Card>, Vec<Card>)>>,
+    client: Option<google::Client>,
+    token: Mutex<Option<Token>>,
+    /// Set to true to give up on the sign-in that is waiting for the browser.
+    signing_in: Mutex<Option<Arc<AtomicBool>>>,
+    /// The event whose adding failed, and the id it was sent with.
+    unsure: Mutex<Option<(String, String)>>,
     tray: Mutex<Option<Tray>>,
     me: std::sync::Weak<Self>,
     wake: Mutex<Wake>,
@@ -74,11 +94,13 @@ pub struct Inner {
 }
 
 impl Inner {
-    pub fn new(host: HostRef) -> Arc<Self> {
+    pub fn new(host: HostRef, client: Option<google::Client>) -> Arc<Self> {
         let config = Config::read(&host.settings());
         let tz = iana_time_zone::get_timezone().ok().and_then(|z| z.parse().ok()).unwrap_or(Tz::UTC);
         let sources = read_sources(&host);
-        let feeds = sources.into_iter().map(|source| Feed { source, calendar: None, error: None, etag: None }).collect();
+        let mut feeds: Vec<Feed> = sources.into_iter().map(|source| Feed { source, calendar: None, error: None, etag: None }).collect();
+        let token = client.as_ref().and_then(|_| read_token(&host));
+        feeds.extend(token.as_ref().map(|_| google_feed()));
         Arc::new_cyclic(|me| Self {
             host,
             agent: calendar::agent(),
@@ -97,6 +119,10 @@ impl Inner {
             flights: Tracker::default(),
             counters: Mutex::default(),
             changed: Mutex::default(),
+            client,
+            token: Mutex::new(token),
+            signing_in: Mutex::default(),
+            unsure: Mutex::default(),
             tray: Mutex::default(),
             me: me.clone(),
             wake: Mutex::new(Wake { refresh: true, ..Wake::default() }),
@@ -125,6 +151,7 @@ impl Inner {
 
     pub fn stop(&self) {
         lock(&self.wake).stop = true;
+        self.stop_signing_in();
         self.bell.notify_all();
         // Takes the icon away, and ends the circle of references through its handler.
         drop(lock(&self.tray).take());
@@ -192,6 +219,10 @@ impl Inner {
         }
         let todo: Vec<(Source, Option<String>)> = lock(&self.feeds).iter().map(|f| (f.source.clone(), f.etag.clone())).collect();
         for (source, etag) in todo {
+            if source.id == GOOGLE {
+                self.refresh_google();
+                continue;
+            }
             let read = calendar::fetch(&self.agent, &source.url, etag.as_deref()).and_then(|f| match f {
                 Fetched::Unchanged => Ok(None),
                 Fetched::New { text, etag } => Ok(Some((Calendar::parse(&text, self.tz)?, etag))),
@@ -225,7 +256,11 @@ impl Inner {
             }
             let shown = |f: &&Feed| (f.source.id == "sample") == config.sample_data && !config.hidden_calendars.contains(&f.source.id);
             if config.calendar_enabled {
-                feeds.iter().filter(shown).flat_map(|f| calendar::read_feed(f, from, to)).collect()
+                let mut all: Vec<Meeting> = feeds.iter().filter(shown).flat_map(|f| calendar::read_feed(f, from, to)).collect();
+                // The same calendar may also be here by its link.
+                let both: HashSet<String> = all.iter().filter_map(|m| m.id.strip_prefix("google/").map(Into::into)).collect();
+                all.retain(|m| m.calendar_id == GOOGLE || m.id.split_once('/').is_none_or(|(_, event)| !both.contains(event)));
+                all
             } else {
                 vec![]
             }
@@ -422,7 +457,7 @@ impl Inner {
     }
 
     fn save_sources(&self) -> Result {
-        let sources: Vec<Source> = lock(&self.feeds).iter().filter(|f| f.source.id != "sample").map(|f| f.source.clone()).collect();
+        let sources: Vec<Source> = lock(&self.feeds).iter().filter(|f| !["sample", GOOGLE].contains(&f.source.id.as_str())).map(|f| f.source.clone()).collect();
         let text = json!(sources).to_string();
         self.host.set_secret(SOURCES, (!sources.is_empty()).then_some(text.as_str()))
     }
@@ -452,6 +487,9 @@ impl Inner {
     }
 
     pub fn remove_calendar(&self, id: &str) -> Result {
+        if id == GOOGLE {
+            return self.sign_out();
+        }
         lock(&self.feeds).retain(|f| f.source.id != id);
         self.save_sources()?;
         if self.config().hidden_calendars.iter().any(|h| h == id) {
@@ -462,6 +500,169 @@ impl Inner {
         self.host.commands_changed();
         self.look_again();
         Ok(())
+    }
+
+    // Google.
+
+    pub fn google(&self) -> Google {
+        match (&self.client, &*lock(&self.token)) {
+            (None, _) => Google::Missing,
+            (_, None) => Google::Out,
+            _ => Google::In,
+        }
+    }
+
+    /// Whether Create Event adds the event itself. Trying things out with sample data never touches a real calendar.
+    pub fn adds_events(&self) -> bool {
+        let config = self.config();
+        self.google() == Google::In && config.create_in == "google" && !config.sample_data
+    }
+
+    fn stop_signing_in(&self) {
+        if let Some(old) = lock(&self.signing_in).take() {
+            old.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Opens the browser and returns. A thread of its own waits for the person, who may take minutes or never come back.
+    pub fn sign_in(&self) -> Result<Outcome> {
+        let client = self.client.clone().ok_or("This copy of Niwcast can't sign in to Google.")?;
+        let me = self.me.upgrade().ok_or("Niwcast is closing.")?;
+        self.stop_signing_in();
+        let (attempt, page) = google::SignIn::begin(client)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        *lock(&self.signing_in) = Some(stop.clone());
+        self.host.open_url(&page)?;
+        let wait = move || match attempt.finish(&me.agent, &stop) {
+            Ok(Some(token)) if !stop.load(Ordering::SeqCst) => match me.signed_in(token) {
+                Ok(()) => me.host.toast("Signed in to Google Calendar"),
+                Err(e) => me.host.toast(&e),
+            },
+            Ok(_) => {}
+            Err(e) => me.host.toast(&e),
+        };
+        std::thread::Builder::new().name("google-sign-in".into()).spawn(wait).map_err(|e| e.to_string())?;
+        self.host.toast("Finish signing in in your browser.");
+        Ok(Outcome::Close)
+    }
+
+    fn signed_in(&self, token: Token) -> Result {
+        self.host.set_secret(GOOGLE, Some(&json!(token).to_string()))?;
+        *lock(&self.token) = Some(token);
+        {
+            let mut feeds = lock(&self.feeds);
+            feeds.retain(|f| f.source.id != GOOGLE);
+            feeds.push(google_feed());
+        }
+        self.host.log("signed in to google");
+        self.edit(|c| {
+            c.create_in = "google".into();
+            c.hidden_calendars.retain(|h| h != GOOGLE);
+        })?;
+        self.host.commands_changed();
+        self.refresh_soon();
+        Ok(())
+    }
+
+    /// Forgets the sign-in on this PC.
+    fn forget_google(&self) -> Result {
+        *lock(&self.token) = None;
+        lock(&self.feeds).retain(|f| f.source.id != GOOGLE);
+        self.host.set_secret(GOOGLE, None)?;
+        self.host.log("signed out of google");
+        self.rebuild(Utc::now());
+        self.host.commands_changed();
+        self.look_again();
+        Ok(())
+    }
+
+    pub fn sign_out(&self) -> Result {
+        self.stop_signing_in();
+        let token = lock(&self.token).clone();
+        self.forget_google()?;
+        let told = matches!((&self.client, token), (Some(client), Some(token)) if client.sign_out(&self.agent, &token));
+        self.host.toast(if told { "Signed out of Google Calendar" } else { "Signed out on this PC. Google couldn't be told, so remove Niwcast in your Google Account too." });
+        Ok(())
+    }
+
+    /// Runs a request with a token that works, renewing it when it is about to end or was refused.
+    fn with_google<T>(&self, ask: impl Fn(&google::Client, &str) -> std::result::Result<T, Failure>) -> Result<T> {
+        let client = self.client.as_ref().ok_or(SIGNED_OUT)?;
+        let mut token = lock(&self.token).clone().ok_or(SIGNED_OUT)?;
+        let mut renewed = false;
+        loop {
+            if renewed || token.expires - Utc::now() > TimeDelta::minutes(1) {
+                match ask(client, &token.access) {
+                    Ok(answer) => return Ok(answer),
+                    Err(Failure::Say(e)) => return Err(e),
+                    Err(Failure::Refused) if renewed => return Err("Google Calendar refused the request. Try again later.".into()),
+                    Err(Failure::Refused) => {}
+                }
+            }
+            renewed = true;
+            match client.renew(&self.agent, &token) {
+                Ok(new) => {
+                    let mut kept = lock(&self.token);
+                    // Signed out, or in again, while Google was answering.
+                    if kept.as_ref().is_none_or(|t| t.refresh != token.refresh) {
+                        return Err(SIGNED_OUT.into());
+                    }
+                    *kept = Some(new.clone());
+                    drop(kept);
+                    self.host.set_secret(GOOGLE, Some(&json!(new).to_string()))?;
+                    if self.google() == Google::Out {
+                        // Signed out between those two lines, so what was just written goes again.
+                        self.host.set_secret(GOOGLE, None)?;
+                        return Err(SIGNED_OUT.into());
+                    }
+                    token = new;
+                }
+                Err(Failure::Say(e)) => return Err(e),
+                Err(Failure::Refused) => {
+                    if lock(&self.token).as_ref().is_some_and(|t| t.refresh == token.refresh) {
+                        self.forget_google()?;
+                        // This is often found out in the background, where nothing else would say so.
+                        self.host.toast(SIGNED_OUT);
+                    }
+                    return Err(SIGNED_OUT.into());
+                }
+            }
+        }
+    }
+
+    fn refresh_google(&self) {
+        let now = Utc::now();
+        // A little more than the longest choice in Days to Show, so that changing it needs no new request.
+        let (from, to) = (now - TimeDelta::days(1), now + TimeDelta::days(8));
+        let read = self.with_google(|client, access| client.read(&self.agent, access, from, to));
+        let read = read.and_then(|(name, text)| Ok((name, Calendar::parse(&text, self.tz)?)));
+        if let Some(feed) = lock(&self.feeds).iter_mut().find(|f| f.source.id == GOOGLE) {
+            match read {
+                Err(e) => feed.error = Some(e),
+                Ok((name, calendar)) => {
+                    feed.error = None;
+                    feed.calendar = Some(calendar);
+                    // The main calendar is named after the account's address.
+                    feed.source.name = name.unwrap_or_else(|| feed.source.name.clone());
+                }
+            }
+        }
+    }
+
+    pub fn add_event(&self, title: &str, offset: i64, length: i64) -> Result {
+        let (title, start, end) = model::new_event(title, Utc::now(), offset, length)?;
+        // Trying again after an answer got lost must not make a second event.
+        let what = format!("{offset} {length} {title}");
+        let id = lock(&self.unsure).take().filter(|(w, _)| *w == what).map_or_else(google::new_id, |(_, id)| id);
+        let added = self.with_google(|client, access| client.add(&self.agent, access, &id, title, start, end));
+        if added.is_err() {
+            *lock(&self.unsure) = Some((what, id));
+        } else {
+            self.host.log("event created");
+            self.host.toast("Event created");
+            self.refresh_soon();
+        }
+        added
     }
 
     // The icon next to the clock.
@@ -576,6 +777,16 @@ fn rgb(color: &str) -> [u8; 3] {
     let hex = color.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok());
     let [_, r, g, b] = hex.unwrap_or(0x808080).to_be_bytes();
     [r, g, b]
+}
+
+fn google_feed() -> Feed {
+    let source = Source { id: GOOGLE.into(), name: "Google Calendar".into(), color: "#60a5fa".into(), url: "https://calendar.google.com/calendar/".into() };
+    Feed { source, calendar: None, error: None, etag: None }
+}
+
+fn read_token(host: &HostRef) -> Option<Token> {
+    use serde::Deserialize;
+    Token::deserialize(host.secret(GOOGLE)?.parse::<Value>().ok()?).ok()
 }
 
 fn read_sources(host: &HostRef) -> Vec<Source> {

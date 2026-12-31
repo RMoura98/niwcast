@@ -15198,5 +15198,155 @@
 "“{0}” não foi encontrado neste PC.",
 "«{0}» не найдено на этом ПК.",
 "在此电脑上未找到“{0}”。"
+],
+"Google Calendar answered with an error ({0}).": [
+"Google Kalender hat mit einem Fehler geantwortet ({0}).",
+"Google Calendar respondió con un error ({0}).",
+"Google Agenda a renvoyé une erreur ({0}).",
+"Googleカレンダーがエラーを返しました（{0}）。",
+"Google Calendar에서 오류가 발생했습니다({0}).",
+"O Google Agenda respondeu com um erro ({0}).",
+"Google Календарь ответил ошибкой ({0}).",
+"Google 日历返回了错误（{0}）。"
+],
+"Google Calendar refused the request. Try again later.": [
+"Google Kalender hat die Anfrage abgelehnt. Versuche es später erneut.",
+"Google Calendar rechazó la solicitud. Inténtalo más tarde.",
+"Google Agenda a refusé la demande. Réessayez plus tard.",
+"Googleカレンダーがリクエストを拒否しました。あとでもう一度試してください。",
+"Google Calendar가 요청을 거부했습니다. 나중에 다시 시도하십시오.",
+"O Google Agenda recusou a solicitação. Tente novamente mais tarde.",
+"Google Календарь отклонил запрос. Повторите попытку позже.",
+"Google 日历拒绝了请求。请稍后再试。"
+],
+"Google ended the sign-in. Sign in to Google Calendar again.": [
+"Google hat die Anmeldung beendet. Melde dich erneut bei Google Kalender an.",
+"Google cerró la sesión. Vuelve a iniciar sesión en Google Calendar.",
+"Google a mis fin à la connexion. Reconnectez-vous à Google Agenda.",
+"Googleがサインインを終了しました。Googleカレンダーにもう一度サインインしてください。",
+"Google에서 로그인을 종료했습니다. Google Calendar에 다시 로그인하십시오.",
+"O Google encerrou a sessão. Faça login no Google Agenda novamente.",
+"Google завершил сеанс. Войдите в Google Календарь снова.",
+"Google 已结束登录。请重新登录 Google 日历。"
+],
+"Google's answer to the sign-in could not be read.": [
+"Die Antwort von Google auf die Anmeldung konnte nicht gelesen werden.",
+"No se pudo leer la respuesta de Google al inicio de sesión.",
+"La réponse de Google à la connexion n’a pas pu être lue.",
+"サインインに対するGoogleの応答を読み取れませんでした。",
+"로그인에 대한 Google의 응답을 읽을 수 없습니다.",
+"Não foi possível ler a resposta do Google ao login.",
+"Не удалось прочитать ответ Google на вход.",
+"无法读取 Google 对登录的响应。"
+],
+"Niwcast wasn't allowed to use your calendar. Sign in again and tick the calendar box.": [
+"Niwcast darf deinen Kalender nicht verwenden. Melde dich erneut an und setze das Häkchen beim Kalender.",
+"No se permitió a Niwcast usar tu calendario. Vuelve a iniciar sesión y marca la casilla del calendario.",
+"Niwcast n’a pas été autorisé à utiliser votre agenda. Reconnectez-vous et cochez la case de l’agenda.",
+"Niwcastにカレンダーの使用が許可されませんでした。もう一度サインインし、カレンダーのチェックボックスを選択してください。",
+"Niwcast에 캘린더 사용이 허용되지 않았습니다. 다시 로그인하고 캘린더 체크상자를 선택하십시오.",
+"O Niwcast não recebeu permissão para usar sua agenda. Faça login novamente e marque a caixa da agenda.",
+"Niwcast не получил доступ к календарю. Войдите снова и отметьте пункт календаря.",
+"Niwcast 未获准使用你的日历。请重新登录并勾选日历选项。"
+],
+"Once you sign in to Google Calendar, Create Event adds the event there. Otherwise it opens a filled-in page, and you save it.": [
+"Sobald du bei Google Kalender angemeldet bist, fügt „Termin erstellen“ den Termin dort hinzu. Sonst öffnet sich eine ausgefüllte Seite, die du sicherst.",
+"Cuando inicies sesión en Google Calendar, «Crear evento» añadirá allí el evento. Si no, abre una página rellenada y tú la guardas.",
+"Une fois connecté à Google Agenda, « Créer un événement » y ajoute l’événement. Sinon, une page préremplie s’ouvre et vous l’enregistrez.",
+"Googleカレンダーにサインインすると、「イベントを作成」でそこに直接追加されます。サインインしていない場合は入力済みのページが開くので、保存してください。",
+"Google Calendar에 로그인하면 ‘이벤트 생성’이 이벤트를 바로 추가합니다. 그렇지 않으면 내용이 채워진 페이지가 열리며, 직접 저장하면 됩니다.",
+"Depois que você faz login no Google Agenda, “Criar evento” adiciona o evento lá. Caso contrário, abre uma página preenchida, e você a salva.",
+"После входа в Google Календарь «Создать событие» добавляет событие прямо туда. Иначе откроется заполненная страница, а вы её сохраните.",
+"登录 Google 日历后，“创建事件”会直接在那里添加日程。否则会打开填好的页面，由你存储。"
+],
+"Shows your main calendar, and lets Create Event add to it": [
+"Zeigt deinen Hauptkalender, und „Termin erstellen“ kann dort Termine hinzufügen",
+"Muestra tu calendario principal y permite que «Crear evento» añada eventos",
+"Affiche votre agenda principal et permet à « Créer un événement » d’y ajouter",
+"メインカレンダーを表示し、「イベントを作成」で追加できるようにします",
+"기본 캘린더를 표시하고 ‘이벤트 생성’으로 추가할 수 있게 합니다",
+"Mostra sua agenda principal e permite que “Criar evento” adicione a ela",
+"Показывает основной календарь и позволяет добавлять в него события",
+"显示你的主日历，并让“创建事件”可向其中添加"
+],
+"Sign In to Google Calendar": [
+"Bei Google Kalender anmelden",
+"Iniciar sesión en Google Calendar",
+"Se connecter à Google Agenda",
+"Googleカレンダーにサインイン",
+"Google Calendar에 로그인",
+"Fazer login no Google Agenda",
+"Войти в Google Календарь",
+"登录 Google 日历"
+],
+"Sign Out of Google Calendar": [
+"Von Google Kalender abmelden",
+"Cerrar sesión en Google Calendar",
+"Se déconnecter de Google Agenda",
+"Googleカレンダーからサインアウト",
+"Google Calendar에서 로그아웃",
+"Sair do Google Agenda",
+"Выйти из Google Календаря",
+"退出登录 Google 日历"
+],
+"Sign-in could not be started on this PC.": [
+"Die Anmeldung konnte auf diesem PC nicht gestartet werden.",
+"No se pudo comenzar el inicio de sesión en este PC.",
+"La connexion n’a pas pu être lancée sur ce PC.",
+"このPCでサインインを開始できませんでした。",
+"이 PC에서 로그인을 시작할 수 없습니다.",
+"Não foi possível iniciar o login neste PC.",
+"Не удалось начать вход на этом ПК.",
+"无法在此电脑上开始登录。"
+],
+"Signed in to Google Calendar": [
+"Bei Google Kalender angemeldet",
+"Sesión iniciada en Google Calendar",
+"Connecté à Google Agenda",
+"Googleカレンダーにサインインしました",
+"Google Calendar에 로그인됨",
+"Login feito no Google Agenda",
+"Вход в Google Календарь выполнен",
+"已登录 Google 日历"
+],
+"Signed out of Google Calendar": [
+"Von Google Kalender abgemeldet",
+"Sesión cerrada en Google Calendar",
+"Déconnecté de Google Agenda",
+"Googleカレンダーからサインアウトしました",
+"Google Calendar에서 로그아웃됨",
+"Você saiu do Google Agenda",
+"Выполнен выход из Google Календаря",
+"已退出登录 Google 日历"
+],
+"Signed out on this PC. Google couldn't be told, so remove Niwcast in your Google Account too.": [
+"Auf diesem PC abgemeldet. Google konnte nicht informiert werden, entferne Niwcast daher auch in deinem Google-Konto.",
+"Sesión cerrada en este PC. No se pudo avisar a Google, así que quita Niwcast también en tu cuenta de Google.",
+"Déconnecté sur ce PC. Google n’a pas pu être prévenu, retirez donc aussi Niwcast dans votre compte Google.",
+"このPCでサインアウトしました。Googleに通知できなかったため、GoogleアカウントでもNiwcastを削除してください。",
+"이 PC에서 로그아웃했습니다. Google에 알릴 수 없었으므로 Google 계정에서도 Niwcast를 제거하십시오.",
+"Sessão encerrada neste PC. Não foi possível avisar o Google, então remova o Niwcast também na sua Conta do Google.",
+"Выход на этом ПК выполнен. Сообщить Google не удалось, поэтому удалите Niwcast и в аккаунте Google.",
+"已在此电脑上退出登录。未能通知 Google，请在你的 Google 账号中也移除 Niwcast。"
+],
+"Tab moves between the fields, ← and → change the choice. The event goes straight into your Google calendar.": [
+"Tab wechselt zwischen den Feldern, ← und → ändern die Auswahl. Der Termin kommt direkt in deinen Google Kalender.",
+"Tab cambia de campo, y ← y → cambian la opción. El evento va directo a tu calendario de Google.",
+"Tab passe d’un champ à l’autre, ← et → changent le choix. L’événement est ajouté directement à votre agenda Google.",
+"Tabで項目を移動し、←と→で選択を変えます。予定はGoogleカレンダーに直接追加されます。",
+"Tab으로 필드 사이를 이동하고 ← 및 →로 선택을 바꿉니다. 이벤트가 Google 캘린더에 바로 추가됩니다.",
+"Tab alterna entre os campos, ← e → mudam a opção. O evento vai direto para sua agenda do Google.",
+"Tab переключает поля, ← и → меняют выбор. Событие сразу попадёт в ваш Google Календарь.",
+"Tab 键切换栏位，← 和 → 更改选项。日程会直接加入你的 Google 日历。"
+],
+"This copy of Niwcast can't sign in to Google.": [
+"Diese Kopie von Niwcast kann sich nicht bei Google anmelden.",
+"Esta copia de Niwcast no puede iniciar sesión en Google.",
+"Cette copie de Niwcast ne peut pas se connecter à Google.",
+"このNiwcastではGoogleにサインインできません。",
+"이 Niwcast에서는 Google에 로그인할 수 없습니다.",
+"Esta cópia do Niwcast não pode fazer login no Google.",
+"Эта копия Niwcast не поддерживает вход в Google.",
+"此 Niwcast 无法登录 Google。"
 ]
 }

@@ -1,7 +1,7 @@
 //! What the person sees and picks: rows, commands and the calls from this feature's own pages.
 use crate::{
     calendar::{feed_url, model, model::Meeting},
-    live::{lock, Inner},
+    live::{lock, Google, Inner},
     settings::Clock,
     sys::{self, MediaCommand, Track},
     widgets::{
@@ -97,7 +97,15 @@ impl Inner {
         Ok(match view {
             "schedule" => self.schedule(query),
             "calendars" => self.calendars(query),
-            "add-calendar" => add_calendar(query),
+            "add-calendar" => {
+                let mut rows = add_calendar(query);
+                if self.google() == Google::Out && query.trim().is_empty() {
+                    let actions = vec![Action::new("open", "Sign In", "Enter")];
+                    let subtitle = tr!("Shows your main calendar, and lets Create Event add to it");
+                    rows.insert(0, Row { section: "Google".into(), subtitle, actions, ..row("google-sign-in", tr!("Sign In to Google Calendar"), "calendar") });
+                }
+                rows
+            }
             "weather-city" => {
                 let mut rows = cities("city", query, "Use This City");
                 let place = self.config().weather_place;
@@ -154,7 +162,7 @@ impl Inner {
                     Action::new("refresh", "Refresh", "Ctrl+R"),
                 ];
                 if f.source.id != "sample" {
-                    actions.push(Action::new("remove", "Remove Calendar", "Ctrl+Delete"));
+                    actions.push(Action::new("remove", if f.source.id == "google" { "Sign Out" } else { "Remove Calendar" }, "Ctrl+Delete"));
                 }
                 Row {
                     subtitle: f.error.as_deref().map_or_else(|| f.source.host(), lang::tr),
@@ -251,6 +259,11 @@ impl Inner {
             "create-event" => return view("create"),
             "add-calendar" => return view("add-calendar"),
             "manage-calendars" => return view("calendars"),
+            "google-sign-in" => return self.sign_in(),
+            "google-sign-out" => {
+                self.sign_out()?;
+                return Ok(Outcome::Close);
+            }
             "join-next-meeting" => return self.next_joinable(now).map_or_else(nothing, |m| self.join(&m, false)),
             "copy-meeting-link" => return self.next_joinable(now).map_or_else(nothing, |m| self.copy_link(&m)),
             "open-in-calendar" => {
@@ -431,12 +444,18 @@ impl Inner {
             "details" => self.details(),
             "create" => {
                 let n = |k: &str| args[k].as_i64().unwrap_or(-1);
-                let service = self.config().create_in;
-                let url = model::new_event_url(&service, text(args, "title")?, Utc::now(), n("offset"), n("length"))?;
-                self.host.open_url(&url)?;
+                let title = text(args, "title")?;
+                if self.adds_events() {
+                    self.add_event(title, n("offset"), n("length"))?;
+                } else {
+                    let service = self.config().create_in;
+                    self.host.open_url(&model::new_event_url(&service, title, Utc::now(), n("offset"), n("length"))?)?;
+                }
                 self.host.hide_panel();
                 Ok(Value::Null)
             }
+            "createHow" => Ok(json!({ "adds": self.adds_events(), "signIn": self.google() == Google::Out })),
+            "signIn" => self.finish(self.sign_in()?),
             "camera" => Ok(self.camera()),
             "cameraDone" => {
                 let ask = lock(&self.ask).take();

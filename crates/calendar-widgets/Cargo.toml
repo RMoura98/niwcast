@@ -5,6 +5,7 @@ edition = "2021"
 license = "AGPL-3.0-only"
 description = "Calendar, launcher widgets and camera for Niwcast"
 publish = false
+build = "build.rs"
 
 [dependencies]
 niwcast-feature = { path = "../feature" }
@@ -15,9 +16,14 @@ chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 iana-time-zone = "0.1"
 rrule = "0.14"
+sha2 = "0.10"
 ureq = "3"
 url = "2"
+uuid = { version = "1", features = ["v4"] }
 windows-timezones = { version = "0.5", features = ["chrono-tz"] }
+
+[build-dependencies]
+serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 niwcast-windows = { path = "../windows" }

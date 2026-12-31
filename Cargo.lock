@@ -2822,8 +2822,11 @@ dependencies = [
  "niwcast-windows",
  "rrule",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "ureq 3.6.1",
  "url",
+ "uuid",
  "windows",
  "windows-timezones",
 ]
