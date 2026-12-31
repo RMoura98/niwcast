@@ -41,6 +41,7 @@ function dimRow(page, at, r, found) {
 }
 /** Nothing here provides this row yet. */
 function isGrey(page, r) {
+  if (r.custom === 'microphone') return !microphoneBlocked;
   if (!Array.isArray(r) || page.closed) return Boolean(page.closed);
   return !placed.rows.has(r) && !(r[2].startsWith('button') && (BUTTONS[r[0]]?.[0]() || commandNamed(page, [r[0], ...(r[4] || [])])));
 }

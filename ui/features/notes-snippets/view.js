@@ -448,4 +448,27 @@ const define = {
   },
 };
 
-export default { snippets: list, 'snippet-editor': editor, define };
+// What a link offers to add. It adds nothing by itself, and going elsewhere is a no.
+
+const offered = {
+  placeholder: '',
+  async mount(root, ctx) {
+    ctx.searchVisible(false);
+    try {
+      const names = await ctx.call('snippets.offered');
+      if (!root.isConnected) return;
+      if (!names.length) return ctx.back();
+      const yes = await ask(root, {
+        title: names.length === 1 ? 'Add 1 snippet from a link?' : `Add ${names.length} snippets from a link?`,
+        message: new Intl.ListFormat('en').format(names), confirm: 'Add', danger: false,
+      });
+      await ctx.call('snippets.offered.answer', { yes });
+      if (yes) ctx.close(); else if (root.isConnected) ctx.back();
+    } catch (e) { ctx.status(message(e), true); }
+  },
+  query() {},
+  key() { return false; },
+  unmount() {},
+};
+
+export default { snippets: list, 'snippet-editor': editor, define, import: offered };

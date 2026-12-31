@@ -68,7 +68,7 @@ const update = (ctx, next) => {
     const rows = [];
     if (!filter) {
       rows.push(row(ctx, 'enable', 'mic', state.enabled ? 'Dictation is on' : 'Turn on Dictation',
-        'Speech becomes text on this PC. Recordings are never saved or sent.', state.enabled ? 'On' : 'Off'));
+        'Uses your microphone. Speech becomes text on this PC, and recordings are never saved or sent.', state.enabled ? 'On' : 'Off'));
       rows.push(el('h2', '', 'Models'));
     }
     for (const m of shown) {

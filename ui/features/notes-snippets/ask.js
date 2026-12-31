@@ -1,12 +1,12 @@
-// A question over the page, before anything is deleted. True for yes.
-export function ask(parent, { title, message, confirm }) {
+// A question over the page, before anything is deleted or added. True for yes.
+export function ask(parent, { title, message, confirm, danger = true }) {
   return new Promise((resolve) => {
     const before = document.activeElement;
     const make = (tag, text, props) => Object.assign(document.createElement(tag), { textContent: text, ...props });
     const box = make('div', '', { className: 'question' });
     box.setAttribute('role', 'alertdialog');
     box.setAttribute('aria-label', title);
-    const no = make('button', 'Cancel', { type: 'button' }), yes = make('button', confirm, { type: 'button', className: 'danger' });
+    const no = make('button', 'Cancel', { type: 'button' }), yes = make('button', confirm, { type: 'button', className: danger ? 'danger' : 'main' });
     const buttons = make('div', '', { className: 'buttons' });
     buttons.append(no, yes);
     box.append(make('p', title, { className: 'question-title' }), make('p', message), buttons);

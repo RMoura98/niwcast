@@ -16,11 +16,33 @@ use std::{
     },
     time::Duration,
 };
+use windows::{
+    core::{w, HSTRING},
+    Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ},
+};
 
 /// Pairs of id and name.
 pub fn microphones() -> Vec<(String, String)> {
     let Ok(devices) = cpal::default_host().input_devices() else { return vec![] };
     devices.filter_map(|d| Some((d.id().ok()?.to_string(), d.description().ok()?.name().to_owned()))).collect()
+}
+
+/// Whether Windows' privacy settings keep the microphone from desktop programs. Reads three switches and never
+/// opens a microphone: access on this device, for apps, and for desktop apps.
+pub fn is_blocked() -> bool {
+    const MICROPHONE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+    let is_off = |root, key: &str| {
+        let mut value = [0u16; 16];
+        let mut size = std::mem::size_of_val(&value) as u32;
+        // SAFETY: the size given is that of the buffer.
+        let read = unsafe {
+            RegGetValueW(root, &HSTRING::from(key), w!("Value"), RRF_RT_REG_SZ, None, Some(value.as_mut_ptr().cast()), Some(&mut size))
+        };
+        read.is_ok() && String::from_utf16_lossy(&value).trim_end_matches('\0').eq_ignore_ascii_case("deny")
+    };
+    is_off(HKEY_LOCAL_MACHINE, MICROPHONE)
+        || is_off(HKEY_CURRENT_USER, MICROPHONE)
+        || is_off(HKEY_CURRENT_USER, &format!(r"{MICROPHONE}\NonPackaged"))
 }
 
 fn explain(e: &Error) -> String {

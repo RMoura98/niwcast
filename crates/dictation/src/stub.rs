@@ -16,6 +16,9 @@ pub fn record(_: &str, _: OnMic, ready: &Sender<Result<Ready>>, _: &Receiver<()>
 pub fn microphones() -> Vec<(String, String)> {
     vec![]
 }
+pub fn is_blocked() -> bool {
+    false
+}
 pub fn play(_: Cue) {}
 pub fn panel_position(_: isize, _: f64, _: f64) -> Option<(i32, i32)> {
     None

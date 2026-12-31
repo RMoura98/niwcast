@@ -1,5 +1,5 @@
 //! What this crate needs from the app, beyond the `Host` every feature gets, because its pages show every feature.
-use niwcast_feature::{Collection, Command, Field, Result, Row, Value};
+use niwcast_feature::{Collection, Command, Field, LinkInput, Result, Row, Value};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -57,6 +57,10 @@ pub trait Shell: Send + Sync {
     }
     /// Runs a command as Enter would, showing the panel if it opens a view. `query` is empty for a hotkey.
     fn run(&self, command: &str, query: &str) -> Result;
+    /// Whether a link may give this command that input.
+    fn takes(&self, command: &str, input: &LinkInput) -> bool;
+    /// The same as `run` with an empty query, but with what a link brought along.
+    fn run_from_link(&self, command: &str, input: &LinkInput) -> Result;
     /// The rows of a list view, such as the calendars.
     fn rows(&self, _area: &str, _view: &str) -> Result<Vec<Row>> {
         Err("That list isn't available.".into())

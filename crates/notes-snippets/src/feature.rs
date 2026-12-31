@@ -43,6 +43,7 @@ pub fn create(host: HostRef) -> Result<Box<dyn Feature>> {
         window: Mutex::new(NoteWindow::read(&host.data_dir().join(WINDOW_FILE))),
         pending: Mutex::default(),
         draft: Mutex::default(),
+        offered: Mutex::default(),
         current: Mutex::new(std::fs::read_to_string(host.data_dir().join("current-note.txt")).unwrap_or_default()),
         term: Mutex::default(),
         host,
@@ -180,6 +181,8 @@ struct Inner {
     pending: Mutex<Option<Pending>>,
     /// What the snippet editor opens with.
     draft: Mutex<Value>,
+    /// From a link, until the person says yes.
+    offered: Mutex<Vec<Snippet>>,
     /// The note in the notes window.
     current: Mutex<String>,
     /// What the dictionary opens with.
@@ -601,6 +604,22 @@ impl Inner {
         Ok(())
     }
 
+    /// A link brings a list of snippets. The page asks before any is added.
+    fn offer(&self, list: &[BTreeMap<String, String>]) -> Outcome {
+        let field = |fields: &BTreeMap<String, String>, name: &str| fields.get(name).filter(|v| !v.trim().is_empty()).cloned();
+        let read = |fields| {
+            let (name, text) = (field(fields, "name")?, field(fields, "text")?);
+            Some(Snippet { name, text, keyword: field(fields, "keyword"), enabled: true, show_confirmation: false, pinned: false })
+        };
+        let snippets: Vec<Snippet> = list.iter().filter_map(read).collect();
+        if snippets.is_empty() {
+            self.host.toast("Nothing to import");
+            return Outcome::Close;
+        }
+        *lock(&self.offered) = snippets;
+        Outcome::View("import".into())
+    }
+
     fn change_library<T>(&self, change: impl FnOnce(&mut Library) -> Result<T>) -> Result<T> {
         let result = change(&mut lock(&self.library));
         self.watch();
@@ -708,6 +727,32 @@ impl Feature for NotesSnippets {
             }
             _ => Err("That no longer exists.".into()),
         }
+    }
+
+    fn run_from_link(&self, id: &str, input: &LinkInput) -> Result<Option<Outcome>> {
+        let it = &self.0;
+        let text = input.field("text").or(input.text.as_deref());
+        Ok(match id {
+            // The text is the note's file name.
+            "notes.show" => Some(self.run(id, "open", input.text.as_deref().unwrap_or_default())?),
+            "notes.create" => match text {
+                Some(_) if !lock(&it.settings).notes_enabled => return Err("Notes are turned off in Settings.".into()),
+                Some(text) => Some(it.show_note(Some(&it.notes().create(text)?))?),
+                None => None,
+            },
+            "snippets.create" => match (&input.context, text) {
+                (Some(niwcast_feature::Context::Many(list)), _) => Some(it.offer(list)),
+                (_, Some(text)) => {
+                    it.edit(None, text, "launcher")?;
+                    let mut draft = lock(&it.draft);
+                    draft["name"] = input.field("name").unwrap_or_default().into();
+                    draft["keyword"] = input.field("keyword").filter(|k| !k.trim().is_empty()).into();
+                    Some(Outcome::View("snippet-editor".into()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {
@@ -849,6 +894,21 @@ impl Feature for NotesSnippets {
                 it.reload();
                 let snippets: Vec<Snippet> = read(&args, "snippets")?;
                 Ok(json!(it.change_library(|l| l.import(snippets))?))
+            }
+
+            // What a link brought: first the names to ask about, then yes or no.
+            "snippets.offered" => Ok(json!(lock(&it.offered).iter().map(|s| &s.name).collect::<Vec<_>>())),
+            "snippets.offered.answer" => {
+                let snippets = std::mem::take(&mut *lock(&it.offered));
+                if read(&args, "yes")? {
+                    it.reload();
+                    it.host.toast(&match it.change_library(|l| l.import(snippets))? {
+                        0 => "Nothing to import".into(),
+                        1 => "Imported 1 snippet.".into(),
+                        n => format!("Imported {n} snippets."),
+                    });
+                }
+                Ok(Value::Null)
             }
 
             "arguments.get" => Ok(lock(&it.pending).as_ref().map_or(Value::Null, |p| {
@@ -1184,5 +1244,30 @@ mod tests {
         f.settings_changed(&json!({ "snippetsFolder": host.dir.join("gone") }));
         assert!(f.export("snippets").is_err());
         std::fs::remove_dir_all(&host.dir).unwrap();
+    }
+
+    #[test]
+    fn links_bring_text() {
+        let (_, f) = feature();
+        let fields = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        let with = |context| LinkInput { context: Some(context), ..LinkInput::default() };
+        assert_eq!(f.run_from_link("notes.create", &LinkInput::text("From a link")).unwrap(), Some(Outcome::Close));
+        let note = f.call("notes.open", json!({ "id": null })).unwrap();
+        assert_eq!(note["text"], "From a link");
+
+        // Snippets are only offered. Nothing is saved until the person says yes.
+        let good = fields(&[("name", "Bye"), ("text", "Kind regards"), ("keyword", ";bye")]);
+        let list = niwcast_feature::Context::Many(vec![good, fields(&[("name", "No text")])]);
+        let count = |f: &dyn Feature| f.export("snippets").unwrap().len();
+        let before = count(&*f);
+        assert_eq!(f.run_from_link("snippets.create", &with(list)).unwrap(), Some(Outcome::View("import".into())));
+        assert_eq!(count(&*f), before);
+        f.call("snippets.offered.answer", json!({ "yes": false })).unwrap();
+        assert_eq!(count(&*f), before);
+        let nothing = niwcast_feature::Context::Many(vec![fields(&[("name", "No text")])]);
+        assert_eq!(f.run_from_link("snippets.create", &with(nothing)).unwrap(), Some(Outcome::Close));
+
+        f.settings_changed(&json!({ "notesEnabled": false }));
+        assert!(f.run_from_link("notes.create", &LinkInput::text("x")).is_err());
     }
 }

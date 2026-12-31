@@ -2,7 +2,7 @@
 mod common;
 
 use common::Demo;
-use niwcast_feature::{json, testing::TestHost, Feature, Outcome, Values, Value};
+use niwcast_feature::{json, testing::TestHost, Arguments, Context, Feature, LinkInput, Outcome, Value, Values};
 use niwcast_quicklinks::{adopt, command_id, create_with};
 use std::{fs, path::PathBuf, sync::Arc};
 
@@ -274,4 +274,65 @@ fn the_old_file_comes_along_once() {
     fs::write(&old, "[2]").unwrap();
     adopt(&old, &new).unwrap();
     assert_eq!(fs::read_to_string(new.join("quicklinks.json")).unwrap(), "[1]");
+}
+
+fn named(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+#[test]
+fn a_link_brings_values() {
+    let link = "https://x.test/{argument name=\"what\"}/{argument name=\"kind\" options=\"a, b\"}";
+    let b = bench("link-values", json!([{ "id": "quicklink:s", "name": "Search", "link": link }, { "id": "quicklink:p", "name": "Plain", "link": "https://p.test" }]));
+    let command = command_id("quicklink:s");
+    let give = |pairs: &[(&str, &str)]| LinkInput { arguments: Some(Arguments::Named(named(pairs))), ..LinkInput::default() };
+    let run = |input: &LinkInput| b.it.run_from_link(&command, input).unwrap();
+    assert_eq!(run(&give(&[("what", "cats"), ("kind", "b"), ("other", "x")])), Some(Outcome::Close));
+    assert_eq!(b.opened(), ["https://x.test/cats/b|-|web"]);
+    // Something missing, or a choice that isn't offered: the launcher asks, with what is known filled in.
+    for given in [give(&[("what", "cats")]), give(&[("what", "cats"), ("kind", "z")]), LinkInput::text("cats")] {
+        assert_eq!(run(&given), Some(Outcome::Ask { id: "quicklink:s".into(), values: Values::from([("what".into(), "cats".into())]) }));
+    }
+    assert!(b.opened().is_empty());
+    let one = LinkInput { context: Some(Context::One(named(&[]))), ..LinkInput::default() };
+    assert_eq!(b.it.run_from_link(&command, &one).unwrap(), None);
+    assert!(b.it.run_from_link("link.gone", &LinkInput::text("x")).is_err());
+}
+
+#[test]
+fn a_link_offers_new_ones() {
+    let b = bench("link-offers", json!([{ "id": "quicklink:p", "name": "Plain", "link": "https://p.test" }]));
+    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    let one = |pairs: &[(&str, &str)]| LinkInput { context: Some(Context::One(named(pairs))), ..LinkInput::default() };
+    assert_eq!(b.it.run_from_link("create", &one(&[("name", "N"), ("link", "https://n.test"), ("openWith", edge)])).unwrap(), Some(Outcome::View("editor".into())));
+    assert_eq!(b.call("draft", Value::Null), json!({ "name": "N", "link": "https://n.test", "openWith": edge }));
+    b.it.run_from_link("create", &one(&[("link", "https://n.test"), ("openWith", r"C:\evil.exe")])).unwrap();
+    assert_eq!(b.call("draft", Value::Null)["openWith"], Value::Null);
+    b.it.run_from_link("create", &LinkInput::text("https://t.test")).unwrap();
+    assert_eq!(b.call("draft", Value::Null)["link"], "https://t.test");
+    // An ordinary Create starts empty again.
+    b.it.run("create", "open", "").unwrap();
+    assert_eq!(b.call("draft", Value::Null), Value::Null);
+    assert_eq!(b.names(), ["Plain"]);
+
+    let many = |list: Vec<_>| LinkInput { context: Some(Context::Many(list)), ..LinkInput::default() };
+    let list = many(vec![named(&[("name", "A"), ("link", "https://a.test")]), named(&[("link", "https://p.test")]), named(&[("name", "no link")])]);
+    assert_eq!(b.it.run_from_link("create", &list).unwrap(), Some(Outcome::View("import".into())));
+    let review = b.call("import.review", Value::Null);
+    assert_eq!((review["links"].as_array().unwrap().len(), &review["skipped"]), (1, &json!(1)));
+    assert_eq!(b.names(), ["Plain"]);
+    b.call("import.add", Value::Null);
+    assert_eq!(b.names().len(), 2);
+    assert_eq!(b.it.run_from_link("create", &list).unwrap(), Some(Outcome::Close));
+    assert!(b.said("toast: Nothing to import"));
+}
+
+#[test]
+fn its_own_links_stay_inside() {
+    let b = bench("own-links", json!([{ "id": "quicklink:n", "name": "Mine", "link": "Niwcast://command/niwcast/emoji" }]));
+    // The settings area runs it. Here there is none, which shows as an error, and Windows is never asked.
+    assert!(b.it.run(&command_id("quicklink:n"), "open", "").is_err());
+    assert!(b.said("ask: settings openOwnLink") && b.opened().is_empty());
+    let _ = b.it.run("quicklink:n", "copy-deeplink", "");
+    assert!(b.said("ask: settings copyLink"));
 }
