@@ -22,6 +22,12 @@ To run the same tests on your PC:
 These need a person's PC: the camera, a real microphone, a real AI account, a real calendar, the volume box, the
 tray menu's look, and how Niwcast looks on Windows 11. GitHub's machines run Windows Server and have no sound.
 
+## Merging
+
+`main` only takes commits that passed all the tests on GitHub, and its history can't be rewritten. Bring `main` into the
+branch, wait for the tests of its pull request, and push that same commit: `git push origin my-branch:main`. GitHub then
+marks the pull request as merged.
+
 ## Releases
 
 1. Set the new version in `Cargo.toml` and `src-tauri/tauri.conf.json`, and run `cargo check` to update `Cargo.lock`.

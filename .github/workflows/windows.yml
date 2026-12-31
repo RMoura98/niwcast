@@ -3,8 +3,7 @@
 # docs/development.md says what only a person's PC can show.
 name: Windows
 on:
-  pull_request:
-    paths-ignore: ['**.md', 'docs/**', '.github/FUNDING.yml']
+  pull_request: # Changes to documents too, because main only takes commits that passed here.
   push:
     branches: [main]
     paths-ignore: ['**.md', 'docs/**', '.github/FUNDING.yml']
