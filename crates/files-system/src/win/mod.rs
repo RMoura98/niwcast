@@ -149,15 +149,7 @@ impl Ops for Windows {
         shell::recycle(paths)
     }
     fn icon(&self, path: &str, size: u32) -> Option<Vec<u8>> {
-        let app = niwcast_windows::App {
-            id: String::new(),
-            name: String::new(),
-            kind: niwcast_windows::AppKind::Desktop,
-            path: None,
-            subtitle: None,
-            keywords: vec![],
-            shell_target: path.into(),
-        };
+        let app = niwcast_windows::App { shell_target: path.into(), ..Default::default() };
         niwcast_windows::icon_png(&app, size)
     }
     fn thumbnail(&self, path: &str, size: u32) -> Option<Vec<u8>> {

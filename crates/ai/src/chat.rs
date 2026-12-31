@@ -70,6 +70,8 @@ pub struct Entry {
     pub user: bool,
     pub text: String,
     pub state: State,
+    /// Why the reply broke off. Apart from the text, so that only this is shown as a problem.
+    pub error: Option<String>,
     pub sent_at: i64,
     pub images: Vec<Blob>,
     pub documents: Vec<Blob>,
@@ -137,12 +139,16 @@ impl Entry {
             u.state = UseState::Failed;
         }
         self.state = if outcome.is_ok() { State::Complete } else { State::Failed };
-        match outcome {
-            Err(e) if !self.text.is_empty() => self.text += &format!("\n\n{e}"),
-            Err(e) => self.text = e,
-            Ok(()) if self.text.is_empty() => self.text = "No response".into(),
-            Ok(()) => {}
+        self.error = outcome.err();
+        if self.error.is_none() && self.text.is_empty() {
+            self.text = "No response".into();
         }
+    }
+
+    /// What was said, with the reason it broke off.
+    fn whole(&self) -> String {
+        let said = if self.user { self.text.clone() } else { split_choices(&self.text).0 };
+        [Some(said.as_str()), self.error.as_deref()].into_iter().flatten().filter_map(non_empty).collect::<Vec<_>>().join("\n\n")
     }
 
     fn end_searches(&mut self) {
@@ -196,6 +202,9 @@ impl Entry {
             last["text"] = prose.into();
             choices = found;
         }
+        if let Some(e) = &self.error {
+            segments.push(json!({ "type": "error", "text": e }));
+        }
         let files: Vec<Value> = self
             .images
             .iter()
@@ -242,14 +251,18 @@ impl Session {
         })
     }
     pub fn preview(&self) -> String {
-        self.entries.iter().rev().find(|e| !e.text.is_empty()).map_or(String::new(), |e| summary(&unmarked(&split_choices(&e.text).0), 120))
+        self.entries.iter().rev().map(Entry::whole).find(|t| !t.is_empty()).map_or(String::new(), |t| summary(&unmarked(&t), 120))
     }
     /// A failed or unfinished reply never goes out.
     fn sendable(&self) -> Vec<&Entry> {
         self.entries.iter().filter(|e| e.user || e.state == State::Complete).collect()
     }
-    pub fn history_bytes(&self) -> usize {
-        self.sendable().iter().map(|e| e.text.len()).sum()
+    /// How much of the chat the next message takes along.
+    pub fn context(&self) -> Value {
+        let all = self.sendable();
+        let bytes: usize = all.iter().map(|e| e.text.len()).sum();
+        let sent = if all.is_empty() { 0 } else { self.request_messages(TEXT_BUDGET).len() };
+        json!({ "bytes": bytes, "budget": TEXT_BUDGET, "sent": sent, "total": all.len() })
     }
 
     /// Older turns come back as text within `budget`, so a request stops growing with the chat.
@@ -287,11 +300,11 @@ impl Session {
         let mut parts = vec![format!("# {title}")];
         for e in &self.entries {
             let names: Vec<&str> = e.documents.iter().chain(&e.images).map(|f| f.name.as_str()).collect();
-            if e.text.is_empty() && names.is_empty() {
+            let text = e.whole();
+            if text.is_empty() && names.is_empty() {
                 continue;
             }
             let files = if names.is_empty() { String::new() } else { format!(" _(attached: {})_", names.join(", ")) };
-            let text = if e.user { e.text.clone() } else { split_choices(&e.text).0 };
             parts.push(format!("**{}**{files}\n\n{text}", if e.user { "You" } else { "AI" }));
         }
         parts.join("\n\n")
@@ -346,7 +359,7 @@ pub fn clean_title(raw: &str) -> Option<String> {
 pub fn split_choices(text: &str) -> (String, Vec<String>) {
     static MARKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[-*•]|\d+[.)])\s+").unwrap());
     let Some(open) = text.rfind("```choices").filter(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n') else {
-        return (text.into(), vec![]);
+        return labelled(text).unwrap_or((text.into(), vec![]));
     };
     let body = &text[open + "```choices".len()..];
     let (inside, after) = body.split_once("```").unwrap_or((body, ""));
@@ -358,6 +371,36 @@ pub fn split_choices(text: &str) -> (String, Vec<String>) {
         .collect();
     let prose = [&text[..open], after].iter().filter_map(|p| non_empty(p)).collect::<Vec<_>>().join("\n\n");
     (prose, choices)
+}
+
+/// How smaller models often write them: a `choices` line, then list items to the end, fenced or not.
+fn labelled(text: &str) -> Option<(String, Vec<String>)> {
+    static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:#{1,6}\s*)?(?:\*\*|__)?choices:?(?:\*\*|__)?:?$").unwrap());
+    static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[-*•]|\d+[.)])\s+(\S.*)$").unwrap());
+    let mut lines: Vec<&str> = text.lines().collect();
+    while lines.last().is_some_and(|l| ["", "```"].contains(&l.trim())) {
+        lines.pop();
+    }
+    let label = lines.iter().rposition(|l| LABEL.is_match(l.trim()))?;
+    let items: Vec<&str> = lines[label + 1..].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let found: Option<Vec<String>> = items.iter().map(|l| ITEM.captures(l).map(|c| c[1].trim().to_string())).collect();
+    let choices: Vec<String> = found?.into_iter().filter(|c| c.chars().count() <= 160).take(6).collect();
+    if choices.is_empty() {
+        return None;
+    }
+    let mut before = &lines[..label];
+    while before.last().is_some_and(|l| l.trim().is_empty()) {
+        before = &before[..before.len() - 1];
+    }
+    // Inside code it is an example, unless the fence was opened for the list itself.
+    let fence = |l: &&&str| l.trim_start().starts_with("```");
+    if before.iter().filter(fence).count() % 2 == 1 {
+        if before.last()?.trim() != "```" {
+            return None;
+        }
+        before = &before[..before.len() - 1];
+    }
+    Some((before.join("\n").trim().into(), choices))
 }
 
 /// Every web link in a reply, in order. Links in code are examples, not sources.
@@ -408,16 +451,17 @@ pub fn extension(name: &str) -> String {
     name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase())
 }
 
+pub const TEXT_FILES: &str = " txt md markdown csv tsv json jsonl yaml yml toml ini xml html css js jsx ts tsx swift m mm h c cc cpp hpp \
+    cs rs go rb py php java kt sh zsh bash ps1 bat cmd sql log conf plist patch diff ";
+
 /// By extension, not by what Windows says a file is, since that differs per PC.
 pub fn file_kind(name: &str) -> Option<FileKind> {
-    const TEXT: &str = " txt md markdown csv tsv json jsonl yaml yml toml ini xml html css js jsx ts tsx swift m mm h c cc cpp hpp \
-        cs rs go rb py php java kt sh zsh bash ps1 bat cmd sql log conf plist patch diff ";
     match extension(name).as_str() {
         "" => None,
         // What a WebView can decode. The page turns each into a PNG first.
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Some(FileKind::Image),
         "pdf" => Some(FileKind::Pdf),
-        e if TEXT.contains(&format!(" {e} ")) => Some(FileKind::Text),
+        e if TEXT_FILES.contains(&format!(" {e} ")) => Some(FileKind::Text),
         _ => None,
     }
 }
@@ -617,5 +661,28 @@ mod tests {
         let all = instructions(true, "mine", None, true).unwrap();
         assert!(all.ends_with("mine") && all.contains("```choices"));
         assert_eq!(split_choices("text ```choices"), ("text ```choices".into(), vec![]));
+    }
+
+    #[test]
+    fn choices_without_a_fence() {
+        let two = vec!["Yes".to_string(), "No".to_string()];
+        for t in ["Pick.\n\n**Choices:**\n- Yes\n- No\n", "Pick.\n```\nchoices\n1. Yes\n2. No\n```"] {
+            assert_eq!(split_choices(t), ("Pick.".into(), two.clone()), "{t}");
+        }
+        for t in ["Your choices:\nall good", "```yaml\nchoices:\n- a", "Choices\n- a\nand more", "Choices"] {
+            assert_eq!(split_choices(t), (t.into(), vec![]));
+        }
+    }
+
+    #[test]
+    fn a_reply_that_breaks_off_keeps_its_text() {
+        let mut e = Entry::reply();
+        e.receive(Event::Text("Half an".into()));
+        e.finish(Err("No connection.".into()));
+        let v = e.view();
+        assert_eq!((&v["segments"][0]["text"], &v["segments"][1]), (&json!("Half an"), &json!({ "type": "error", "text": "No connection." })));
+        let s = Session { entries: vec![Entry::question("q", vec![], vec![]), e], ..Session::new() };
+        assert_eq!(s.preview(), "Half an No connection.");
+        assert!(s.markdown("T").ends_with("**AI**\n\nHalf an\n\nNo connection."));
     }
 }

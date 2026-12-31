@@ -348,6 +348,10 @@ pub struct Window {
     /// Physical pixels of the top-left corner. `None` centres it.
     pub position: Option<(i32, i32)>,
     pub resizable: bool,
+    /// The smallest width and height it can be dragged to.
+    pub minimum: Option<(f64, f64)>,
+    /// Opens where the person left it, as large as they made it.
+    pub remember: bool,
     pub always_on_top: bool,
     /// Off for overlays that must not take the keyboard.
     pub focus: bool,
@@ -368,6 +372,8 @@ impl Default for Window {
             height: 320.0,
             position: None,
             resizable: true,
+            minimum: None,
+            remember: false,
             always_on_top: false,
             focus: true,
             transparent: false,

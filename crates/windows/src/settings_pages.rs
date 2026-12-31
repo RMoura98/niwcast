@@ -14,6 +14,8 @@ pub struct SettingsPage {
     pub name: String,
     /// The part of Settings it belongs to, such as "Privacy". Good as the row's grey label.
     pub section: String,
+    /// What Windows calls it in the person's language, as good as the name.
+    pub other_names: Vec<String>,
     /// Other words to find it by.
     pub keywords: Vec<String>,
 }
@@ -134,7 +136,7 @@ const PAGES: &[Page] = &[
 ];
 
 /// `build` is Windows' build number, 22000 and up being Windows 11.
-pub(crate) fn available(build: u32, battery: bool) -> Vec<SettingsPage> {
+pub(crate) fn available(build: u32, battery: bool, language: &str) -> Vec<SettingsPage> {
     let here = |needs| match needs {
         Any => true,
         Win10 => build < WINDOWS_11,
@@ -148,6 +150,7 @@ pub(crate) fn available(build: u32, battery: bool) -> Vec<SettingsPage> {
             id: format!("settings:{address}"),
             name: name.into(),
             section: section.into(),
+            other_names: crate::settings_names::local(address, language),
             keywords: keywords.split(' ').map(Into::into).collect(),
         })
         .collect()
@@ -174,7 +177,7 @@ mod tests {
 
     #[test]
     fn follows_the_version_and_the_battery() {
-        let has = |build, battery, id: &str| available(build, battery).iter().any(|p| p.id == id);
+        let has = |build, battery, id: &str| available(build, battery, "").iter().any(|p| p.id == id);
         assert!(has(19045, false, "settings:tabletmode") && !has(22631, false, "settings:tabletmode"));
         assert!(has(22631, false, "settings:camera") && !has(19045, false, "settings:camera"));
         assert!(has(22631, true, "settings:batterysaver") && !has(22631, false, "settings:batterysaver"));

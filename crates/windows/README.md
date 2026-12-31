@@ -89,8 +89,8 @@ the keyboard and mouse have been still for two seconds. Two differences from Tin
 recognised, because Windows offers no way to read a PDF's own text, and it runs inside Niwcast, not in a helper process.
 
 ### Limits
-90 days, 1000 unpinned entries, 32,000 characters per text (longer ones are skipped), 32 files per copy.
-Rich text is kept as plain text.
+90 days, 10,000 unpinned entries, 16 MB of text together, 32,000 characters per text (longer ones are skipped), 32 files per copy.
+Rich text is kept as plain text, also from a copy that has nothing else.
 
 ## Tests
 

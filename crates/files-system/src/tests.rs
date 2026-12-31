@@ -294,16 +294,35 @@ fn command_library_flow() {
     let saved = save(json!({ "name": "Greet", "command": "'hi'", "requiresConfirmation": true, "arguments": [{ "name": "Who" }] })).unwrap();
     let id = format!("cmd.{}", saved["id"].as_str().unwrap());
     assert!(a.feature.commands().iter().any(|c| c.id == id && c.title == "Greet" && c.kind == "Custom Command" && c.actions[1].id == "edit"));
-    assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::View("command-arguments".into())));
+    let listed = || a.feature.commands().into_iter().find(|c| c.id == id).unwrap();
+    assert_eq!(listed().inputs, [Input::new("0", "Who")]);
+    // A hotkey: the main search asks for the value.
+    assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::Ask { id: id.clone(), values: Values::new() }));
+    let typed = |text: &str| Values::from([("0".to_string(), text.to_string())]);
+    assert_eq!(a.feature.run_with(&id, "open", "", &typed("me")), Ok(Outcome::View("confirm".into())));
+    a.answer(false).unwrap();
+    assert_eq!(a.feature.run_with(&id, "open", "", &typed("")), Ok(Outcome::View("command-arguments".into())), "checked here too");
+    assert_eq!(a.feature.run_with(&id, "edit", "", &typed("")), Ok(Outcome::View("command-editor".into())));
     let next = a.feature.call("runCommand", json!({ "id": saved["id"], "values": ["you"] })).unwrap();
     assert_eq!(next["value"], "confirm");
     a.answer(false).unwrap();
     assert_eq!(a.feature.call("output", json!({})).unwrap(), Value::Null, "nothing ran");
+    // Hidden from search, but its hotkey and links still find it.
+    let unlisted = || listed().unlisted;
+    assert!(!unlisted());
+    a.host.settings.lock().unwrap()["customCommandsShowInLauncher"] = json!(false);
+    assert!(unlisted());
+    a.host.settings.lock().unwrap()["customCommandsShowInLauncher"] = json!(true);
+    a.feature.run(&id, "hide", "").unwrap();
+    assert!(unlisted());
+    assert_eq!(a.feature.run(&id, "open", ""), Ok(Outcome::View("command-arguments".into())), "it has no row to ask on");
     a.feature.run(&id, "toggle", "").unwrap();
     assert!(a.feature.commands().iter().all(|c| c.id != id));
     assert!(a.feature.run(&id, "open", "").is_err());
     a.feature.run(&id, "delete", "").unwrap();
+    assert!(!a.host.calls.lock().unwrap().iter().any(|c| c.contains("command-gone")));
     assert_eq!(a.answer(true).unwrap()["value"], "commands");
+    assert!(a.called(&format!("emit: command-gone \"{id}\"")), "its hotkey and alias go too");
     assert_eq!(a.feature.call("commands", json!({ "query": "" })).unwrap(), json!({ "any": false, "rows": [] }));
     a.feature.call("commandAction", json!({ "id": "", "action": "create" })).unwrap();
 }
@@ -350,17 +369,61 @@ fn uninstall_flow() {
 fn import_asks_first() {
     let scripts = temp_dir("scripts");
     std::fs::write(scripts.join("a.ps1"), "# @raycast.title Hello\n'x'").unwrap();
+    std::fs::write(scripts.join("b.scpt"), "#!/usr/bin/osascript\n# @raycast.title Mac\n").unwrap();
+    std::fs::write(scripts.join("notes.txt"), "nothing").unwrap();
     let ops = FakeOps { roots: vec![scripts.to_str().unwrap().into()], ..Default::default() };
     let a = app_with(ops, json!({}), &[]);
     let shown = || a.host.calls.lock().unwrap().iter().filter(|c| *c == "show_view: confirm").count();
     a.feature.run("import-scripts", "open", "").unwrap();
     wait("question", || shown() == 1);
     assert!(a.feature.0.library.all().is_empty());
+    let question = || a.feature.call("question", json!({})).unwrap();
+    assert_eq!((question()["title"].clone(), question()["detail"].clone()),
+        (json!("Import 1 command?"), json!("Hello\n\n1 script can’t run here.\nb.scpt: needs osascript")));
     a.answer(true).unwrap();
+    assert!(a.toasts().ends_with("Imported 1 command. 1 can’t run here."), "{}", a.toasts());
     assert_eq!(a.feature.0.library.all()[0].name, "Hello");
     a.feature.run("import-scripts", "open", "").unwrap();
     wait("repeat", || shown() == 2);
-    assert_eq!(a.feature.call("question", json!({})).unwrap()["title"], "Nothing to Import");
+    assert_eq!(question()["title"], "Nothing to Import");
+    assert!(question()["message"].as_str().unwrap().contains("already in your library"));
+    std::fs::write(scripts.join("c.ps1"), "# @raycast.title Second\n'x'").unwrap();
+    a.feature.run("import-scripts", "open", "").unwrap();
+    wait("second", || shown() == 3);
+    a.answer(true).unwrap();
+    assert!(a.toasts().ends_with("Imported 1 command. Skipped 1 already in your library. 1 can’t run here."), "{}", a.toasts());
+}
+
+/// Needs a PowerShell: 7 through NIWCAST_TEST_PWSH, or the one in Windows.
+#[test]
+fn quiet_commands_leave_the_output_window_alone() {
+    let a = app(json!({}), &[]);
+    let Some(shell) = run::tests::shell() else { return };
+    let make = |name: &str, command: &str, shows: bool| {
+        let c = json!({ "name": name, "command": command, "shell": shell, "showsOutput": shows, "showsConfirmation": true });
+        a.feature.call("saveCommand", c).unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let start = |id: &str| a.feature.call("runCommand", json!({ "id": id, "values": [] }));
+    let (long, quick) = (make("Long", "'on'; Start-Sleep 60", true), make("Quick", "\"$([char]27)[31mall done\"", false));
+    start(&long).unwrap();
+    let output = || a.feature.call("output", json!({})).unwrap();
+    wait("long", || output()["log"].as_str().unwrap().contains("on"));
+    start(&quick).unwrap();
+    wait("quick", || a.toasts().contains("toast: all done"));
+    assert_eq!((output()["name"].clone(), output()["state"].clone()), (json!("Long"), json!("running")));
+    a.feature.call("stopCommand", json!({ "run": output()["run"] })).unwrap();
+    wait("stopped", || output()["state"] == json!("stopped"));
+
+    let missing = make("Alias", "'first'; nosuchalias", false);
+    start(&missing).unwrap();
+    wait("failure", || a.called("show_view: confirm"));
+    let question = a.feature.call("question", json!({})).unwrap();
+    assert_eq!((question["title"].clone(), question["confirm"].clone()), (json!("“Alias” Failed"), json!("Edit Command…")));
+    assert!(question["message"].as_str().unwrap().starts_with("The command exited with code 127. If it uses an alias"));
+    let detail = question["detail"].as_str().unwrap();
+    assert!(detail.starts_with("first\n") && detail.contains("nosuchalias") && !detail.contains('\u{1b}'), "{detail}");
+    assert_eq!(a.answer(true).unwrap()["value"], "command-editor");
+    assert_eq!(a.feature.call("chosenCommand", json!({})).unwrap()["id"], json!(missing));
 }
 
 #[test]
@@ -368,7 +431,7 @@ fn one_typed_line() {
     let a = app(json!({}), &[]);
     assert!(a.feature.run("shell", "open", "  ").is_err(), "nothing was typed");
     // Runs for real where Windows PowerShell is.
-    if a.feature.run("shell", "open", " echo typed ").is_err() {
+    if a.feature.run("shell", "open", " echo typed ").is_err() || run::tests::shell().is_none() {
         return;
     }
     let output = || a.feature.call("output", json!({})).unwrap();

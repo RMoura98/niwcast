@@ -5,14 +5,15 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppKind {
+    #[default]
     Desktop,
     Store,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
     /// Stable across restarts, so it can key usage counts and favourites.
@@ -25,6 +26,10 @@ pub struct App {
     pub subtitle: Option<String>,
     /// Other names to find it by, such as `winword` for Word.
     pub keywords: Vec<String>,
+    /// The names it goes by elsewhere, such as `Calculator` for `Calculadora`. As good as the name itself.
+    pub other_names: Vec<String>,
+    /// Unix seconds, for an app with a Start menu shortcut.
+    pub installed_at: Option<u64>,
     /// What the Windows shell opens. Not for display.
     pub shell_target: String,
 }
@@ -90,6 +95,45 @@ pub(crate) fn uninstalls(arguments: &str) -> bool {
     })
 }
 
+/// Programs that come with Windows, whose English names people know from guides. By program or by Store name.
+const ENGLISH: &[(&str, &str)] = &[
+    ("charmap", "Character Map"), ("cleanmgr", "Disk Cleanup"), ("cmd", "Command Prompt"), ("control", "Control Panel"),
+    ("dfrgui", "Defragment and Optimize Drives"), ("eventvwr", "Event Viewer"), ("explorer", "File Explorer"),
+    ("magnify", "Magnifier"), ("msconfig", "System Configuration"), ("msinfo32", "System Information"), ("mspaint", "Paint"),
+    ("mstsc", "Remote Desktop Connection"), ("narrator", "Narrator"), ("notepad", "Notepad"), ("osk", "On-Screen Keyboard"),
+    ("perfmon", "Performance Monitor"), ("regedit", "Registry Editor"), ("resmon", "Resource Monitor"),
+    ("snippingtool", "Snipping Tool"), ("taskmgr", "Task Manager"),
+    // Store names that say little.
+    ("immersivecontrolpanel", "Settings"), ("ScreenSketch", "Snipping Tool"), ("SecHealthUI", "Windows Security"),
+    ("WindowsAlarms", "Clock"), ("WindowsStore", "Microsoft Store"), ("windowscommunicationsapps", "Mail and Calendar"),
+    ("ZuneMusic", "Media Player"), ("ZuneVideo", "Movies & TV"),
+];
+
+/// The English name of an app Microsoft made, which has a translated one on a Windows in another language.
+/// `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App` holds it in its id. Tinycast reads it from the app's bundle.
+fn english_name(app: &App) -> Option<String> {
+    let known = |key: &str| ENGLISH.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, name)| name.to_string());
+    if let Some(path) = &app.path {
+        return if fold(path).contains(r"\windows\") { known(&stem_and_ext(path).0) } else { None };
+    }
+    let family = app.id.split(['_', '!']).next()?;
+    if app.id.contains('\\') || !["microsoft.", "windows."].iter().any(|p| fold(family).starts_with(p)) {
+        return None;
+    }
+    let name = family.rsplit('.').next()?;
+    let mut words = String::new();
+    let mut before = ' ';
+    for c in name.chars() {
+        if c.is_uppercase() && before.is_lowercase() {
+            words.push(' ');
+        }
+        words.push(c);
+        before = c;
+    }
+    let short = ["Microsoft ", "Windows "].iter().find_map(|p| words.strip_prefix(p)).unwrap_or(&words).to_owned();
+    known(name).or(Some(short)).filter(|n| n.len() > 2)
+}
+
 /// Fills in keywords, drops repeats, tells namesakes apart and sorts.
 pub(crate) fn finish(found: Vec<App>) -> Vec<App> {
     let mut ids = HashSet::new();
@@ -111,6 +155,7 @@ pub(crate) fn finish(found: Vec<App>) -> Vec<App> {
                 app.keywords.push(stem);
             }
         }
+        app.other_names.extend(english_name(&app).filter(|n| fold(n) != fold(&app.name)));
         apps.push(app);
     }
     let mut count: HashMap<String, usize> = HashMap::new();
@@ -144,8 +189,8 @@ mod tests {
             kind: AppKind::Desktop,
             path: path.map(Into::into),
             subtitle: None,
-            keywords: vec![],
             shell_target: id.into(),
+            ..App::default()
         }
     }
 
@@ -169,6 +214,19 @@ mod tests {
         assert!(!is_app(" ", None, "x"));
         assert!(uninstalls("--profile x --Uninstall") && uninstalls("/uninstall"));
         assert!(!uninstalls("") && !uninstalls(r"--open C:\uninstall\notes.txt"));
+    }
+
+    #[test]
+    fn translated_apps_keep_their_english_name() {
+        let english = |id: &str, name: &str, path: Option<&str>| finish(vec![app(id, name, path)]).remove(0).other_names;
+        let calculator = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        assert_eq!(english(calculator, "Calculadora", None), ["Calculator"]);
+        assert!(english(calculator, "Calculator", None).is_empty());
+        assert_eq!(english("windows.immersivecontrolpanel_cw5n1h2txyewy!x", "Definições", None), ["Settings"]);
+        assert_eq!(english("Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App", "Notas", None), ["Sticky Notes"]);
+        assert_eq!(english("x", "Gestor de Tarefas", Some(r"C:\Windows\System32\Taskmgr.exe")), ["Task Manager"]);
+        assert!(english("x", "Notas", Some(r"C:\Apps\notepad.exe")).is_empty());
+        assert!(english("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "WhatsApp", None).is_empty());
     }
 
     #[test]
