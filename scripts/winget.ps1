@@ -21,7 +21,12 @@ foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot '..\packaging\winget\*.
 }
 
 function Winget-Run { Write-Host "winget $args"; winget @args; if ($LASTEXITCODE) { throw "winget $($args[0]) failed ($LASTEXITCODE)" } }
-Winget-Run validate --manifest $To --disable-interactivity
+Winget-Run --version
+$said = @(winget validate --manifest $To --disable-interactivity); $code = $LASTEXITCODE; $said | Out-Host
+# The winget on GitHub's machines can be older than the files' schema, and then only warns about the address in their first line.
+$others = @($said -match 'Manifest (Warning|Error)' -notmatch 'The schema header URL does not match')
+$onlyWarnings = -1978335192
+if ($others -or $code -notin 0, $onlyWarnings) { throw "winget validate failed ($code)" }
 Winget-Run settings --enable LocalManifestFiles
 Winget-Run install --manifest $To --accept-package-agreements --accept-source-agreements --disable-interactivity
 $installed = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Niwcast).DisplayVersion
