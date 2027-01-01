@@ -1,0 +1,28 @@
+name: winget check
+on:
+  push:
+    branches: [winget-check]
+permissions: {}
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Install Niwcast from winget on a clean machine
+        shell: pwsh
+        run: |
+          winget --version
+          winget source update --disable-interactivity
+          winget show --id RMoura98.Niwcast -e --source winget --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget does not find Niwcast ($LASTEXITCODE)" }
+          winget install RMoura98.Niwcast --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
+          Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Niwcast | Format-List DisplayName, DisplayVersion, Publisher
+          if (!(Test-Path "$env:LOCALAPPDATA\Niwcast\niwcast.exe")) { throw "niwcast.exe is missing" }
+          winget list --id RMoura98.Niwcast -e --disable-interactivity
+          winget uninstall --id RMoura98.Niwcast -e --silent --disable-interactivity
+          if ($LASTEXITCODE) { throw "uninstall failed ($LASTEXITCODE)" }
+      - name: Look up Yonder
+        if: always()
+        shell: pwsh
+        run: winget show --id RMoura98.Yonder -e --source winget --accept-source-agreements --disable-interactivity
