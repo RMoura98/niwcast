@@ -1,0 +1,31 @@
+# Writes the winget files for a published release, checks them, and installs and removes Niwcast with them. Only on a cloud machine.
+#   scripts\winget.ps1 -Tag v0.2.0 -To winget
+param([Parameter(Mandatory)][string]$Tag, [Parameter(Mandatory)][string]$To)
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw 'This installs and removes Niwcast, so it only runs on a cloud machine.' }
+if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "$Tag is not a release such as v0.2.0" }
+$version = $Tag.Substring(1)
+$release = Invoke-RestMethod "https://api.github.com/repos/RMoura98/niwcast/releases/tags/$Tag" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+
+# From the public link, as winget downloads it.
+$setup = Join-Path ([IO.Path]::GetTempPath()) 'niwcast-setup.exe'
+Invoke-WebRequest "https://github.com/RMoura98/niwcast/releases/download/$Tag/Niwcast_${version}_x64-setup.exe" -OutFile $setup
+$values = @{ version = $version; sha256 = (Get-FileHash $setup).Hash; date = ([DateTime]$release.published_at).ToUniversalTime().ToString('yyyy-MM-dd') }
+
+New-Item -ItemType Directory -Force $To | Out-Null
+foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot '..\packaging\winget\*.yaml')) {
+    $text = [IO.File]::ReadAllText($file.FullName) -replace "`r`n", "`n"
+    foreach ($name in $values.Keys) { $text = $text.Replace("{$name}", $values[$name]) }
+    if ($text -match '\{\w+\}') { throw "$($file.Name) still has $($Matches[0])" }
+    [IO.File]::WriteAllText((Join-Path (Resolve-Path $To) $file.Name), $text)
+}
+
+function Winget-Run { Write-Host "winget $args"; winget @args; if ($LASTEXITCODE) { throw "winget $($args[0]) failed ($LASTEXITCODE)" } }
+Winget-Run validate --manifest $To --disable-interactivity
+Winget-Run settings --enable LocalManifestFiles
+Winget-Run install --manifest $To --accept-package-agreements --accept-source-agreements --disable-interactivity
+$installed = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Niwcast).DisplayVersion
+if ($installed -ne $version) { throw "winget installed $installed" }
+if (-not (Test-Path "$env:LOCALAPPDATA\Niwcast\niwcast.exe")) { throw 'niwcast.exe is missing' }
+Winget-Run uninstall --manifest $To --silent --disable-interactivity
+Write-Host "PASS  winget checks, installs and removes Niwcast $version"
