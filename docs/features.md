@@ -1,6 +1,6 @@
 # Features
 
-This is the state of version 0.2.0. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
+This is the state of version 0.2.1. "Works" means that the feature passed its tests on a Windows PC. Some were tested only with
 sample content, and the table says so.
 
 | Feature | What it does | State |
