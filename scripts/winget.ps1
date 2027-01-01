@@ -46,5 +46,5 @@ Winget-Run install --manifest $To --accept-package-agreements --accept-source-ag
 $installed = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Niwcast).DisplayVersion
 if ($installed -ne $version) { throw "winget installed $installed" }
 if (-not (Test-Path "$env:LOCALAPPDATA\Niwcast\niwcast.exe")) { throw 'niwcast.exe is missing' }
-Winget-Run uninstall --manifest $To --silent --disable-interactivity
+Winget-Run uninstall --manifest $To --accept-source-agreements --silent --disable-interactivity
 Write-Host "PASS  winget checks, installs and removes Niwcast $version"
