@@ -1,6 +1,6 @@
 # Writes the winget files for a published release, checks them, and installs and removes Niwcast with them. Only on a cloud machine.
 #   scripts\winget.ps1 -Tag v0.2.0 -To winget
-param([Parameter(Mandatory)][string]$Tag, [Parameter(Mandatory)][string]$To, [switch]$Silent)
+param([Parameter(Mandatory)][string]$Tag, [Parameter(Mandatory)][string]$To)
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'This installs and removes Niwcast, so it only runs on a cloud machine.' }
 if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "$Tag is not a release such as v0.2.0" }
@@ -39,11 +39,12 @@ $said = @(winget validate --manifest $To --disable-interactivity); $code = $LAST
 $others = @($said -match 'Manifest (Warning|Error)' -notmatch 'The schema header URL does not match')
 $onlyWarnings = -1978335192
 if ($others -or $code -notin 0, $onlyWarnings) { throw "winget validate failed ($code)" }
+# Files from a folder count as from the internet, so Windows asks before it opens an unsigned setup, and nobody is here to answer.
+$env:SEE_MASK_NOZONECHECKS = 1
 Winget-Run settings --enable LocalManifestFiles
-$how = if ($Silent) { '--silent' } else { '--disable-interactivity' }
-Winget-Run install --manifest $To --accept-package-agreements --accept-source-agreements $how
+Winget-Run install --manifest $To --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
 $installed = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Niwcast).DisplayVersion
 if ($installed -ne $version) { throw "winget installed $installed" }
 if (-not (Test-Path "$env:LOCALAPPDATA\Niwcast\niwcast.exe")) { throw 'niwcast.exe is missing' }
 Winget-Run uninstall --manifest $To --silent --disable-interactivity
-Write-Host "PASS  winget checks, installs and removes Niwcast $version ($how)"
+Write-Host "PASS  winget checks, installs and removes Niwcast $version"

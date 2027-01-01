@@ -16,9 +16,6 @@ jobs:
   files:
     if: ${{ !github.event.release.prerelease }}
     runs-on: windows-2025
-    strategy:
-      fail-fast: false
-      matrix: { silent: [true, false] }
     timeout-minutes: 15
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -36,9 +33,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
-        run: ./scripts/winget.ps1 -Tag $env:TAG -To winget -Silent:$${{ matrix.silent }}
-      - if: matrix.silent
-        uses: actions/upload-artifact@v7
+        run: ./scripts/winget.ps1 -Tag $env:TAG -To winget
+      - uses: actions/upload-artifact@v7
         with: { name: winget, path: winget, if-no-files-found: error }
 
   request:
