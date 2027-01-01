@@ -48,3 +48,4 @@ if ($installed -ne $version) { throw "winget installed $installed" }
 if (-not (Test-Path "$env:LOCALAPPDATA\Niwcast\niwcast.exe")) { throw 'niwcast.exe is missing' }
 Winget-Run uninstall --manifest $To --accept-source-agreements --silent --disable-interactivity
 Write-Host "PASS  winget checks, installs and removes Niwcast $version"
+exit 0 # Not the code of the last winget call, which can be the warning above.
