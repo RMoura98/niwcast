@@ -33,10 +33,12 @@ marks the pull request as merged.
 1. Set the new version in `Cargo.toml` and `src-tauri/tauri.conf.json`, and run `cargo check` to update `Cargo.lock`.
 2. Push a tag such as `v0.2.0`. GitHub builds and tests the setup file, signs it for updates and puts it in a draft release.
 3. Write the notes and publish the draft. Installed copies then offer the update.
-4. About ten minutes later, an issue has the link that sends the version to winget. Open it and press **Create pull request**.
+4. `.github/workflows/winget.yml` then sends the version to winget, as a pull request in microsoft/winget-pkgs. Microsoft reviews it,
+   so `winget` can offer the version hours or days later.
 
-Step 4 is `.github/workflows/winget.yml`, with the texts in `packaging/winget`. It uses the secret `WINGET_FORK_KEY`: the private half of
-a deploy key that may write to the fork `RMoura98/winget-pkgs` and to nothing else. If a run fails, start it again from the Actions page.
+Step 4 uses the texts in `packaging/winget` and the secret `WINGET_TOKEN`, a classic GitHub token with only `public_repo`. GitHub has no
+narrower one that can open pull requests in someone else's repository. If a run fails, for example because the token expired, renew the token
+and start the run again from the Actions page.
 
 [CODE_SIGNING.md](../CODE_SIGNING.md) has the Windows signature, which has to be approved by hand during step 2.
 
