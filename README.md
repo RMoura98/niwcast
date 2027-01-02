@@ -45,10 +45,16 @@ not made or endorsed by Tinycast's authors.
 
 ## Install
 
-**[Download Niwcast for Windows 11](https://github.com/RMoura98/niwcast/releases/latest)**. Get the setup file from that
-page and open it. No admin rights needed.
+On Windows 11:
 
-Windows may say the publisher is unknown, because the setup file isn't signed yet. Choose **More info**, then
+```powershell
+winget install RMoura98.Niwcast
+```
+
+Or download the setup file from [Releases](https://github.com/RMoura98/niwcast/releases/latest) and open it. winget can
+be a version behind for a day or so after a release. Neither needs admin rights.
+
+Windows may say the publisher of the setup file is unknown, because it isn't signed yet. Choose **More info**, then
 **Run anyway**.
 
 Press **Alt+Space** to open it.
